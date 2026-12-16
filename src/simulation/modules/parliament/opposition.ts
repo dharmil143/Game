@@ -15,10 +15,10 @@
  *                      approval here would let falling approval feed ever more successful attacks)
  *   weight      = 0.5 + 3 × salience(area)
  *   skill(x)    = (competence + charisma)/2
- *   question    I = weight × fresh × (−0.6 × performance + 0.8 × (skill(spokesperson) − skill(minister))/100)
+ *   question    I = weight × fresh/√n × (−0.6 × performance + 0.8 × (skill(spokesperson) − skill(minister))/100)
  *               fresh = staleQuestion when the party asked about the same area there last quarter, else 1
- *   Questions in one legislature share the public's attention: with n asked in a quarter,
- *   each one's effect on approval, credibility and support is scaled by 1/√n.
+ *   Questions in one legislature share the public's attention: n is the number asked
+ *   there in the quarter (parties predict with last quarter's number, expectedQuestions).
  *   scrutiny    I = −0.6 × fiscalPerformance + 0.8 × skill gap (shadow vs actual finance minister)/100,
  *               fiscalPerformance = (limit − deficit/GDP)/limit
  *   criticism   I = weight × (−performance) × criticismEffect × sqrt(dollars per resident)
@@ -113,10 +113,20 @@ function askedLastQuarter(game: GameState, partyId: PartyId, j: JurisdictionId, 
     o.action.partyId === partyId && o.action.jurisdictionId === j && o.action.area === area) ?? false;
 }
 
-export function questionImpact(game: GameState, prev: GameState, groups: TurnContext["config"]["groups"], partyId: PartyId, j: JurisdictionId, area: PolicyArea): number {
+/**
+ * Questions asked in a legislature last quarter: what parties expect this quarter's
+ * crowd to be, since they decide at the same time and cannot see each other's moves.
+ */
+export function expectedQuestions(game: GameState, j: JurisdictionId): number {
+  const n = game.history.at(-1)?.actions.filter((o) => o.status === "applied" && o.action.type === "askQuestion" && o.action.jurisdictionId === j).length ?? 0;
+  return Math.max(1, n);
+}
+
+/** `asked` is the number of questions in the legislature that quarter (the engine's count; NPCs and the CLI pass `expectedQuestions`). */
+export function questionImpact(game: GameState, prev: GameState, groups: TurnContext["config"]["groups"], partyId: PartyId, j: JurisdictionId, area: PolicyArea, asked = 1): number {
   const gap = (skill(spokesperson(game, partyId, j, area)) - skill(ministerFor(game, j, area))) / 100;
   const fresh = askedLastQuarter(game, partyId, j, area) ? O.staleQuestion : 1;
-  return fresh * areaWeight(game, groups, j, area) * (-0.6 * areaPerformance(game, prev, j, area) + 0.8 * gap);
+  return (fresh / Math.sqrt(Math.max(1, asked))) * areaWeight(game, groups, j, area) * (-0.6 * areaPerformance(game, prev, j, area) + 0.8 * gap);
 }
 
 export function scrutinyImpact(game: GameState, partyId: PartyId, j: JurisdictionId): number {
@@ -166,7 +176,7 @@ export function processScrutiny(ctx: TurnContext): void {
     if (a.type === "askQuestion") {
       const minister = ministerFor(ctx.next, a.jurisdictionId, a.area);
       // History is read from the frozen snapshot: next.history has not been appended to yet.
-      const impact = questionImpact(ctx.next, ctx.prev, groups, a.partyId, a.jurisdictionId, a.area) / Math.sqrt(asked.get(a.jurisdictionId) ?? 1);
+      const impact = questionImpact(ctx.next, ctx.prev, groups, a.partyId, a.jurisdictionId, a.area, asked.get(a.jurisdictionId) ?? 1);
       applyImpact(ctx, a.jurisdictionId, a.partyId, impact, O.questionApproval, "question", a.area,
         `${impact > 0 ? "landed blows on" : "was rebuffed by"} ${minister?.name ?? "the government"} over ${a.area}`);
     } else if (a.type === "scrutinizeSpending") {

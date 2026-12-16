@@ -6,9 +6,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  getScenario, governmentOf, legislatureOf, officialOpposition, PARAMS, persuadable, processTurn, questionImpact, statesOf,
+  defeatedGovernment, getScenario, governmentOf, lastElectionShare, legislatureOf, nextElectionOf, officialOpposition, PARAMS, persuadable, processTurn, questionImpact, statesOf,
   type GameEvent, type GameState,
 } from "../src/simulation/index.js";
+import { worthToppling } from "../src/simulation/modules/npc/decide.js";
 import { newGame } from "./helpers.js";
 
 const QUARTERS = 100;
@@ -20,6 +21,8 @@ interface Run {
   maxStateShare: number;
   actions: Record<string, number>;
   approval: number[];
+  /** For every no-confidence fall: whether the talks it opened know which government was defeated. */
+  defeatsRemembered: boolean[];
 }
 
 function play(seed: string): Run {
@@ -27,16 +30,20 @@ function play(seed: string): Run {
   const events: GameEvent[] = [];
   const actions: Record<string, number> = {};
   const approval: number[] = [];
+  const defeatsRemembered: boolean[] = [];
   let maxStateShare = 0;
   for (let q = 0; q < QUARTERS; q++) {
     const r = processTurn(game, [], { autopilot: true });
     game = r.state;
     events.push(...r.record.events);
+    for (const e of r.record.events) {
+      if (e.kind === "governmentFell" && e.reason === "noConfidence") defeatsRemembered.push(defeatedGovernment(game, e.jurisdictionId)?.endedTurn === e.turn);
+    }
     for (const o of r.record.actions) if (o.status === "applied") actions[o.action.type] = (actions[o.action.type] ?? 0) + 1;
     for (const s of statesOf(game)) maxStateShare = Math.max(maxStateShare, ...Object.values(s.support));
     approval.push(game.federal.approval);
   }
-  return { end: game, events, maxStateShare, actions, approval };
+  return { end: game, events, maxStateShare, actions, approval, defeatsRemembered };
 }
 
 const runs = new Map(SEEDS.map((seed) => [seed, play(seed)]));
@@ -58,14 +65,22 @@ describe.each(SEEDS)("gameplay health over 25 years (%s)", (seed) => {
   });
 
   it("dissolves a parliament rather than letting it topple governments again and again", () => {
+    // A snap election is not called when a regular one is within snapElectionMinGap, so a late defeat may exceed the limit.
+    const gap = PARAMS.confidence.snapElectionMinGap;
     for (const j of ["federal", ...statesOf(run.end).map((s) => s.id)]) {
-      const elections = [0, ...run.end.elections.filter((e) => e.jurisdictionId === j).map((e) => e.turn), Infinity];
+      const elections = [-1, ...run.end.elections.filter((e) => e.jurisdictionId === j).map((e) => e.turn), nextElectionOf(run.end, j)];
       for (let i = 0; i + 1 < elections.length; i++) {
-        const defeats = run.end.governmentHistory.filter((g) => g.jurisdictionId === j && g.endReason === "noConfidence" &&
-          (g.endedTurn ?? -1) >= elections[i]! && (g.endedTurn ?? -1) < elections[i + 1]!).length;
-        expect(defeats).toBeLessThanOrEqual(2);
+        const defeats = run.end.governmentHistory
+          .filter((g) => g.jurisdictionId === j && g.endReason === "noConfidence" && (g.endedTurn ?? -1) > elections[i]! && (g.endedTurn ?? -1) <= elections[i + 1]!)
+          .map((g) => g.endedTurn!);
+        // Defeats after the limit was reached must all fall within the gap before the election.
+        for (const turn of defeats.slice(PARAMS.confidence.defeatsBeforeDissolution)) expect(elections[i + 1]! - turn, `${j} defeat at ${turn}`).toBeLessThanOrEqual(gap);
       }
     }
+  });
+
+  it("remembers which government a no-confidence defeat removed", () => {
+    expect(run.defeatsRemembered.every(Boolean)).toBe(true);
   });
 
   it("does not let one action dominate", () => {
@@ -87,6 +102,39 @@ describe.each(SEEDS)("gameplay health over 25 years (%s)", (seed) => {
 });
 
 describe("the rules behind those guarantees", () => {
+  it("'worth toppling' compares polls with the last result, or with the seat share when there is none", () => {
+    const j = "coastland";
+    const check = (g: GameState) => {
+      const leg = legislatureOf(g, j);
+      const party = Object.values(g.parties).find((p) => (leg.seats[p.id] ?? 0) > 0 && p.id in g.states[j]!.support)!;
+      const state = g.states[j]!;
+      const gain = PARAMS.confidence.topplingPollGain;
+      const result = g.elections.some((e) => e.jurisdictionId === j) ? lastElectionShare(g, party.id, j) : (leg.seats[party.id] ?? 0) / leg.totalSeats;
+      state.approval = 50;
+      state.support[party.id] = result;
+      expect(worthToppling(g, party, j)).toBe(false);
+      state.support[party.id] = result + 2 * gain;
+      expect(worthToppling(g, party, j)).toBe(true);
+      state.support[party.id] = 0;
+      state.approval = PARAMS.confidence.topplingApproval - 1;
+      expect(worthToppling(g, party, j)).toBe(true);
+    };
+    const withResults = newGame();
+    expect(withResults.elections.some((e) => e.jurisdictionId === j)).toBe(true); // the opening position records a result
+    check(withResults);
+    const without = newGame();
+    without.elections = [];
+    check(without); // never trivially true: a missing result is not read as 0%
+  });
+
+  it("questions in a crowded legislature carry less weight, and predictions use the same function", () => {
+    const g = processTurn(newGame(), [], { autopilot: true }).state;
+    const opp = officialOpposition(legislatureOf(g, "federal"), governmentOf(g, "federal"))!;
+    const groups = getScenario(g.scenarioId).groups;
+    const one = questionImpact(g, g, groups, opp, "federal", "healthcare", 1);
+    expect(questionImpact(g, g, groups, opp, "federal", "healthcare", 4)).toBeCloseTo(one / 2, 9);
+  });
+
   it("campaigns persuade less the further a party already sits above its normal vote", () => {
     expect(persuadable(0.2, 0.2)).toBe(1);
     expect(persuadable(0.15, 0.2)).toBe(1);

@@ -142,10 +142,14 @@ function voteOn(ctx: TurnContext, motion: Motion): void {
   consequences(ctx, motion, result.passed);
 }
 
-/** Governments brought down by no-confidence since the legislature was last elected. */
+/**
+ * Governments brought down by no-confidence since the legislature was last elected.
+ * Motions are decided before the elections phase, so a defeat in the very quarter
+ * of an election belongs to the old parliament: only later defeats count.
+ */
 function noConfidenceDefeatsThisTerm(game: GameState, j: JurisdictionId): number {
-  const elected = game.elections.filter((e) => e.jurisdictionId === j).at(-1)?.turn ?? 0;
-  return game.governmentHistory.filter((g) => g.jurisdictionId === j && g.endReason === "noConfidence" && (g.endedTurn ?? -1) >= elected).length;
+  const elected = game.elections.filter((e) => e.jurisdictionId === j).at(-1)?.turn ?? -1;
+  return game.governmentHistory.filter((g) => g.jurisdictionId === j && g.endReason === "noConfidence" && (g.endedTurn ?? -1) > elected).length;
 }
 
 function consequences(ctx: TurnContext, motion: Motion, passed: boolean): void {

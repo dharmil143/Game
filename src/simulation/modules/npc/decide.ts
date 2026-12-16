@@ -77,7 +77,7 @@ import { bestProposal } from "../coalition/formation.js";
 import { applyDemand, assessTerms } from "../coalition/negotiation.js";
 import { amendedBill, amendmentStance, billStance, createBill } from "../parliament/bills.js";
 import { noConfidenceStance } from "../parliament/motions.js";
-import { areaPerformance, deficitRatio, questionImpact } from "../parliament/opposition.js";
+import { areaPerformance, deficitRatio, expectedQuestions, questionImpact } from "../parliament/opposition.js";
 import { conductVote } from "../parliament/voting.js";
 import { fiscalImpact } from "../economy/fiscal.js";
 import { AREA_TO_SERVICE } from "../services/update.js";
@@ -272,8 +272,11 @@ function wouldCarryNoConfidence(game: GameState, j: JurisdictionId): boolean {
  * talks or an election, so it moves only when it is polling above its last
  * result or the government is deeply unpopular.
  */
-function worthToppling(game: GameState, party: Party, j: JurisdictionId): boolean {
-  return supportIn(game, party.id, j) > lastElectionShare(game, party.id, j) + PARAMS.confidence.topplingPollGain ||
+export function worthToppling(game: GameState, party: Party, j: JurisdictionId): boolean {
+  // Before a jurisdiction's first election there is no result to beat: its opening seat share stands in for one.
+  const leg = legislatureOf(game, j);
+  const result = game.elections.some((e) => e.jurisdictionId === j) ? lastElectionShare(game, party.id, j) : (leg.seats[party.id] ?? 0) / leg.totalSeats;
+  return supportIn(game, party.id, j) > result + PARAMS.confidence.topplingPollGain ||
     approvalOf(game, j) < PARAMS.confidence.topplingApproval;
 }
 
@@ -284,7 +287,7 @@ function bestQuestionArea(game: GameState, config: ScenarioConfig, party: Party,
     .filter((a) => canActOn(lvl, a));
   let best: { area: PolicyArea; impact: number } | null = null;
   for (const area of areas) {
-    const impact = questionImpact(game, game, config.groups, party.id, j, area);
+    const impact = questionImpact(game, game, config.groups, party.id, j, area, expectedQuestions(game, j));
     if (!best || impact > best.impact) best = { area, impact };
   }
   return best;
