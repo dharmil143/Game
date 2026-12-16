@@ -9,7 +9,7 @@ import {
   type GameState,
 } from "../src/simulation/index.js";
 import { createTurnContext } from "../src/simulation/turn/context.js";
-import { applyPolicyEffects } from "../src/simulation/modules/policies/effects.js";
+import { applyPolicyEffects, policyStrength } from "../src/simulation/modules/policies/effects.js";
 import { amendedBill, amendmentStance } from "../src/simulation/modules/parliament/bills.js";
 import { getScenario } from "../src/simulation/index.js";
 import { newGame } from "./helpers.js";
@@ -116,26 +116,22 @@ describe("the legislative process", () => {
       game.turn = policy.startTurn - 2 + turnOffset; // the context processes quarter game.turn + 1
       game.policies = [policy]; // isolate this bill from others the NPCs enacted
       const ctx = createTurnContext(game, getScenario(game.scenarioId), new Set());
-      const before = ctx.next.federal.budget.spendingRatio;
-      const health = Object.values(ctx.next.states).map((s) => s.indicators.health);
+      const before = ctx.next.federal.budget.spending.health ?? 0;
       applyPolicyEffects(ctx);
-      return {
-        spending: ctx.next.federal.budget.spendingRatio - before,
-        health: Object.values(ctx.next.states).map((s, i) => s.indicators.health - (health[i] ?? 0)),
-      };
+      return { spending: (ctx.next.federal.budget.spending.health ?? 0) - before, strength: policyStrength(policy, ctx.turn) };
     };
     // The quarter before implementation: nothing.
     const early = effectAt(0);
     expect(early.spending).toBe(0);
-    expect(early.health.every((d) => d === 0)).toBe(true);
-    // The implementation quarter: the spending change and the first indicator gain.
+    expect(early.strength).toBe(0);
+    // The implementation quarter: the budget change is made; other effects have not yet begun.
     const start = effectAt(1);
-    expect(start.spending).toBeCloseTo(bill.effects.spendingChange / 100, 10);
-    expect(start.health.every((d) => d > 0)).toBe(true);
-    // Later quarters: indicator gains continue, the fiscal change is not repeated.
+    expect(start.spending).toBeCloseTo((bill.effects.spending.health ?? 0) / 100, 10);
+    expect(start.strength).toBe(0);
+    // Later quarters: effects phase in, the budget change is not repeated.
     const later = effectAt(2);
     expect(later.spending).toBe(0);
-    expect(later.health.every((d) => d > 0)).toBe(true);
+    expect(later.strength).toBeGreaterThan(0);
   });
 
   it("only lets the lead governing party introduce government bills", () => {
@@ -180,7 +176,7 @@ describe("the legislative process", () => {
     const decided = r.state.bills[bill.id]!;
     expect(decided.amendments.filter((a) => a.kind === "scaleDown" && a.passed).length).toBeLessThanOrEqual(1);
     expect(votes.length).toBe(decided.amendments.filter((a) => a.kind === "scaleDown").length);
-    if (decided.amendments.some((a) => a.passed)) expect(decided.effects.spendingChange).toBeCloseTo(bill.effects.spendingChange / 2, 10);
+    if (decided.amendments.some((a) => a.passed)) expect(decided.effects.spending.health ?? 0).toBeCloseTo((bill.effects.spending.health ?? 0) / 2, 10);
   });
 
   it("has the sponsor defend its bill against others' amendments", () => {

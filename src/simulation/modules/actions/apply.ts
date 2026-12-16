@@ -4,6 +4,7 @@ import { portfoliosFor } from "../../config/powers.js";
 import { FEDERAL, type Action, type GameState, type JurisdictionId, type PartyId, type PoliticianId } from "../../model/types.js";
 import { governmentOf, jurisdictionIds, levelOf } from "../../selectors.js";
 import { headIdFor, ministerPool } from "../coalition/agreement.js";
+import { applyBudgetChanges, budgetOf, proportionalChanges } from "../economy/fiscal.js";
 import type { TurnContext } from "../../turn/context.js";
 
 /** Fundraising yield for a party with the given membership. */
@@ -24,16 +25,17 @@ export function applyAction(ctx: TurnContext, action: Action): void {
       return;
     }
     case "adjustBudget": {
-      if (action.jurisdictionId === FEDERAL) {
-        next.federal.budget.spendingRatio += action.spendingChange / 100;
-        next.federal.budget.taxRatio += action.taxChange / 100;
-      } else {
-        const b = must(next.states, action.jurisdictionId).budget;
-        b.spendingRatio += action.spendingChange / 100;
-        b.revenueRatio += action.taxChange / 100;
-      }
+      // Across the board: every department and tax in proportion, measured on last quarter's economy.
+      const { spending, taxes } = proportionalChanges(prev, action.jurisdictionId, action.spendingChange, action.taxChange);
+      applyBudgetChanges(budgetOf(next, action.jurisdictionId), spending, taxes);
       return;
     }
+    case "adjustSpending":
+      applyBudgetChanges(budgetOf(next, action.jurisdictionId), { [action.department]: action.change }, {});
+      return;
+    case "adjustTax":
+      applyBudgetChanges(budgetOf(next, action.jurisdictionId), {}, { [action.tax]: action.change });
+      return;
     case "campaign": {
       must(next.parties, action.partyId).cash -= action.amount;
       const byParty = (ctx.effects.campaignSpend[action.stateId] ??= {});

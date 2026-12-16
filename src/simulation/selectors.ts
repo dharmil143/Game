@@ -3,6 +3,7 @@
  * here rather than stored, so it can never drift out of sync.
  */
 import { must, normalize, sortedKeys, sum } from "./core/math.js";
+import { PARAMS } from "./config/parameters.js";
 import type { DemographicGroup } from "./config/schema.js";
 import {
   FEDERAL,
@@ -16,6 +17,9 @@ import {
   type Party,
   type PartyId,
   type PolicyArea,
+  SECTORS,
+  type DemandShares,
+  type SectorId,
   type State,
 } from "./model/types.js";
 
@@ -157,6 +161,63 @@ export function federalDebtToGdp(game: GameState): number {
   return game.federal.budget.debt / nationalGdp(game);
 }
 
+/** Last quarter's federal deficit, annualised, as a fraction of GDP. */
+export function federalDeficitToGdp(game: GameState): number {
+  return (game.federal.budget.accounts.deficit * 4) / nationalGdp(game);
+}
+
+// --- Economy: expenditure components and sectors (derived from stored shares) ---
+
+/** GDP components of a state in dollars (annual). C + I + G + X − M = GDP. */
+export function demandOf(state: State): DemandShares {
+  const d = state.economy.demand;
+  const y = state.economy.gdp;
+  return { consumption: d.consumption * y, investment: d.investment * y, government: d.government * y, exports: d.exports * y, imports: d.imports * y };
+}
+
+/** National GDP components in dollars: the sum over states. */
+export function nationalDemand(game: GameState): DemandShares {
+  const out: DemandShares = { consumption: 0, investment: 0, government: 0, exports: 0, imports: 0 };
+  for (const s of statesOf(game)) {
+    const d = demandOf(s);
+    out.consumption += d.consumption;
+    out.investment += d.investment;
+    out.government += d.government;
+    out.exports += d.exports;
+    out.imports += d.imports;
+  }
+  return out;
+}
+
+/** Output of a sector in a state, $. */
+export function sectorGdp(state: State, sector: SectorId): number {
+  return state.economy.sectors[sector].share * state.economy.gdp;
+}
+
+/** Output of a sector nationally, $. */
+export function nationalSectorGdp(game: GameState, sector: SectorId): number {
+  return sum(statesOf(game).map((s) => sectorGdp(s, sector)));
+}
+
+/** Labour force participation used to turn population into workers. */
+export const PARTICIPATION = 0.5;
+
+export function employedOf(state: State): number {
+  return state.economy.population * PARTICIPATION * (1 - state.economy.unemployment / 100);
+}
+
+/** Output per worker in a sector, $ a year. */
+export function sectorProductivity(state: State, sector: SectorId): number {
+  return sectorGdp(state, sector) / (state.economy.sectors[sector].employment * employedOf(state));
+}
+
+/** Business investment in a sector, $ a year: state investment split by output weighted by capital intensity (output per worker). */
+export function sectorInvestment(state: State, sector: SectorId): number {
+  const weights = SECTORS.map((k) => state.economy.sectors[k].share * PARAMS.sectors[k].relativeProductivity);
+  const k = SECTORS.indexOf(sector);
+  return (demandOf(state).investment * (weights[k] ?? 0)) / sum(weights);
+}
+
 /** Population shares of each state. */
 export function populationWeights(game: GameState): Record<string, number> {
   const w: Record<string, number> = {};
@@ -281,6 +342,8 @@ export function indicatorSnapshot(game: GameState): IndicatorSnapshot {
     unemployment: nationalUnemployment(game),
     inflation: game.economy.inflation,
     debtToGdp: federalDebtToGdp(game),
+    deficitToGdp: federalDeficitToGdp(game),
+    policyRate: game.economy.policyRate,
     federalApproval: game.federal.approval,
     nationalSupport: nationalSupport(game),
   };

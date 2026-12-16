@@ -9,6 +9,15 @@
  * - Unemployment: unemploymentIndex scaled so the population-weighted mean
  *   equals the national rate. Each state's natural rate is its opening rate
  *   scaled by NAIRU / national rate.
+ * - Economy (`calibrateEconomy`): sector mixes from config; consumption and
+ *   investment shares national; export shares scaled by how tradable each
+ *   state's output is; government purchases from the budgets; imports close
+ *   the identity C + I + G + X − M = GDP. Output starts at potential.
+ * - Budgets: federal department spending and tax rates from config, with the
+ *   residual "other" rate set so revenue matches the configured ratio. Each
+ *   state's spending (split by the configured mix) produces its opening deficit.
+ * - Services: capacity starts equal to the configured quality, and the
+ *   opening funding is each state's calibration point.
  * - Vote intention: see `regionalSupport`.
  * - State assemblies: an opening election with no polling error; governments
  *   are then formed by the same coalition engine used during play.
@@ -22,7 +31,12 @@ import { turnToDate } from "../../core/calendar.js";
 import {
   FEDERAL,
   SCHEMA_VERSION,
+  SECTORS,
+  SERVICES,
+  type BudgetAccounts,
   type GameState,
+  type SectorState,
+  type ServiceState,
   type Party,
   type PartyId,
   type State,
@@ -30,7 +44,10 @@ import {
 } from "../../model/types.js";
 import { indicatorSnapshot, nationalSupport, statesOf } from "../../selectors.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
-import { calibrateStateSpendingRatio, stateInterestRate, targetPolicyRate } from "../economy/update.js";
+import { openingExportShare, stateConfigOf, stateInterestRate, targetPolicyRate } from "../economy/update.js";
+import { federalAccounts, governmentPurchases, revenueRatio, stateAccounts } from "../economy/fiscal.js";
+import { serviceFunding, settledSatisfaction } from "../services/update.js";
+import { departmentsFor } from "../../config/powers.js";
 import { noNoise, runStateElection } from "../elections/election.js";
 import { seatLegislature } from "../elections/applyResult.js";
 import { formGovernmentNow } from "../coalition/formation.js";
@@ -83,19 +100,21 @@ function buildStates(config: ScenarioConfig, parties: readonly Party[]): Record<
       economy: {
         population: must(population, s.id),
         gdp,
+        potentialGdp: gdp,
         unemployment,
         realGrowth: PARAMS.economy.trendGrowth,
         naturalUnemployment: (unemployment * PARAMS.economy.nairu) / c.unemployment,
+        // Government and imports are calibrated in calibrateEconomy, once budgets exist.
+        demand: { consumption: c.demand.consumption, investment: c.demand.investment, government: 0, exports: 0, imports: 0 },
+        sectors: openingSectors(s),
       },
       budget: {
-        revenueRatio: c.stateRevenueRatio,
-        spendingRatio: 0, // calibrated below, once transfers are known
-        baselineSpendingRatio: 0,
+        taxRates: { ...c.stateBudget.taxRates, otherState: 0 },
+        spending: {},
         debt: s.initialDebtRatio * gdp,
-        lastTransfer: 0,
-        lastDeficit: 0,
+        accounts: emptyAccounts(),
       },
-      indicators: { ...s.indicators },
+      services: openingServices(s),
       approval: s.approval,
       assembly: {
         jurisdictionId: s.id,
@@ -114,24 +133,63 @@ function buildStates(config: ScenarioConfig, parties: readonly Party[]): Record<
   return states;
 }
 
-function stateConfig(config: ScenarioConfig, id: StateId): StateConfig {
-  const c = config.states.find((s) => s.id === id);
-  if (!c) throw new Error(`No configuration for state ${id}`);
-  return c;
+function emptyAccounts(): BudgetAccounts {
+  return { revenue: {}, spending: {}, transfers: 0, interest: 0, deficit: 0 };
 }
 
-function calibrateStateBudgets(config: ScenarioConfig, states: Record<StateId, State>): void {
-  const list = sortedKeys(states).map((id) => must(states, id));
+/** Employment shares follow output shares divided by each sector's output per worker. */
+function openingSectors(s: StateConfig): State["economy"]["sectors"] {
+  const employment = normalize(Object.fromEntries(SECTORS.map((k) => [k, s.sectors[k] / PARAMS.sectors[k].relativeProductivity])));
+  return Object.fromEntries(
+    SECTORS.map((k): [string, SectorState] => [k, { share: s.sectors[k], employment: must(employment, k), growth: PARAMS.economy.trendGrowth }]),
+  ) as State["economy"]["sectors"];
+}
+
+function openingServices(s: StateConfig): State["services"] {
+  return Object.fromEntries(
+    SERVICES.map((d): [string, ServiceState] => {
+      const q = s.services[d];
+      // baselineFunding is set by calibrateEconomy once budgets exist.
+      return [d, { quality: q, capacity: q, satisfaction: settledSatisfaction(q), expectation: q, baselineFunding: 0, baselineCapacity: q }];
+    }),
+  ) as State["services"];
+}
+
+/**
+ * Opening budgets, expenditure shares, accounts and service funding.
+ * Order matters: spending → government purchases → imports (closing the
+ * identity) → tax bases → calibrated residual tax rates → accounts.
+ */
+function calibrateEconomy(config: ScenarioConfig, game: GameState): void {
+  const c = config.country;
+  const fb = game.federal.budget;
+  const list = statesOf(game);
   const shares = transferShares(list);
-  const fb = config.country.federalBudget;
   const rate = stateInterestRate(fb.effectiveInterestRate);
   for (const state of list) {
-    const sc = stateConfig(config, state.id);
-    const annualTransfer = fb.transferRatio * config.country.gdp * must(shares, state.id);
-    const ratio = calibrateStateSpendingRatio(state, annualTransfer, sc.initialDeficitRatio, rate);
-    state.budget.spendingRatio = ratio;
-    state.budget.baselineSpendingRatio = ratio;
-    state.budget.lastTransfer = annualTransfer / 4;
+    const sc = stateConfigOf(config, state.id);
+    const gdp = state.economy.gdp;
+    const transfer = fb.transferRatio * c.gdp * must(shares, state.id);
+    const total = c.stateBudget.revenueRatio + transfer / gdp + sc.initialDeficitRatio - (state.budget.debt * rate) / 100 / gdp;
+    for (const d of departmentsFor("state")) state.budget.spending[d] = total * (c.stateBudget.spendingMix[d] ?? 0);
+  }
+  for (const state of list) {
+    const d = state.economy.demand;
+    d.exports = openingExportShare(config, state.id);
+    d.government = governmentPurchases(game, fb, state.id, state.budget) / state.economy.gdp;
+    d.imports = d.consumption + d.investment + d.government + d.exports - 1;
+    if (d.imports <= 0) throw new Error(`${state.id}: opening imports would be negative; check the demand configuration`);
+  }
+  fb.taxRates.otherFederal = c.federalBudget.revenueRatio - revenueRatio(game, FEDERAL);
+  if (fb.taxRates.otherFederal < 0) throw new Error("federal tax rates raise more than the configured revenue");
+  for (const state of list) {
+    state.budget.taxRates.otherState = c.stateBudget.revenueRatio - revenueRatio(game, state.id);
+    if (state.budget.taxRates.otherState < 0) throw new Error(`${state.id}: state tax rates raise more than the configured revenue`);
+  }
+  fb.accounts = federalAccounts(game, game);
+  for (const state of list) {
+    state.budget.accounts = stateAccounts(game, game, state.id, fb.accounts.transfers * must(shares, state.id), rate);
+    for (const d of SERVICES) state.services[d].baselineFunding = serviceFunding(game, state.id, d);
   }
 }
 
@@ -212,7 +270,6 @@ export function initializeWorld(options: InitOptions): GameState {
   const partyList = sortedKeys(parties).map((id) => must(parties, id));
 
   const states = buildStates(config, partyList);
-  calibrateStateBudgets(config, states);
   regionalSupport(config, partyList, states);
 
   const federalSeats = emptySeats(partyList);
@@ -231,6 +288,8 @@ export function initializeWorld(options: InitOptions): GameState {
       inflation: c.inflation,
       policyRate: targetPolicyRate(c.inflation, c.unemployment),
       realGrowth: PARAMS.economy.trendGrowth,
+      priceLevel: 1,
+      worldGrowth: PARAMS.demand.worldTrend,
     },
     federal: {
       parliament: {
@@ -245,9 +304,12 @@ export function initializeWorld(options: InitOptions): GameState {
       approval: c.federalApproval,
       nextElectionTurn: c.nextFederalElectionTurn,
       budget: {
-        ...c.federalBudget,
+        taxRates: { ...c.federalBudget.taxRates, otherFederal: 0 },
+        spending: { ...c.federalBudget.spending },
+        transferRatio: c.federalBudget.transferRatio,
+        effectiveInterestRate: c.federalBudget.effectiveInterestRate,
         debt: c.debtToGdp * c.gdp,
-        lastDeficit: 0,
+        accounts: emptyAccounts(),
       },
     },
     states,
@@ -258,6 +320,7 @@ export function initializeWorld(options: InitOptions): GameState {
     governmentHistory: [],
     history: [],
   };
+  calibrateEconomy(config, game);
 
   // The opening federal result is the configured seat table; record it as an election so
   // parties' "last election share" is defined. State assemblies come from an opening election.
@@ -284,6 +347,7 @@ export function initializeWorld(options: InitOptions): GameState {
     actions: [],
     events: [],
     indicators: indicatorSnapshot(game),
+    groupResponses: {},
   });
   return game;
 }

@@ -44,10 +44,43 @@ export const POLICY_AREAS = [
   "laborStandards",
   "disasterManagement",
   "economicDevelopment",
+  // Added in Milestone 3: income support (federal), state taxes (state), housing (shared)
+  "welfare",
+  "stateTaxation",
+  "housing",
 ] as const;
 export type PolicyArea = (typeof POLICY_AREAS)[number];
 
 export type PowerLevel = "federal" | "state" | "shared";
+
+// --- Economic vocabulary (Milestone 3) -----------------------------------------
+
+export const SECTORS = ["agriculture", "manufacturing", "technology", "construction", "services", "energy"] as const;
+export type SectorId = (typeof SECTORS)[number];
+
+/** Public services. Each is funded by the department of the same name. */
+export const SERVICES = ["health", "education", "infrastructure", "safety", "housing", "environment"] as const;
+export type ServiceId = (typeof SERVICES)[number];
+
+/** Spending departments. Which level may fund which is in config/powers.ts. */
+export const DEPARTMENTS = [...SERVICES, "welfare", "defence", "industry", "administration"] as const;
+export type DepartmentId = (typeof DEPARTMENTS)[number];
+
+export const FEDERAL_TAXES = ["incomeTax", "corporateTax", "customs", "otherFederal"] as const;
+export const STATE_TAXES = ["salesTax", "propertyTax", "vehicleFees", "otherState"] as const;
+export type FederalTaxId = (typeof FEDERAL_TAXES)[number];
+export type StateTaxId = (typeof STATE_TAXES)[number];
+export type TaxId = FederalTaxId | StateTaxId;
+
+export const POLICY_CATEGORIES = [
+  "taxation", "healthcare", "education", "infrastructure", "employment",
+  "business", "energy", "environment", "housing", "welfare", "security", "governance",
+] as const;
+export type PolicyCategory = (typeof POLICY_CATEGORIES)[number];
+
+/** Economy-wide quantities a policy can move, in annual percentage points while in force. */
+export const POLICY_TARGETS = ["productivity", "investment", "consumption", "exports", "employment", "inflation"] as const;
+export type PolicyTarget = (typeof POLICY_TARGETS)[number];
 
 /** Two-axis ideology. economic: -1 left .. +1 right. social: -1 progressive .. +1 conservative. */
 export interface Ideology {
@@ -248,20 +281,31 @@ export interface PendingOffer {
 
 export type BillStatus = "draft" | "introduced" | "debate" | "amendments" | "vote" | "enacted" | "rejected" | "lapsed";
 
-/** What a bill does once implemented. Figures are per quarter unless stated. */
-export interface BillEffects {
-  /** One-off change in the spending ratio at implementation, pp of GDP. */
-  spendingChange: number;
-  /** One-off change in the revenue ratio at implementation, pp of GDP. */
-  revenueChange: number;
-  indicator: keyof SocialIndicators | null;
-  /** Index points gained per quarter while in effect. */
-  indicatorGain: number;
-  /** Annualised growth contribution, pp, while in effect. */
-  growthEffect: number;
-  /** Quarters the indicator and growth effects last. */
-  durationQuarters: number;
+/**
+ * What a policy does once implemented (see modules/policies/effects.ts).
+ * Budget changes are made once, when implementation begins, and stay in the
+ * budget. Every other effect phases in over `rampQuarters` and lasts
+ * `durationQuarters` (null = permanent).
+ */
+export interface PolicyEffects {
+  category: PolicyCategory;
+  /** Change in department spending, pp of the legislating jurisdiction's GDP. */
+  spending: Partial<Record<DepartmentId, number>>;
+  /** Change in tax rates, percentage points. Only the legislating level's own taxes. */
+  taxes: Partial<Record<TaxId, number>>;
+  /** Economy-wide effects at full strength, annual pp (employment: pp off unemployment a year). */
+  targets: Partial<Record<PolicyTarget, number>>;
+  /** Extra growth of sectors at full strength, annual pp. */
+  sectors: Partial<Record<SectorId, number>>;
+  /** Change in service efficiency at full strength (0.1 = 10 % more service per dollar). */
+  services: Partial<Record<ServiceId, number>>;
+  /** Quarters from the start of implementation until full strength. */
+  rampQuarters: number;
+  /** Quarters the non-budget effects last after implementation begins; null = permanent. */
+  durationQuarters: number | null;
 }
+/** Kept as an alias: a bill's effects are its policy effects. */
+export type BillEffects = PolicyEffects;
 
 export type AmendmentKind = "scaleDown" | "expand" | "delay";
 
@@ -316,13 +360,23 @@ export interface Bill {
   vote: VoteResult | null;
 }
 
-/** An enacted bill whose effects are scheduled or running. */
+/** Implementation stage of an enacted policy, derived from its schedule (see `policyStage`). */
+export type PolicyStage = "preparation" | "phasingIn" | "inForce" | "expired";
+
+/** An enacted bill whose effects are scheduled, running or finished. Kept as a record. */
 export interface EnactedPolicy {
   billId: string;
+  title: string;
   jurisdictionId: JurisdictionId;
   area: PolicyArea;
-  effects: BillEffects;
+  effects: PolicyEffects;
+  enactedTurn: number;
+  /** Quarter implementation begins: budget changes are made and effects start phasing in. */
   startTurn: number;
+  /** Conditions when the policy was enacted, for judging its consequences later. */
+  atEnactment: { gdp: number; unemployment: number; deficitToGdp: number; serviceQuality: number | null };
+  /** Net budget cost so far (spending added minus revenue raised), $. */
+  cumulativeCost: number;
 }
 
 export type MotionKind = "noConfidence" | "confidence" | "opposition" | "inquiry";
@@ -354,54 +408,95 @@ export interface NationalEconomy {
   policyRate: number;
   /** National real GDP growth of the last quarter, annualised %. */
   realGrowth: number;
+  /** Price level, 1 at the start. Converts nominal dollars to start-of-game dollars. */
+  priceLevel: number;
+  /** Growth of foreign demand for Veridian exports, annualised %. */
+  worldGrowth: number;
+}
+
+/** Budget flows of the last quarter, $ per quarter. */
+export interface BudgetAccounts {
+  revenue: Partial<Record<TaxId, number>>;
+  spending: Partial<Record<DepartmentId, number>>;
+  /** Federal: equalisation paid to the states. State: equalisation received. */
+  transfers: number;
+  interest: number;
+  /** Positive = deficit. Federal: spending + transfers + interest − revenue. State: spending + interest − revenue − transfer. */
+  deficit: number;
 }
 
 export interface FederalBudget {
-  /** Federal revenue as a fraction of national GDP. */
-  taxRatio: number;
-  /** Federal programme spending (excluding interest and state transfers) / GDP. */
-  spendingRatio: number;
+  /** Tax rates (fractions; see config/parameters.ts `taxes` for each base). */
+  taxRates: Record<FederalTaxId, number>;
+  /** Annual programme spending by department, fraction of national GDP. Welfare is a transfer to households. */
+  spending: Partial<Record<DepartmentId, number>>;
   /** Federal-to-state equalisation transfers / GDP. */
   transferRatio: number;
   /** Average interest rate paid on federal debt, %. */
   effectiveInterestRate: number;
   /** Federal debt, $. */
   debt: number;
-  /** Deficit of the last quarter, $ (positive = deficit). */
-  lastDeficit: number;
+  accounts: BudgetAccounts;
 }
 
 export interface StateBudget {
-  /** State own-source revenue / state GDP. */
-  revenueRatio: number;
-  /** State programme spending (excluding interest) / state GDP. */
-  spendingRatio: number;
+  taxRates: Record<StateTaxId, number>;
+  /** Annual programme spending by department, fraction of state GDP. */
+  spending: Partial<Record<DepartmentId, number>>;
   debt: number;
-  /** Spending ratio at game start; public-service indicators respond to deviations from it. */
-  baselineSpendingRatio: number;
-  /** Federal transfer received in the last quarter, $. */
-  lastTransfer: number;
-  lastDeficit: number;
+  accounts: BudgetAccounts;
+}
+
+/**
+ * Expenditure shares of state GDP. consumption + investment + government +
+ * exports − imports = 1, so GDP = C + I + G + (X − M) holds by construction.
+ */
+export interface DemandShares {
+  consumption: number;
+  investment: number;
+  government: number;
+  exports: number;
+  imports: number;
+}
+
+export interface SectorState {
+  /** Share of state GDP (sectors sum to 1). */
+  share: number;
+  /** Share of state employment (sectors sum to 1). */
+  employment: number;
+  /** Real growth of the last quarter, annualised %. */
+  growth: number;
 }
 
 export interface StateEconomy {
   population: number;
   /** Nominal annual GDP, $. */
   gdp: number;
+  /** Nominal annual output at normal capacity use, $. GDP above it overheats; below it is slack. */
+  potentialGdp: number;
   /** % of labour force. */
   unemployment: number;
   /** Real growth of the last quarter, annualised %. */
   realGrowth: number;
   /** Structural unemployment rate the state reverts towards, %. Generated at start. */
   naturalUnemployment: number;
+  demand: DemandShares;
+  sectors: Record<SectorId, SectorState>;
 }
 
-/** Public-service outcome indices, 0..100. */
-export interface SocialIndicators {
-  education: number;
-  health: number;
-  infrastructure: number;
-  safety: number;
+/** A public service in one state. All indices 0..100. */
+export interface ServiceState {
+  /** Outcomes people experience. */
+  quality: number;
+  /** Physical and staff capacity; builds slowly towards what funding pays for. */
+  capacity: number;
+  /** Public satisfaction: quality against expectations. */
+  satisfaction: number;
+  /** What people have come to expect; adapts slowly to quality. */
+  expectation: number;
+  /** Funding (share of national income per resident) and capacity at the start: the calibration point. */
+  baselineFunding: number;
+  baselineCapacity: number;
 }
 
 export interface State {
@@ -412,7 +507,7 @@ export interface State {
   demographics: Record<GroupId, number>;
   economy: StateEconomy;
   budget: StateBudget;
-  indicators: SocialIndicators;
+  services: Record<ServiceId, ServiceState>;
   /** Approval of the state government, %. */
   approval: number;
   assembly: Legislature;
@@ -450,6 +545,10 @@ export type Action =
       /** Change in the revenue ratio, percentage points of GDP. */
       taxChange: number;
     }
+  /** Change one department's spending, pp of the jurisdiction's GDP. */
+  | { type: "adjustSpending"; partyId: PartyId; jurisdictionId: JurisdictionId; department: DepartmentId; change: number }
+  /** Change one tax rate, percentage points. */
+  | { type: "adjustTax"; partyId: PartyId; jurisdictionId: JurisdictionId; tax: TaxId; change: number }
   | { type: "campaign"; partyId: PartyId; stateId: StateId; amount: number }
   | { type: "fundraise"; partyId: PartyId }
   // --- Government formation and coalition management
@@ -530,7 +629,8 @@ export type GameEvent =
       impact: number;
       summary: string;
     }
-  | { kind: "leaderChanged"; turn: number; partyId: PartyId; politicianId: PoliticianId };
+  | { kind: "leaderChanged"; turn: number; partyId: PartyId; politicianId: PoliticianId }
+  | { kind: "policyMilestone"; turn: number; billId: string; stage: Exclude<PolicyStage, "preparation">; summary: string };
 
 /** Headline figures recorded every turn, so history survives without full snapshots. */
 export interface IndicatorSnapshot {
@@ -541,6 +641,9 @@ export interface IndicatorSnapshot {
   unemployment: number;
   inflation: number;
   debtToGdp: number;
+  /** Federal deficit of the quarter, annualised, fraction of GDP. */
+  deficitToGdp: number;
+  policyRate: number;
   federalApproval: number;
   nationalSupport: Record<PartyId, number>;
 }
@@ -551,9 +654,11 @@ export interface TurnRecord {
   actions: ActionOutcome[];
   events: GameEvent[];
   indicators: IndicatorSnapshot;
+  /** Federal approval points each demographic group's reaction contributed this quarter (economy and services). */
+  groupResponses: Record<GroupId, number>;
 }
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;

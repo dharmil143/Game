@@ -37,6 +37,13 @@ import {
   statesOf,
   validateActions,
   validateTerms,
+  budgetOf,
+  departmentsFor,
+  fiscalImpact,
+  inForceIn,
+  spendingChangePp,
+  taxRate,
+  taxesFor,
   type Action,
   type AgreementTerms,
   type GameState,
@@ -61,9 +68,19 @@ import {
   renderStates,
   renderTerms,
   renderTurnReport,
+  money,
   short,
   statusLabel,
 } from "./render.js";
+import {
+  renderBudget,
+  renderGroupResponses,
+  renderNationalEconomy,
+  renderPolicies,
+  renderServices,
+  renderStateEconomies,
+  renderStateEconomy,
+} from "./render-economy.js";
 
 const { values } = parseArgs({ options: { seed: { type: "string", default: "veridia" }, load: { type: "string" } } });
 const rl = createInterface({ input: process.stdin, terminal: false });
@@ -336,17 +353,51 @@ async function whipMenu(g: GameState, j: JurisdictionId): Promise<Action | null>
   return { type: "setWhip", partyId: me, target: picked.target, choice };
 }
 
+/** One line per policy option: category, budget cost, timeline, and whether it is already law. */
+function templateLabel(g: GameState, j: JurisdictionId, t: (typeof BILL_TEMPLATES)[number]): string {
+  const cost = fiscalImpact(g, j, t.effects);
+  const fiscal = Math.abs(cost) < 1 ? "no budget cost" : `${cost > 0 ? "costs" : "saves"} ${money(Math.abs(cost))}/yr`;
+  const spend = spendingChangePp(t.effects);
+  const lag = t.implementationLag ?? PARAMS.parliament.implementationLag;
+  const duration = t.effects.durationQuarters === null ? "permanent" : `${t.effects.durationQuarters}q programme`;
+  const law = inForceIn(g, j, t.id, g.turn + 1) ? " — ALREADY LAW" : "";
+  return `${t.title} [${t.effects.category}] ${fiscal}${spend ? ` (spending ${spend > 0 ? "+" : ""}${spend}pp)` : ""}; starts ${lag}q after enactment, full in ${t.effects.rampQuarters}q, ${duration}${law}`;
+}
+
 async function billMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
   const level = levelOf(j);
   const templates = BILL_TEMPLATES.filter((t) => canActOn(level, t.area));
-  const id = await choose("Bill", [
-    ...templates.map((t) => ({
-      label: `${t.title} (${t.area}; spending ${t.effects.spendingChange >= 0 ? "+" : ""}${t.effects.spendingChange}pp, revenue ${t.effects.revenueChange >= 0 ? "+" : ""}${t.effects.revenueChange}pp)`,
-      value: t.id,
-    })),
+  const id = await choose("Bill", [...templates.map((t) => ({ label: templateLabel(g, j, t), value: t.id })), back]);
+  if (id === BACK) return null;
+  const t = templates.find((x) => x.id === id)!;
+  console.log(`  ${t.description}
+  + ${t.benefits.join("; ")}
+  − ${t.disadvantages.join("; ")}`);
+  return { type: "introduceBill", partyId: g.playerPartyId, jurisdictionId: j, templateId: id };
+}
+
+async function spendingMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const budget = budgetOf(g, j);
+  const department = await choose("Department", [
+    ...departmentsFor(levelOf(j)).map((d) => ({ label: `${d} (${((budget.spending[d] ?? 0) * 100).toFixed(2)}% of GDP)`, value: d as string })),
     back,
   ]);
-  return id === BACK ? null : { type: "introduceBill", partyId: g.playerPartyId, jurisdictionId: j, templateId: id };
+  if (department === BACK) return null;
+  const max = PARAMS.actions.maxBudgetChange;
+  const change = await askNumber("Change, pp of GDP", -max, max);
+  return { type: "adjustSpending", partyId: g.playerPartyId, jurisdictionId: j, department: department as never, change };
+}
+
+async function taxMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const budget = budgetOf(g, j);
+  const tax = await choose("Tax", [
+    ...taxesFor(levelOf(j)).map((t) => ({ label: `${t} (rate ${(taxRate(budget, t) * 100).toFixed(2)}%)`, value: t as string })),
+    back,
+  ]);
+  if (tax === BACK) return null;
+  const max = PARAMS.actions.maxTaxChange;
+  const change = await askNumber("Change in the rate, percentage points", -max, max);
+  return { type: "adjustTax", partyId: g.playerPartyId, jurisdictionId: j, tax: tax as never, change };
 }
 
 async function amendMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
@@ -385,7 +436,9 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
     ...(leads ? [
       { label: "Introduce a government bill", value: "bill" },
       { label: "Set the government's priority", value: "priority" },
-      { label: "Adjust the budget", value: "budget" },
+      { label: "Change a department's spending", value: "spending" },
+      { label: "Change a tax rate", value: "tax" },
+      { label: "Adjust the whole budget across the board", value: "budget" },
       { label: "Renegotiate the coalition agreement", value: "renegotiate" },
       { label: "Call a confidence vote", value: "confidence" },
     ] : []),
@@ -393,12 +446,12 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
     { label: "Move an amendment to a bill", value: "amend" },
     ...(opposition ? [
       { label: "Ask questions of a minister", value: "question" },
-      { label: "Scrutinise government spending", value: "scrutiny" },
+      { label: "Scrutinise the government's budget", value: "scrutiny" },
       { label: "Run a criticism campaign", value: "criticism" },
       { label: "Table an opposition motion", value: "opposition" },
       { label: "Move for an inquiry", value: "inquiry" },
       { label: "Move no confidence in the government", value: "noConfidence" },
-      { label: "Introduce a private member's bill", value: "bill" },
+      { label: "Propose an alternative policy (private member's bill)", value: "bill" },
       { label: "Appoint a shadow cabinet", value: "shadow" },
     ] : []),
     back,
@@ -415,6 +468,8 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
     case "bill": return billMenu(g, j);
     case "amend": return amendMenu(g, j);
     case "priority": return { type: "setPriority", partyId: me, jurisdictionId: j, area: await areaMenu(j) };
+    case "spending": return spendingMenu(g, j);
+    case "tax": return taxMenu(g, j);
     case "budget": {
       const max = PARAMS.actions.maxBudgetChange;
       return {
@@ -471,6 +526,26 @@ async function partyAction(g: GameState): Promise<Action | null> {
   return null;
 }
 
+async function economyMenu(g: GameState): Promise<void> {
+  const what = await choose("Show", [
+    { label: "National economy (GDP components, sectors, rates)", value: "national" },
+    { label: "State economies", value: "states" },
+    { label: "One state's economy, sectors and services", value: "state" },
+    { label: "A government's budget (taxes, departments, deficit, debt)", value: "budget" },
+    { label: "Public services", value: "services" },
+    { label: "Enacted policies: progress and consequences", value: "policies" },
+    { label: "How demographic groups reacted last quarter", value: "groups" },
+    back,
+  ]);
+  if (what === "national") console.log(renderNationalEconomy(g));
+  else if (what === "states") console.log(renderStateEconomies(g));
+  else if (what === "state") console.log(renderStateEconomy(g, await choose("State", statesOf(g).map((s) => ({ label: s.name, value: s.id })))));
+  else if (what === "budget") console.log(renderBudget(g, await choose("Government", jurisdictionIds(g).map((j) => ({ label: place(g, j), value: j })))));
+  else if (what === "services") console.log(renderServices(g));
+  else if (what === "policies") console.log(renderPolicies(g));
+  else if (what === "groups") console.log(renderGroupResponses(g));
+}
+
 async function inspect(g: GameState): Promise<void> {
   const where = await choose("Which legislature", jurisdictionIds(g).map((j) => ({ label: `${place(g, j)} — ${governmentLine(g, j)}`, value: j })));
   const what = await choose("Show", [
@@ -518,6 +593,7 @@ async function main(): Promise<void> {
       const cmd = await choose<string>("Command", [
         ...seated.map((j) => ({ label: `Act in the ${place(game, j)} legislature`, value: `j:${j}` })),
         { label: "Party organisation (campaign, fundraise, leadership)", value: "party" },
+        { label: "Economy, budgets, services and policies", value: "economy" },
         { label: "Inspect a legislature, government or bill", value: "inspect" },
         { label: "Show states", value: "states" },
         { label: "Show your party", value: "me" },
@@ -535,7 +611,8 @@ async function main(): Promise<void> {
       } else if (cmd === "party") {
         const a = await partyAction(game);
         if (a) queued.push(a);
-      } else if (cmd === "inspect") await inspect(game);
+      } else if (cmd === "economy") await economyMenu(game);
+      else if (cmd === "inspect") await inspect(game);
       else if (cmd === "states") console.log(renderStates(game));
       else if (cmd === "me") console.log(renderPlayerStatus(game));
       else if (cmd === "review") checkQueue(game, queued);

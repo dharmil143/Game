@@ -3,13 +3,13 @@
  *
  * Approval change per quarter (federal and state use the same rule; caretaker
  * governments are judged the same way):
- *   ΔA = S × (a_g·(g − g*) − a_u·Δu − a_π·max(0, π − tolerance))
+ *   ΔA = Σ_groups share_g × response_g      (economy, taxes, welfare, sectors, services; see groups.ts)
  *      + r(A_rest − A) − fatigue
- *      + a_p × salience(priority) + a_i × Δ(mean public-service index)
+ *      + a_p × salience(priority)
  *      + softCap(parliamentary effects, cap)    (questions, debates, motions, inquiries)
  *      + ε
- * where S is the economic sensitivity of the population's demographic mix and
- * salience(priority) is how much that population cares about the government's
+ * Federal approval sums the reactions of every state, weighted by population;
+ * salience(priority) is how much the population cares about the government's
  * headline priority.
  *
  * Vote intention is a multinomial logit. Each quarter every party's log-odds in
@@ -28,8 +28,9 @@
 import { PARAMS } from "../../config/parameters.js";
 import type { DemographicGroup } from "../../config/schema.js";
 import { clamp, must, normalize, shiftShares, sortedKeys, sum } from "../../core/math.js";
-import type { Government, NationalEconomy, PartyId, SocialIndicators, State } from "../../model/types.js";
-import { areaSalience, economicSensitivity, nationalDemographics, nationalUnemployment, statesOf } from "../../selectors.js";
+import type { Government, PartyId, State } from "../../model/types.js";
+import { areaSalience, nationalDemographics, populationWeights, statesOf } from "../../selectors.js";
+import { stateGroupResponses } from "./groups.js";
 import type { TurnContext } from "../../turn/context.js";
 
 const O = PARAMS.opinion;
@@ -37,13 +38,11 @@ const BASELINE_DRIFT = 0.02;
 
 interface ApprovalInputs {
   approval: number;
-  growth: number;
-  unemploymentChange: number;
-  economy: NationalEconomy;
+  /** Population-weighted reaction of the demographic groups this quarter, approval points. */
+  response: number;
   demographics: Readonly<Record<string, number>>;
   groups: readonly DemographicGroup[];
   government: Government | null;
-  indicatorChange: number;
   /** Approval points from parliamentary events this quarter (scrutiny, debates, motions). */
   parliamentary: number;
   noise: number;
@@ -55,41 +54,32 @@ export function softCap(x: number, cap: number): number {
 }
 
 export function nextApproval(i: ApprovalInputs): number {
-  const sensitivity = economicSensitivity(i.demographics, i.groups);
-  const economic =
-    O.growthEffect * (i.growth - PARAMS.economy.trendGrowth) -
-    O.unemploymentEffect * i.unemploymentChange -
-    O.inflationEffect * Math.max(0, i.economy.inflation - O.inflationTolerance);
   const priority = i.government?.priority ? O.priorityEffect * areaSalience(i.demographics, i.groups, i.government.priority) : 0;
   const delta =
-    sensitivity * economic +
+    i.response +
     O.approvalReversion * (O.approvalRestingLevel - i.approval) -
     O.fatigue +
     priority +
-    O.indicatorEffect * i.indicatorChange +
     softCap(i.parliamentary, O.parliamentaryCap) +
     i.noise;
   return clamp(i.approval + delta, 5, 95);
 }
 
-function meanIndicator(ind: SocialIndicators): number {
-  return (ind.education + ind.health + ind.infrastructure + ind.safety) / 4;
-}
-
 export function updateApproval(ctx: TurnContext): void {
   const { prev, next, config } = ctx;
-  const indicatorChanges = statesOf(next).map(
-    (s) => meanIndicator(s.indicators) - meanIndicator(must(prev.states, s.id).indicators),
-  );
+  const weights = populationWeights(prev);
+  const national: Record<string, number> = {};
+  for (const state of statesOf(next)) {
+    const federal = stateGroupResponses(prev, next, state.id, config.groups, "federal");
+    for (const g of sortedKeys(federal)) national[g] = (national[g] ?? 0) + must(weights, state.id) * must(federal, g);
+  }
+  ctx.effects.groupResponses = national;
   next.federal.approval = nextApproval({
     approval: prev.federal.approval,
-    growth: next.economy.realGrowth,
-    unemploymentChange: nationalUnemployment(next) - nationalUnemployment(prev),
-    economy: next.economy,
+    response: sum(Object.values(national)),
     demographics: nationalDemographics(prev),
     groups: config.groups,
     government: next.federal.government,
-    indicatorChange: sum(indicatorChanges) / indicatorChanges.length,
     parliamentary: ctx.effects.approvalDelta.federal ?? 0,
     noise: ctx.rng("approval", "federal").normal(0, O.approvalNoiseSd),
   });
@@ -98,13 +88,10 @@ export function updateApproval(ctx: TurnContext): void {
     const before = must(prev.states, state.id);
     state.approval = nextApproval({
       approval: before.approval,
-      growth: state.economy.realGrowth,
-      unemploymentChange: state.economy.unemployment - before.economy.unemployment,
-      economy: next.economy,
+      response: sum(Object.values(stateGroupResponses(prev, next, state.id, config.groups, "state"))),
       demographics: before.demographics,
       groups: config.groups,
       government: state.government,
-      indicatorChange: meanIndicator(state.indicators) - meanIndicator(before.indicators),
       parliamentary: ctx.effects.approvalDelta[state.id] ?? 0,
       noise: ctx.rng("approval", state.id).normal(0, O.approvalNoiseSd),
     });

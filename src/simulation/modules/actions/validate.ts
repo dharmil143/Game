@@ -9,7 +9,9 @@
  */
 import { billTemplate } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
-import { canActOn, portfoliosFor } from "../../config/powers.js";
+import { canActOn, canFund, canLevy, portfoliosFor } from "../../config/powers.js";
+import { budgetOf, revenueRatio, taxRate, totalSpendingRatio } from "../economy/fiscal.js";
+import { inForceIn } from "../policies/effects.js";
 import { must } from "../../core/math.js";
 import {
   FEDERAL,
@@ -73,15 +75,33 @@ function once(budget: PartyBudget, key: string, what: string): Check {
 function checkBudgetRatios(game: GameState, a: Extract<Action, { type: "adjustBudget" }>): Check {
   if (a.spendingChange === 0 && a.taxChange === 0) return "budget change is empty";
   const { minRatio, maxRatio } = PARAMS.actions;
-  const [spending, revenue] =
-    a.jurisdictionId === FEDERAL
-      ? [game.federal.budget.spendingRatio, game.federal.budget.taxRatio]
-      : [must(game.states, a.jurisdictionId).budget.spendingRatio, must(game.states, a.jurisdictionId).budget.revenueRatio];
+  const budget = budgetOf(game, a.jurisdictionId);
   const inRange = (r: number) => r >= minRatio && r <= maxRatio;
-  if (!inRange(spending + a.spendingChange / 100) || !inRange(revenue + a.taxChange / 100)) {
+  if (!inRange(totalSpendingRatio(budget) + a.spendingChange / 100) || !inRange(revenueRatio(game, a.jurisdictionId) + a.taxChange / 100)) {
     return `budget ratios must stay between ${minRatio * 100}% and ${maxRatio * 100}% of GDP`;
   }
   return null;
+}
+
+/** Department spending: the level must have the power to fund it, and it cannot go below zero or the total past the cap. */
+function checkSpending(game: GameState, a: Extract<Action, { type: "adjustSpending" }>): Check {
+  if (a.change === 0) return "spending change is empty";
+  const level = levelOf(a.jurisdictionId);
+  if (!canFund(level, a.department)) return `${a.department} is not a ${level} responsibility`;
+  const budget = budgetOf(game, a.jurisdictionId);
+  if ((budget.spending[a.department] ?? 0) + a.change / 100 < 0) return `${a.department} spending cannot go below zero`;
+  if (totalSpendingRatio(budget) + a.change / 100 > PARAMS.actions.maxRatio) return `spending cannot exceed ${PARAMS.actions.maxRatio * 100}% of GDP`;
+  return null;
+}
+
+/** Tax rates: only the level's own taxes, within 0 and the maximum rate. */
+function checkTax(game: GameState, a: Extract<Action, { type: "adjustTax" }>): Check {
+  if (a.change === 0) return "tax change is empty";
+  const level = levelOf(a.jurisdictionId);
+  if (!canLevy(level, a.tax)) return `${a.tax} is not a ${level} tax`;
+  const rate = taxRate(budgetOf(game, a.jurisdictionId), a.tax) + a.change / 100;
+  const max = PARAMS.taxes.maxRates[a.tax];
+  return rate < 0 || rate > max + 1e-9 ? `the ${a.tax} rate must stay between 0% and ${max * 100}%` : null;
 }
 
 function checkPendingOffer(game: GameState, a: Extract<Action, { type: "respondToOffer" }>): Check {
@@ -101,7 +121,8 @@ function checkBill(game: GameState, a: Extract<Action, { type: "introduceBill" }
   if (gov?.partyIds.includes(a.partyId) && gov.leadPartyId !== a.partyId) return "junior partners legislate through the government, not on their own";
   if (gov?.leadPartyId === a.partyId && gov.status !== "active") return "a caretaker government cannot introduce bills";
   const pending = Object.values(game.bills).some((b) => b.status === "introduced" && b.jurisdictionId === a.jurisdictionId && b.templateId === a.templateId);
-  return pending ? "an identical bill is already before parliament" : null;
+  if (pending) return "an identical bill is already before parliament";
+  return inForceIn(game, a.jurisdictionId, a.templateId, game.turn + 1) ? "this act is already law here" : null;
 }
 
 function checkAmendment(game: GameState, a: Extract<Action, { type: "proposeAmendment" }>): Check {
@@ -178,6 +199,14 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
     case "adjustBudget": {
       const problem = jurisdictionExists(game, a.jurisdictionId) ?? leadsGovernment(game, a.partyId, a.jurisdictionId) ?? checkBudgetRatios(game, a);
       return problem ?? once(budget, `budget:${a.jurisdictionId}`, "adjusting the budget");
+    }
+    case "adjustSpending": {
+      const problem = jurisdictionExists(game, a.jurisdictionId) ?? leadsGovernment(game, a.partyId, a.jurisdictionId) ?? checkSpending(game, a);
+      return problem ?? once(budget, `spending:${a.jurisdictionId}:${a.department}`, `changing ${a.department} spending`);
+    }
+    case "adjustTax": {
+      const problem = jurisdictionExists(game, a.jurisdictionId) ?? leadsGovernment(game, a.partyId, a.jurisdictionId) ?? checkTax(game, a);
+      return problem ?? once(budget, `tax:${a.jurisdictionId}:${a.tax}`, `changing ${a.tax}`);
     }
     case "campaign":
     case "criticismCampaign": {

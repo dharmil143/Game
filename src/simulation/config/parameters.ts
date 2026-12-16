@@ -7,8 +7,6 @@ export const PARAMS = {
   economy: {
     /** Potential real growth, annual %. */
     trendGrowth: 2.4,
-    /** Share of last quarter's deviation from trend that persists. */
-    growthPersistence: 0.3,
     /** Central bank inflation target, %. */
     inflationTarget: 3.0,
     /** National non-accelerating-inflation unemployment rate, %. */
@@ -17,13 +15,7 @@ export const PARAMS = {
     neutralRealRate: 1.5,
     /** Weight of the previous policy rate (interest-rate smoothing). */
     rateSmoothing: 0.7,
-    /** Growth effect of +1pp of GDP programme spending (fiscal multiplier). */
-    spendingMultiplier: 0.6,
-    /** Growth effect of +1pp of GDP revenue (negative). */
-    taxMultiplier: 0.4,
-    /** Growth drag per point the real policy rate exceeds neutral. */
-    monetaryDrag: 0.25,
-    /** Debt ratio above which debt drags on growth, and the drag per 10pp above it. */
+    /** Debt ratio above which debt drags on private demand, and the drag (annual pp) per 10pp above it. */
     debtDragThreshold: 0.9,
     debtDragPer10pp: 0.15,
     /** Okun coefficient: Δunemployment per pp of growth above trend (annual). */
@@ -34,10 +26,10 @@ export const PARAMS = {
     inflationAnchoring: 0.15,
     /** Phillips-curve slope: Δinflation per pp of unemployment below the NAIRU. */
     phillips: 0.12,
-    /** Inflation effect of a 1pp/yr growth boost from fiscal policy. */
-    fiscalInflation: 0.08,
-    growthShockSd: 0.6,
-    stateGrowthShockSd: 0.4,
+    /** Inflation per pp of national output gap (demand pull), per quarter. */
+    gapInflation: 0.05,
+    /** Share of a customs-rate rise passed into consumer prices (× import share of GDP). */
+    tariffPassThrough: 0.5,
     inflationShockSd: 0.2,
     /** Annual population growth, %. */
     populationGrowth: 0.8,
@@ -50,14 +42,134 @@ export const PARAMS = {
     /** Strength of equalisation in federal transfers (0 = per capita, 1 = fully by need). */
     equalisation: 0.5,
   },
+  /** Aggregate demand: GDP = C + I + G + X − M (modules/economy/update.ts). */
+  demand: {
+    /** Quarterly share of the output gap that private demand closes (crowding out / slack absorption). */
+    gapClosure: 0.1,
+    /** Consumption lost per $ of household tax, gained per $ of income support (marginal propensities). */
+    mpcTax: 0.6,
+    mpcWelfare: 0.8,
+    /** Consumption growth (annual pp) lost per pp the real rate exceeds neutral. */
+    consumptionRateDrag: 0.3,
+    /** ... per pp rise in unemployment last quarter (confidence and lost wages). */
+    consumptionJobsDrag: 1.0,
+    /** ... per pp of inflation above the opinion tolerance (purchasing power). */
+    consumptionInflationDrag: 0.3,
+    /** Investment growth lost per pp the real rate exceeds neutral. */
+    investmentRateDrag: 1.0,
+    /** Accelerator: investment growth per pp of last quarter's growth above potential. */
+    accelerator: 1.5,
+    /** Investment lost per $ of corporate tax (level effect). */
+    investmentTaxResponse: 1.0,
+    /** Export growth per pp of potential growth above trend (competitiveness), and lost per pp of inflation above target. */
+    exportProductivity: 0.5,
+    exportPrices: 0.4,
+    /** Import growth per pp of domestic demand growth above potential, and per pp of inflation above target. */
+    importDemand: 1.2,
+    importPrices: 0.3,
+    /** Imports fall by this fraction for each point of customs rate. */
+    tariffElasticity: 1.0,
+    /** Quarterly pull of the C, I, X, M shares towards the opening composition, so composition cannot drift forever. */
+    compositionReversion: 0.02,
+    consumptionShockSd: 0.4,
+    investmentShockSd: 1.5,
+    stateShockSd: 0.3,
+    /** World demand for exports: trend, persistence and shock, annual %. */
+    worldTrend: 2.5,
+    worldPersistence: 0.8,
+    worldShockSd: 0.8,
+  },
+  /** Potential growth = trend + structural + these (annual pp). */
+  productivity: {
+    /** Per pp of investment share of GDP above the opening share. */
+    investment: 0.08,
+    /** Per 10 points of mean infrastructure and education quality above the start. */
+    services: 0.1,
+    /** Policy productivity effects are capped at this total, annual pp, per state. */
+    policyCap: 1.0,
+  },
+  /**
+   * Sectors. trend: output growth relative to the state economy; productivity: labour-productivity
+   * growth (employment shifts towards sectors that grow faster than their productivity);
+   * relativeProductivity: output per worker at the start (1 = average); cyclicality: extra
+   * response to growth above potential; rateSensitivity: growth lost per pp real rate above
+   * neutral; exportExposure: response to export growth above GDP growth; shockSd: annual pp.
+   * Departments whose spending buys from the sector (pp of GDP raises its output by as much).
+   */
+  sectors: {
+    agriculture: { trend: -1.0, productivity: 2.0, relativeProductivity: 0.6, cyclicality: 0.2, rateSensitivity: 0.2, exportExposure: 0.6, shockSd: 3.0, departments: [] },
+    manufacturing: { trend: -0.4, productivity: 2.0, relativeProductivity: 1.2, cyclicality: 1.3, rateSensitivity: 0.5, exportExposure: 0.8, shockSd: 0.8, departments: ["defence"] },
+    technology: { trend: 1.8, productivity: 2.5, relativeProductivity: 1.8, cyclicality: 1.0, rateSensitivity: 0.4, exportExposure: 0.6, shockSd: 1.0, departments: [] },
+    construction: { trend: 0.0, productivity: 0.5, relativeProductivity: 0.9, cyclicality: 2.0, rateSensitivity: 1.2, exportExposure: 0.0, shockSd: 1.0, departments: ["infrastructure", "housing"] },
+    services: { trend: 0.2, productivity: 0.8, relativeProductivity: 0.9, cyclicality: 0.7, rateSensitivity: 0.2, exportExposure: 0.1, shockSd: 0.3, departments: ["health", "education"] },
+    energy: { trend: -0.3, productivity: 1.5, relativeProductivity: 2.0, cyclicality: 0.6, rateSensitivity: 0.3, exportExposure: 0.7, shockSd: 2.0, departments: [] },
+  },
+  /** Bases of each tax: rate × base = annual revenue. */
+  taxes: {
+    /** Household income = wageShare × GDP, shrinking by unemploymentWageElasticity % per pp of unemployment above the natural rate. */
+    wageShare: 0.55,
+    unemploymentWageElasticity: 1.0,
+    /** Profits = profitShare × GDP, moving profitCyclicality % per pp of growth above potential. */
+    profitShare: 0.22,
+    profitCyclicality: 2.0,
+    /** Property and registered-vehicle values as multiples of state GDP. */
+    propertyBase: 2.2,
+    vehicleBase: 0.3,
+    /** Highest rate each tax may be set to. */
+    maxRates: {
+      incomeTax: 0.6, corporateTax: 0.6, customs: 0.4, otherFederal: 0.2,
+      salesTax: 0.25, propertyTax: 0.05, vehicleFees: 0.15, otherState: 0.1,
+    },
+  },
+  /** Income support rises this fraction per pp of national unemployment above the NAIRU (automatic stabiliser). */
+  welfareCyclicality: 0.05,
+  /** Public services (modules/services/update.ts). Rates are per quarter. */
+  services: {
+    /** How fast capacity moves towards what funding pays for: hospitals and housing slowly, policing faster. */
+    buildRate: { health: 0.08, education: 0.06, infrastructure: 0.05, safety: 0.15, housing: 0.05, environment: 0.06 },
+    /** % change in target capacity per % change in funding × efficiency. */
+    fundingElasticity: 1.5,
+    /** Share of the gap between capacity (plus pressures) and quality closed each quarter. */
+    qualityAdjustment: 0.25,
+    expectationAdjustment: 0.05,
+    satisfactionAdjustment: 0.3,
+    /** Satisfaction points per point of quality above expectations, and per point of quality above 50. */
+    satisfactionGap: 1.5,
+    satisfactionLevel: 0.5,
+    /** Quality points per quarter in the service the government prioritises (state government; half for federal). */
+    priorityGain: 0.3,
+    /** Safety points lost per pp of unemployment above the natural rate. */
+    safetyUnemployment: 2,
+    /** Environment points lost per unit share of polluting output (energy, manufacturing, ½ agriculture) above the start. */
+    pollution: 100,
+    /** Housing points gained per unit share of construction above the start. */
+    housingSupply: 60,
+    /** Total policy efficiency gains are capped at this. */
+    efficiencyCap: 0.5,
+  },
   opinion: {
-    /** Approval points per pp of growth above trend. */
+    /**
+     * Reaction of a demographic group with concern weight 1 (modules/opinion/groups.ts),
+     * approval points per quarter:
+     */
+    /** per pp of growth above trend. */
     growthEffect: 0.9,
-    /** Approval points per pp rise in unemployment over the quarter (negative). */
+    /** per pp rise in unemployment over the quarter (negative). */
     unemploymentEffect: 2.0,
-    /** Approval points per pp of inflation above the tolerance (negative). */
+    /** per pp of inflation above the tolerance (negative). */
     inflationEffect: 0.5,
     inflationTolerance: 4.0,
+    /** per pp of GDP rise in household taxes (negative). */
+    taxEffect: 1.5,
+    /** per pp of GDP rise in corporate tax (negative), and per pp of investment growth above potential. */
+    corporateTaxEffect: 1.0,
+    investmentEffect: 0.05,
+    /** per pp of GDP rise in income support. */
+    welfareEffect: 1.5,
+    /** per point change in satisfaction with a service, times the group's weight on it. */
+    serviceEffect: 0.15,
+    /** per pp of the group's sector growing faster than the state economy. */
+    sectorEffect: 0.2,
     /** Quarterly pull of approval towards its resting level. */
     approvalReversion: 0.08,
     approvalRestingLevel: 45,
@@ -65,8 +177,6 @@ export const PARAMS = {
     fatigue: 0.3,
     /** Approval points per unit of salience of the government's priority. */
     priorityEffect: 2.0,
-    /** Approval points per index point of change in public-service indicators. */
-    indicatorEffect: 0.3,
     approvalNoiseSd: 1.0,
     /** Most approval parliamentary events can move in one quarter (soft cap). */
     parliamentaryCap: 2,
@@ -87,14 +197,6 @@ export const PARAMS = {
     supportNoiseSd: 0.03,
     /** Election-day polling error, log-odds standard deviation. */
     electionNoiseSd: 0.04,
-  },
-  indicators: {
-    /** Index points per quarter gained in the area the government prioritises. */
-    priorityGain: 0.4,
-    /** Index points per quarter per pp of GDP of spending above the initial level. */
-    spendingGain: 0.5,
-    /** Quarterly decay of indices towards 50. */
-    reversion: 0.01,
   },
   parties: {
     /** Quarterly dues per member, $. */
@@ -149,7 +251,7 @@ export const PARAMS = {
     whipThreshold: 0.08,
     /** Rebels = seats × faction strength × (1 − discipline) × min(1, |faction view| × dissentScale) × mood. */
     dissentScale: 2,
-    /** Quarters from introduction to implementation, by default. */
+    /** Quarters from enactment to the start of implementation (funding and administrative preparation), unless a template says otherwise. */
     implementationLag: 2,
     amendmentDelay: 3,
     /** Credibility lost per 10 % of a party's MPs rebelling. */
@@ -236,6 +338,8 @@ export const PARAMS = {
     maxActionsPerParty: 4,
     /** Largest change in a budget ratio per action, pp of GDP. */
     maxBudgetChange: 1.0,
+    /** Largest change in one tax rate per action, percentage points. */
+    maxTaxChange: 5.0,
     /** Allowed range for budget ratios. */
     minRatio: 0.02,
     maxRatio: 0.45,

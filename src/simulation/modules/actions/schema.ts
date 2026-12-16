@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { PARAMS } from "../../config/parameters.js";
-import { PolicyAreaSchema } from "../../config/schema.js";
+import { DepartmentSchema, PolicyAreaSchema } from "../../config/schema.js";
+import { FEDERAL_TAXES, STATE_TAXES } from "../../model/types.js";
 
 const budgetChange = z.number().min(-PARAMS.actions.maxBudgetChange).max(PARAMS.actions.maxBudgetChange);
+const taxChange = z.number().min(-PARAMS.actions.maxTaxChange).max(PARAMS.actions.maxTaxChange);
+const TaxSchema = z.enum([...FEDERAL_TAXES, ...STATE_TAXES]);
 const partyId = z.string().min(1);
 const jurisdictionId = z.string().min(1);
 const money = z.number().positive().max(1e9);
@@ -30,6 +33,8 @@ const WhipTargetSchema = z.discriminatedUnion("kind", [
 export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("setPriority"), partyId, jurisdictionId, area: PolicyAreaSchema }),
   z.object({ type: z.literal("adjustBudget"), partyId, jurisdictionId, spendingChange: budgetChange, taxChange: budgetChange }),
+  z.object({ type: z.literal("adjustSpending"), partyId, jurisdictionId, department: DepartmentSchema, change: budgetChange }),
+  z.object({ type: z.literal("adjustTax"), partyId, jurisdictionId, tax: TaxSchema, change: taxChange }),
   z.object({ type: z.literal("campaign"), partyId, stateId: z.string().min(1), amount: money }),
   z.object({ type: z.literal("fundraise"), partyId }),
   z.object({ type: z.literal("proposeGovernment"), partyId, terms: AgreementTermsSchema }),

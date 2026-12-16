@@ -6,7 +6,7 @@
  * broken configuration fails at start-up instead of producing a wrong world.
  */
 import { z } from "zod";
-import { POLICY_AREAS } from "../model/types.js";
+import { DEPARTMENTS, POLICY_AREAS, SECTORS, SERVICES } from "../model/types.js";
 import { sum } from "../core/math.js";
 
 const unit = z.number().min(-1).max(1);
@@ -14,7 +14,35 @@ const fraction = z.number().min(0).max(1);
 const id = z.string().regex(/^[a-z][a-z0-9-]*$/, "ids are lower-case slugs");
 
 export const PolicyAreaSchema = z.enum(POLICY_AREAS);
+export const SectorSchema = z.enum(SECTORS);
+export const ServiceSchema = z.enum(SERVICES);
+export const DepartmentSchema = z.enum(DEPARTMENTS);
 export const IdeologySchema = z.object({ economic: unit, social: unit });
+
+const weight = z.number().nonnegative();
+
+/**
+ * What a demographic group reacts to, as weights (1 = the average reaction).
+ * See modules/opinion/groups.ts for the response each weight scales.
+ */
+export const ConcernsSchema = z.object({
+  /** Rising unemployment. */
+  jobs: weight.default(1),
+  /** Growth above or below trend. */
+  growth: weight.default(1),
+  /** Inflation above the tolerance (purchasing power). */
+  prices: weight.default(1),
+  /** Taxes paid by households (income, sales, property, vehicle). */
+  taxes: weight.default(1),
+  /** Business conditions: corporate tax and investment. */
+  business: weight.default(0),
+  /** Income support and pensions. */
+  welfare: weight.default(0),
+  /** Satisfaction with particular public services. */
+  services: z.partialRecord(ServiceSchema, weight).default({}),
+  /** Fortunes of particular sectors (the group's livelihood). */
+  sectors: z.partialRecord(SectorSchema, weight).default({}),
+});
 
 export const DemographicGroupSchema = z.object({
   id,
@@ -24,6 +52,7 @@ export const DemographicGroupSchema = z.object({
   economicSensitivity: z.number().positive(),
   /** Relative importance of policy areas to the group; normalised when used. */
   priorities: z.partialRecord(PolicyAreaSchema, z.number().nonnegative()),
+  concerns: ConcernsSchema.default(ConcernsSchema.parse({})),
 });
 
 export const FactionConfigSchema = z.object({
@@ -76,12 +105,10 @@ export const StateConfigSchema = z.object({
   assemblySeats: z.number().int().min(11),
   termQuarters: z.number().int().min(4),
   nextElectionTurn: z.number().int().min(1),
-  indicators: z.object({
-    education: z.number().min(0).max(100),
-    health: z.number().min(0).max(100),
-    infrastructure: z.number().min(0).max(100),
-    safety: z.number().min(0).max(100),
-  }),
+  /** Opening quality of each public service, 0..100. */
+  services: z.record(ServiceSchema, z.number().min(0).max(100)),
+  /** Share of state GDP produced by each sector (sums to 1). */
+  sectors: z.record(SectorSchema, fraction),
   demographics: z.record(id, fraction),
 });
 
@@ -97,13 +124,24 @@ export const CountryConfigSchema = z.object({
   parliamentSeats: z.number().int().positive(),
   federalTermQuarters: z.number().int().min(4),
   nextFederalElectionTurn: z.number().int().min(1),
+  /** Expenditure shares of GDP at the start. Government spending comes from the budgets, imports balance the identity. */
+  demand: z.object({ consumption: fraction, investment: fraction, exports: fraction }),
   federalBudget: z.object({
-    taxRatio: fraction,
-    spendingRatio: fraction,
+    /** Federal revenue / GDP at the start. The residual "other federal revenue" rate is calibrated to hit it. */
+    revenueRatio: fraction,
+    taxRates: z.object({ incomeTax: fraction, corporateTax: fraction, customs: fraction }),
+    /** Programme spending by department, fraction of GDP. */
+    spending: z.partialRecord(DepartmentSchema, fraction),
     transferRatio: fraction,
     effectiveInterestRate: z.number().nonnegative(),
   }),
-  stateRevenueRatio: fraction,
+  stateBudget: z.object({
+    /** Own-source revenue / state GDP at the start; "other state revenue" is calibrated to hit it. */
+    revenueRatio: fraction,
+    taxRates: z.object({ salesTax: fraction, propertyTax: fraction, vehicleFees: fraction }),
+    /** How each state divides its spending among departments (sums to 1). The total is calibrated to the opening deficit. */
+    spendingMix: z.partialRecord(DepartmentSchema, fraction),
+  }),
   /** Minimum statewide vote share to win seats in a state assembly. */
   stateAssemblyThreshold: fraction,
   /** Minimum statewide vote share to win federal seats in that state. */
@@ -138,8 +176,13 @@ export const ScenarioSchema = z
     const nationalSupport = sum(s.parties.filter((p) => p.scope === "national").map((p) => p.initialNationalSupport));
     if (!near(nationalSupport, 1)) issue(`national support of national parties sums to ${nationalSupport}`);
 
+    if (!near(sum(Object.values(s.country.stateBudget.spendingMix)), 1)) issue("state spending mix must sum to 1");
+    for (const d of ["welfare", "defence"] as const) {
+      if (s.country.stateBudget.spendingMix[d]) issue(`states cannot fund ${d}`);
+    }
     for (const st of s.states) {
       if (!near(sum(Object.values(st.demographics)), 1)) issue(`${st.id}: demographics must sum to 1`);
+      if (!near(sum(Object.values(st.sectors)), 1)) issue(`${st.id}: sector shares must sum to 1`);
       for (const g of Object.keys(st.demographics)) {
         if (!groupIds.has(g)) issue(`${st.id}: unknown demographic group ${g}`);
       }

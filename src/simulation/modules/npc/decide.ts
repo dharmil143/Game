@@ -26,7 +26,7 @@
  */
 import { BILL_TEMPLATES } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
-import { canActOn } from "../../config/powers.js";
+import { canFund, canActOn } from "../../config/powers.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import { must, sortedKeys } from "../../core/math.js";
 import type { Rng } from "../../core/rng.js";
@@ -63,6 +63,9 @@ import { amendedBill, amendmentStance, billStance, createBill } from "../parliam
 import { noConfidenceStance } from "../parliament/motions.js";
 import { areaPerformance, deficitRatio, questionImpact } from "../parliament/opposition.js";
 import { conductVote } from "../parliament/voting.js";
+import { fiscalImpact } from "../economy/fiscal.js";
+import { AREA_TO_SERVICE } from "../services/update.js";
+import { inForceIn } from "../policies/effects.js";
 import { standing } from "../politicians/generate.js";
 
 const CASH_RESERVE = 400_000;
@@ -144,34 +147,44 @@ interface FiscalSituation {
 function fiscalSituation(game: GameState, j: JurisdictionId): FiscalSituation {
   if (j === FEDERAL) {
     return {
-      deficitRatio: (game.federal.budget.lastDeficit * 4) / nationalGdp(game),
+      deficitRatio: (game.federal.budget.accounts.deficit * 4) / nationalGdp(game),
       unemploymentGap: nationalUnemployment(game) - PARAMS.economy.nairu,
       deficitLimit: 0.04,
     };
   }
   const s = must(game.states, j);
   return {
-    deficitRatio: (s.budget.lastDeficit * 4) / s.economy.gdp,
+    deficitRatio: (s.budget.accounts.deficit * 4) / s.economy.gdp,
     unemploymentGap: s.economy.unemployment - s.economy.naturalUnemployment,
     deficitLimit: 0.02,
   };
 }
 
-/** Budget adjustments follow the coalition's agreed direction (its stance), tempered by the deficit. */
+/**
+ * Budget adjustments follow the coalition's agreed direction (its stance), tempered by the deficit.
+ * Consolidation is across the board; a stimulus goes to the department behind the
+ * government's headline priority when that department is its to fund.
+ */
 function chooseBudget(game: GameState, party: Party, j: JurisdictionId): Action | null {
   const f = fiscalSituation(game, j);
-  const commitment = governmentOf(game, j)?.agreement.budget;
+  const gov = governmentOf(game, j);
+  const commitment = gov?.agreement.budget;
   const stance = commitment ? -commitment.spendingChange / 0.6 : party.manifesto.fiscalStance;
   const make = (spendingChange: number, taxChange: number): Action => ({
     type: "adjustBudget", partyId: party.id, jurisdictionId: j, spendingChange, taxChange,
   });
   if (f.deficitRatio > f.deficitLimit) return stance >= 0 ? make(-0.3, 0) : make(-0.15, 0.15);
-  if (f.unemploymentGap > 1 && stance < 0.3) return make(0.25, 0);
+  if (f.unemploymentGap > 1 && stance < 0.3) {
+    const service = gov?.priority ? AREA_TO_SERVICE[gov.priority] : undefined;
+    if (service && canFund(level(j), service)) return { type: "adjustSpending", partyId: party.id, jurisdictionId: j, department: service, change: 0.25 };
+    return make(0.25, 0);
+  }
   if (stance > 0.3 && f.deficitRatio < f.deficitLimit / 2) return make(0, -0.2);
   return null;
 }
 
 function recentlyHandled(game: GameState, j: JurisdictionId, templateId: string): boolean {
+  if (inForceIn(game, j, templateId, game.turn + 1)) return true;
   return Object.values(game.bills).some((b) =>
     b.jurisdictionId === j && b.templateId === templateId &&
     (b.status === "introduced" || (b.status === "enacted" && game.turn - b.introducedTurn < 12)));
@@ -200,7 +213,7 @@ function chooseBill(game: GameState, config: ScenarioConfig, party: Party, j: Ju
   for (const t of BILL_TEMPLATES) {
     const rank = areas.indexOf(t.area);
     if (rank < 0 || !canActOn(lvl, t.area) || recentlyHandled(game, j, t.id)) continue;
-    if (tight && t.effects.spendingChange - t.effects.revenueChange > 0) continue;
+    if (tight && fiscalImpact(game, j, t.effects) > 0) continue;
     const margin = predictedMargin(game, config, j, party.id, t.id);
     if (margin <= 0) continue;
     const fit = 0.6 - Math.hypot(t.ideology.economic - party.ideology.economic, t.ideology.social - party.ideology.social);

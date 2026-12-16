@@ -4,7 +4,9 @@
  */
 import { canActOn } from "./config/powers.js";
 import { must, sortedKeys, sum } from "./core/math.js";
-import { FEDERAL, type GameState, type Government, type JurisdictionId } from "./model/types.js";
+import { FEDERAL, SECTORS, SERVICES, type BudgetAccounts, type GameState, type Government, type JurisdictionId } from "./model/types.js";
+import { PARAMS } from "./config/parameters.js";
+import { canFund, canLevy } from "./config/powers.js";
 import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, statesOf } from "./selectors.js";
 
 const EPS = 1e-6;
@@ -87,6 +89,55 @@ function checkStates(game: GameState, out: string[]): void {
   }
 }
 
+function finite(...xs: number[]): boolean {
+  return xs.every((x) => Number.isFinite(x));
+}
+
+function accountsBalance(a: BudgetAccounts, federal: boolean): boolean {
+  const spending = sum(Object.values(a.spending).map((v) => v ?? 0));
+  const revenue = sum(Object.values(a.revenue).map((v) => v ?? 0));
+  const expected = federal ? spending + a.transfers + a.interest - revenue : spending + a.interest - revenue - a.transfers;
+  return Math.abs(expected - a.deficit) <= 1e-6 * Math.max(1, Math.abs(spending));
+}
+
+/** The economy: GDP identity, sector and employment shares, services, budgets within constitutional powers. */
+function checkEconomy(game: GameState, out: string[]): void {
+  const e = game.economy;
+  if (!finite(e.inflation, e.policyRate, e.realGrowth, e.priceLevel, e.worldGrowth) || e.priceLevel <= 0) out.push("national economy has an invalid value");
+  for (const s of statesOf(game)) {
+    const eco = s.economy;
+    const d = eco.demand;
+    if (!finite(eco.gdp, eco.potentialGdp, eco.unemployment) || eco.potentialGdp <= 0) out.push(`${s.id}: invalid economy`);
+    if (Math.abs(d.consumption + d.investment + d.government + d.exports - d.imports - 1) > EPS) out.push(`${s.id}: C + I + G + X − M ≠ GDP`);
+    if ([d.consumption, d.investment, d.government, d.exports, d.imports].some((v) => !(v >= 0))) out.push(`${s.id}: negative GDP component`);
+    const shares = SECTORS.map((k) => eco.sectors[k].share);
+    const employment = SECTORS.map((k) => eco.sectors[k].employment);
+    if (Math.abs(sum(shares) - 1) > EPS || shares.some((v) => !(v > 0))) out.push(`${s.id}: sector shares do not sum to 1`);
+    if (Math.abs(sum(employment) - 1) > EPS || employment.some((v) => !(v > 0))) out.push(`${s.id}: sector employment does not sum to 1`);
+    for (const k of SERVICES) {
+      const v = s.services[k];
+      if ([v.quality, v.capacity, v.satisfaction, v.expectation].some((x) => !(x >= 0 && x <= 100))) out.push(`${s.id}: ${k} index out of range`);
+    }
+    for (const [t, rate] of Object.entries(s.budget.taxRates)) {
+      if (!canLevy("state", t as never) || !(rate >= 0) || rate > (PARAMS.taxes.maxRates as Record<string, number>)[t]! + EPS) out.push(`${s.id}: invalid tax ${t}`);
+    }
+    for (const [dep, ratio] of Object.entries(s.budget.spending)) if (!canFund("state", dep as never) || !((ratio ?? 0) >= 0)) out.push(`${s.id}: invalid spending on ${dep}`);
+    if (!finite(s.budget.debt) || !accountsBalance(s.budget.accounts, false)) out.push(`${s.id}: budget accounts do not balance`);
+  }
+  const fb = game.federal.budget;
+  for (const [t, rate] of Object.entries(fb.taxRates)) {
+    if (!canLevy("federal", t as never) || !(rate >= 0) || rate > (PARAMS.taxes.maxRates as Record<string, number>)[t]! + EPS) out.push(`federal: invalid tax ${t}`);
+  }
+  for (const [dep, ratio] of Object.entries(fb.spending)) if (!((ratio ?? 0) >= 0)) out.push(`federal: negative spending on ${dep}`);
+  if (!finite(fb.debt, fb.effectiveInterestRate) || !accountsBalance(fb.accounts, true)) out.push("federal: budget accounts do not balance");
+  // Equalisation is paid once and received once.
+  const received = sum(statesOf(game).map((s) => s.budget.accounts.transfers));
+  if (Math.abs(received - fb.accounts.transfers) > 1e-6 * Math.max(1, fb.accounts.transfers)) out.push("transfers received by the states differ from those the federation paid");
+  for (const p of game.policies) {
+    if (p.startTurn <= p.enactedTurn) out.push(`policy ${p.billId} starts before it was enacted`);
+  }
+}
+
 export function checkInvariants(game: GameState): string[] {
   const out: string[] = [];
   if (!game.parties[game.playerPartyId]) out.push(`player party ${game.playerPartyId} does not exist`);
@@ -95,6 +146,7 @@ export function checkInvariants(game: GameState): string[] {
     checkGovernment(game, j, governmentOf(game, j), out);
   }
   checkStates(game, out);
+  checkEconomy(game, out);
   checkParliament(game, out);
   game.history.forEach((h, i) => {
     if (h.turn !== i) out.push(`history entry ${i} is for turn ${h.turn}`);

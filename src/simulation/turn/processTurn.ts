@@ -8,11 +8,12 @@
  *  4. Parliament: government formation; coalition renegotiations and
  *     withdrawals; motions (confidence, no confidence, opposition, inquiries);
  *     bills (debate, amendments, votes); new business; scrutiny.
- *  5. Enacted policies reaching implementation take effect.
+ *  5. Enacted policies reaching implementation make their budget changes;
+ *     running policies feed the economy and services (policies/effects.ts).
  *  6. State and federal budget decisions (applied with the actions).
- *  7. Update the economy and public finances.
- *  8. Update demographics, public services, approval, vote intention,
- *     parties and coalition satisfaction.
+ *  7. Update the economy (demand, sectors, potential, prices) and public finances.
+ *  8. Update demographics, public services, approval (demographic group
+ *     responses), vote intention, parties and coalition satisfaction.
  *  9. Events and crises                         (not yet implemented)
  * 10. Hold scheduled (or snap) elections; formation opens for the next quarter.
  * 11. Record history.
@@ -26,12 +27,13 @@ import type { Action, ActionOutcome, GameState, TurnRecord } from "../model/type
 import { applyAction } from "../modules/actions/apply.js";
 import { checkPlayerOwnership, validateActions } from "../modules/actions/validate.js";
 import { updateDemographics } from "../modules/demographics/update.js";
-import { updateEconomy, updatePublicFinances } from "../modules/economy/update.js";
+import { updateEconomy } from "../modules/economy/update.js";
+import { updatePublicFinances } from "../modules/economy/finances.js";
 import { runScheduledElections } from "../modules/elections/scheduled.js";
 import { decideForParty } from "../modules/npc/decide.js";
 import { updateApproval, updateSupport } from "../modules/opinion/update.js";
 import { updatePartyOrganizations } from "../modules/parties/organization.js";
-import { updateIndicators } from "../modules/states/indicators.js";
+import { updateServices } from "../modules/services/update.js";
 import { processFormation } from "../modules/coalition/formation.js";
 import { processCoalitionChanges, updateSatisfaction } from "../modules/coalition/stability.js";
 import { processMotions, tableMotions } from "../modules/parliament/motions.js";
@@ -58,7 +60,7 @@ export const PHASES: readonly Phase[] = [
   { name: "economy", run: updateEconomy },
   { name: "publicFinances", run: updatePublicFinances },
   { name: "demographics", run: updateDemographics },
-  { name: "publicServices", run: updateIndicators },
+  { name: "publicServices", run: updateServices },
   { name: "approval", run: updateApproval },
   { name: "voteIntention", run: updateSupport },
   { name: "partyOrganizations", run: updatePartyOrganizations },
@@ -116,6 +118,7 @@ export function processTurn(prev: GameState, playerActions: readonly Action[] = 
     actions: outcomes,
     events: ctx.events,
     indicators: indicatorSnapshot(ctx.next),
+    groupResponses: ctx.effects.groupResponses,
   };
   ctx.next.history.push(record);
   return { state: ctx.next, record };

@@ -9,5 +9,7 @@
 - Parliamentary business is staged: bills introduced and motions tabled in quarter t are decided in t + 1; enacted bills act from their implementation quarter.
 - Coefficients go in `config/parameters.ts`, scenario data in `config/veridia.ts`, equations in module header comments.
 - Don't store anything that can be derived. Add a selector instead.
+- Economy: keep GDP = C + I + G + X − M by construction (stored demand shares). Welfare and equalisation transfers are never part of G, and transfers are counted once.
+- Policies change budgets only through `applyBudgetChanges`, at `startTurn` (and reversed at expiry). Policy stage and strength are derived from the turn.
 - Before finishing: `npm run typecheck && npm test`. `checkInvariants` must stay empty.
 - See `docs/ARCHITECTURE.md` for the pipeline, equations and decisions.
