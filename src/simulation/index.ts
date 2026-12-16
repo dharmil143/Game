@@ -82,3 +82,5 @@ export {
 export { commodityPremium, worldImpulse, importAccessGrowth, worldInflation } from "./modules/international/economy.js";
 export { termOf } from "./modules/international/politics.js";
 export { foreignActionProblem, foreignDecisions } from "./modules/international/actions.js";
+export { issueMatch, issuesIn, positionsIn, brandOf, policyShares, currentPolicyShares, appealShift, appealBaseline, predictedGain, anchorsWithNewParty } from "./modules/opinion/appeal.js";
+export { positionProblem, positionOutcome, candidateMoves, positionValue, flipCost, factionReaction, movedIdeology, emphasisedPriorities, MAX_PRIORITIES, type PositionMove, type PositionOutcome } from "./modules/parties/positioning.js";

@@ -19,7 +19,8 @@
  *     (lead parties are coupled more strongly than junior partners)
  *   + c × room × sqrt(campaign dollars per resident),
  *       room = max(0, 1 − ln(current/baseline)⁺ / liftCap)  (campaigns persuade the persuadable)
- *   + ρ × (ln baseline − ln current)         (reversion to the normal vote)
+ *   + ρ × (ln baseline + shift − ln current) (reversion to the normal vote, moved by how voters see the
+ *                                              party's position and manifesto: opinion/appeal.ts)
  *   + credibilityEffect × (credibility − 50) / 50   (last quarter's credibility)
  *   + parliamentary effects (how it voted on bills, effective scrutiny)
  *   + ε
@@ -55,6 +56,7 @@ export function messageFactor(game: GameState, partyId: string): number {
 }
 import { areaSalience, nationalDemographics, populationWeights, statesOf } from "../../selectors.js";
 import { stateGroupResponses } from "./groups.js";
+import { appealShift } from "./appeal.js";
 import { crisisGroupResponses } from "../events/crises.js";
 import type { TurnContext } from "../../turn/context.js";
 
@@ -143,12 +145,20 @@ function governmentEffect(gov: Government | null, partyId: PartyId, approvalChan
   return gov.partyIds.includes(partyId) ? partner * approvalChange : 0;
 }
 
-/** b' ∝ b^(1 − drift − pull) · current^drift · structural^pull. */
-function driftBaseline(baseline: Readonly<Record<PartyId, number>>, current: Readonly<Record<PartyId, number>>, structural: Readonly<Record<PartyId, number>>) {
+/**
+ * b' ∝ b^(1 − drift − pull) · underlying^drift · structural^pull, where underlying is current
+ * support with the policy-appeal shift taken out (the shift is applied on top of the baseline, not absorbed into it).
+ */
+function driftBaseline(
+  baseline: Readonly<Record<PartyId, number>>,
+  current: Readonly<Record<PartyId, number>>,
+  structural: Readonly<Record<PartyId, number>>,
+  shift: Readonly<Record<PartyId, number>>,
+) {
   const out: Record<PartyId, number> = {};
   for (const p of sortedKeys(baseline)) {
     const b = must(baseline, p);
-    const c = current[p] ?? 0;
+    const c = (current[p] ?? 0) * Math.exp(-(shift[p] ?? 0));
     const s = structural[p] ?? b;
     out[p] = b > 0 && c > 0 && s > 0 ? b ** (1 - O.baselineDrift - O.structuralPull) * c ** O.baselineDrift * s ** O.structuralPull : b;
   }
@@ -167,6 +177,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
   const spend = ctx.effects.campaignSpend[state.id] ?? {};
   const parliamentary = ctx.effects.supportDelta[state.id] ?? {};
 
+  const shift = appealShift(ctx.prev as GameState, ctx.config.groups, state.id);
   const deltas: Record<PartyId, number> = {};
   for (const p of sortedKeys(before.support)) {
     const current = must(before.support, p);
@@ -176,13 +187,13 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
       governmentEffect(ctx.next.federal.government, p, fedChange, O.leadPartyCoupling, O.partnerCoupling) +
       governmentEffect(state.government, p, stateChange, O.stateLeadCoupling, O.statePartnerCoupling) +
       O.campaignEffect * persuadable(current, baseline) * organizationFactor(ctx.prev as GameState, p, state.id) * messageFactor(ctx.prev as GameState, p) * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
-      O.supportReversion * (Math.log(baseline) - Math.log(current)) +
+      O.supportReversion * (Math.log(baseline) + (shift[p] ?? 0) - Math.log(current)) +
       O.credibilityEffect * ((must(ctx.prev.parties, p).credibility - 50) / 50) +
       (parliamentary[p] ?? 0) +
       ctx.rng("support", state.id, p).normal(0, O.supportNoiseSd);
   }
   state.support = shiftShares(before.support, deltas);
-  state.baselineSupport = driftBaseline(before.baselineSupport, state.support, before.structuralSupport);
+  state.baselineSupport = driftBaseline(before.baselineSupport, state.support, before.structuralSupport, shift);
 
   const lean: Record<PartyId, number> = {};
   for (const p of sortedKeys(before.federalLean)) {

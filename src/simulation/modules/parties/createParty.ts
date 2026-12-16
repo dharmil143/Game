@@ -10,6 +10,7 @@ import { contestsState, statesOf } from "../../selectors.js";
 import { generatePartyPoliticians } from "../politicians/generate.js";
 import { getScenario } from "../../config/index.js";
 import { initialBranches } from "./branches.js";
+import { anchorsWithNewParty } from "../opinion/appeal.js";
 
 type PartyDefinition = Omit<Party, "leaderId" | "deputyLeaderId" | "stateLeaderIds" | "relations">;
 
@@ -38,6 +39,7 @@ export function definitionFromConfig(c: PartyConfig): PartyDefinition {
     homeStateId: c.homeStateId,
     contestsFederalElections: c.contestsFederalElections,
     ideology: { ...c.ideology },
+    perceived: { ...c.ideology },
     manifesto: { priorities: [...c.manifesto.priorities], fiscalStance: c.manifesto.fiscalStance },
     factions: c.factions.map((f) => ({ ...f, ideology: { ...f.ideology }, priorities: [...f.priorities], satisfaction: 60 })),
     cash: c.cash,
@@ -95,6 +97,7 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
       homeStateId: def.homeStateId,
       contestsFederalElections: true,
       ideology: def.ideology,
+      perceived: { ...def.ideology },
       manifesto: { priorities: def.priorities, fiscalStance: def.fiscalStance },
       factions: [{
         id: `${def.id}-founders`, name: "Founders", type: def.scope === "regional" ? "regionalist" : "moderate",
@@ -123,10 +126,15 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
     state.support = withNewParty(state.support, party.id);
     state.baselineSupport = withNewParty(state.baselineSupport, party.id);
     state.structuralSupport = withNewParty(state.structuralSupport, party.id);
+    state.policyAnchor = withNewParty(state.policyAnchor, party.id);
     state.federalLean = Object.fromEntries(sortedKeys({ ...state.federalLean, [party.id]: 0 }).map((p) => [p, state.federalLean[p] ?? 0]));
   }
   game.federal.parliament.seats[party.id] = 0;
   party.branches = initialBranches(game, getScenario(game.scenarioId), party, NEW_PARTY.members);
+  // The newcomer starts from its own position; the others keep the appeal shift they had built up.
+  for (const state of statesOf(game)) {
+    if (contestsState(party, state.id)) state.policyAnchor = anchorsWithNewParty(game, getScenario(game.scenarioId).groups, state.id, party.id);
+  }
   return party;
 }
 

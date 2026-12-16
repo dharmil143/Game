@@ -51,6 +51,7 @@ import { serviceFunding, settledSatisfaction } from "../services/update.js";
 import { departmentsFor } from "../../config/powers.js";
 import { noNoise, runStateElection } from "../elections/election.js";
 import { initialBranches } from "../parties/branches.js";
+import { currentPolicyShares } from "../opinion/appeal.js";
 import { fillVacancies, initialiseCareers } from "../politicians/careers.js";
 import { relationsBase } from "../federal-state/relations.js";
 import { seatLegislature } from "../elections/applyResult.js";
@@ -133,6 +134,7 @@ function buildStates(config: ScenarioConfig, parties: readonly Party[]): Record<
       support: {},
       baselineSupport: {},
       structuralSupport: {},
+      policyAnchor: {},
       federalLean: {},
       federalRelations: 0,
     };
@@ -334,6 +336,8 @@ export function initializeWorld(options: InitOptions): GameState {
   };
   calibrateEconomy(config, game);
   for (const party of partyList) party.branches = initialBranches(game, config, party, config.parties.find((p) => p.id === party.id)?.members ?? 0);
+  // Opening policy shares: the reference every later appeal shift is measured from (needs the branches' priorities).
+  for (const st of statesOf(game)) st.policyAnchor = currentPolicyShares(game, config.groups, st.id);
 
   // The opening federal result is the configured seat table; record it as an election so
   // parties' "last election share" is defined. State assemblies come from an opening election.

@@ -11,6 +11,7 @@ import { fundraisingYield, ledgerOf } from "../parties/finance.js";
 import { concessionEffects } from "../parties/factions.js";
 import { applySelection, slateOutcome } from "../parties/candidates.js";
 import { organizeCost } from "../parties/organizing.js";
+import { droppedBy, emphasisedPriorities, factionReaction, flipCost, movedIdeology, type PositionMove } from "../parties/positioning.js";
 import { clamp } from "../../core/math.js";
 
 /**
@@ -76,6 +77,28 @@ export function applyAction(ctx: TurnContext, action: Action): void {
     case "setDiscipline":
       must(next.parties, action.partyId).whipRegime = action.regime;
       return;
+    case "reposition":
+    case "emphasise": {
+      const party = must(next.parties, action.partyId);
+      const move: PositionMove = action.type === "reposition" ? { kind: "reposition", axis: action.axis, direction: action.direction } : { kind: "emphasise", area: action.area };
+      const flip = flipCost(prev as GameState, action.partyId, move);
+      let detail: string;
+      if (move.kind === "reposition") {
+        const to = movedIdeology(party.ideology, move.axis, move.direction);
+        const reaction = factionReaction(party, party.ideology, to);
+        for (const f of party.factions) f.satisfaction = clamp(f.satisfaction + (reaction[f.id] ?? 0), 0, 100);
+        party.ideology = to;
+        const side = move.axis === "economic" ? (move.direction > 0 ? "towards the market" : "towards the state") : (move.direction > 0 ? "towards tradition" : "towards liberal values");
+        detail = `moved the party line ${side}`;
+      } else {
+        const dropped = droppedBy(party.manifesto.priorities, move.area);
+        party.manifesto.priorities = emphasisedPriorities(party.manifesto.priorities, move.area);
+        detail = `put ${move.area} first in the manifesto${dropped ? ` and dropped ${dropped}` : ""}`;
+      }
+      party.credibility = clamp(party.credibility - flip, 0, 100);
+      ctx.events.push({ kind: "positioning", turn: ctx.turn, partyId: action.partyId, move: move.kind, detail, flipped: flip > 0 });
+      return;
+    }
     case "appointOfficial": {
       const party = must(next.parties, action.partyId);
       if (action.post === "deputy") party.deputyLeaderId = action.politicianId;

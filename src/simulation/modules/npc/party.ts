@@ -10,6 +10,8 @@
  *    a free vote when unity is low (< 35), otherwise back to normal;
  *  - candidates: in each election window, the approach with the best predicted
  *    value (slateOutcome): candidate quality, faction mood, disputes and cost;
+ *  - positioning: the repositioning or change of emphasis with the best predicted value, when it is
+ *    worth at least npcMinGain points of vote (parties/positioning.ts);
  *  - organising: with money to spare, invest in the weakest branch facing an
  *    election within two years, if its organisation is below 60 (engagement
  *    where members are unhappy).
@@ -19,7 +21,11 @@
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
 import { FEDERAL, SELECTION_APPROACHES, type Action, type GameState, type JurisdictionId, type Party } from "../../model/types.js";
+import { getScenario } from "../../config/index.js";
+import { streamFor } from "../../core/rng.js";
 import { contestsState, statesOf } from "../../selectors.js";
+import { candidateMoves, positionOutcome, positionValue, type PositionMove } from "../parties/positioning.js";
+import { appealBaseline } from "../opinion/appeal.js";
 import { selectionProblem, slateOutcome } from "../parties/candidates.js";
 import { concessionProblem, consultedRecently, factionInfluence, leadershipApproval, partyUnity, wantedPriority } from "../parties/factions.js";
 import { contestShares, resignProblem } from "../parties/leadership.js";
@@ -95,9 +101,32 @@ function organisingDecision(game: GameState, party: Party): Action | null {
   return { type: "organize", partyId: party.id, stateId: target.id, kind: branch.memberSatisfaction < 45 ? "engagement" : "investment", amount };
 }
 
+/**
+ * Positioning: the move with the best predicted value (vote gain against faction strain and flip-flop
+ * credibility, positioning.ts), if it clears `npcMinGain`; made with chance `npcChance` a quarter.
+ */
+function positioningDecision(game: GameState, party: Party): Action | null {
+  const groups = getScenario(game.scenarioId).groups;
+  if (streamFor(game.seed, game.turn + 1, "position", party.id).next() >= PARAMS.positioning.npcChance) return null;
+  const moves = candidateMoves(game, groups, party.id);
+  if (!moves.length) return null;
+  const base = appealBaseline(game, groups);
+  let best: { move: PositionMove; value: number; gain: number } | null = null;
+  for (const move of moves) {
+    const o = positionOutcome(game, groups, party.id, move, base);
+    if (o.gain < PARAMS.positioning.npcMinGain) continue;
+    const value = positionValue(o);
+    if (value > 0 && (!best || value > best.value + 1e-9)) best = { move, value, gain: o.gain };
+  }
+  if (!best) return null;
+  return best.move.kind === "reposition"
+    ? { type: "reposition", partyId: party.id, axis: best.move.axis, direction: best.move.direction }
+    : { type: "emphasise", partyId: party.id, area: best.move.area };
+}
+
 /** Internal decisions: one party-wide action at most, plus candidate selections and organising. */
 export function internalDecisions(game: GameState, party: Party): { partyWide: Action[]; local: Action[] } {
-  const partyWide = [leadershipDecision(game, party) ?? factionDecision(game, party) ?? disciplineDecision(game, party)].filter((a): a is Action => a !== null);
+  const partyWide = [leadershipDecision(game, party) ?? factionDecision(game, party) ?? disciplineDecision(game, party) ?? positioningDecision(game, party)].filter((a): a is Action => a !== null);
   const organising = organisingDecision(game, party);
   return { partyWide, local: [...selectionDecisions(game, party), ...(organising ? [organising] : [])] };
 }

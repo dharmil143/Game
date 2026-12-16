@@ -530,6 +530,31 @@ relations, organisations and disputes in `config/world.ts`.
   the crisis impacts are only the confidence and political fallout. International
   news is derived from history like all news.
 
+## Voter ideology and electoral strategy (Phase 2)
+
+Voters respond to where parties stand, not only to how governments perform.
+
+- **Appeal (`opinion/appeal.ts`).** Each demographic group g has an ideology and issue priorities. Its utility for party p is
+  `u_gp = −λ·distance(ideology_g, perceived_p) + κ·issueMatch_gp`. Issue match counts the areas in the party's brand (derived from
+  faction priorities) fully and areas it has only put in its manifesto at `borrowedIssue` (0.6). A party's issues in a state are its
+  national manifesto plus its branch's state priorities (`issuesIn`), since state support is the normal vote behind both federal and
+  state elections. State policy shares are
+  `policy_p(s) = Σ_g demographics_g(s) · softmax_p(u_g)`.
+- **Anchors.** `State.policyAnchor` holds the opening policy shares, so the opening distribution carries no shift. Afterwards
+  `shift_p = effect · ln(policy_p / anchor_p)`, clamped to ±`maxShift`. `updateStateSupport` reverts towards `ln(baseline) + shift`,
+  and the baseline drifts towards `current · exp(−shift)`, so a repositioning moves votes permanently but gradually.
+  When a party is founded, `anchorsWithNewParty` extends the anchors so the newcomer starts with no shift and every existing
+  party keeps the shift it had built up (up to a common constant, which renormalisation cancels).
+- **Perception.** `Party.perceived` lags `Party.ideology` by `perceptionLag` per quarter (in `updateFactions`).
+- **Actions (`parties/positioning.ts`).** `reposition {axis, direction}` moves the line by `step`; `emphasise {area}` puts an area first
+  in the manifesto (at most four). One move per `cooldown` quarters, read from history. Reversing a recent move within `flipWindow`
+  costs `flipCredibility`. Factions' satisfaction shifts by `factionShock × (distance before − after)`.
+- **NPCs.** `positioningDecision` is the lowest-priority party-wide decision. Among moves whose predicted gain (`predictedGain`, the same
+  function the CLI shows) is at least `npcMinGain`, it takes the best `positionValue = gain − strainWeight·strain + credibilityWeight·credibility`,
+  where strain is the influence-weighted squared distance of factions from the line (or the priority-match loss).
+- **Schema 9** adds `Party.perceived`, `State.policyAnchor`, the two actions and the `positioning` event. `checkInvariants` verifies that
+  anchors sum to 1 and cover the same parties as `support`.
+
 ## Key decisions (and alternatives considered)
 
 1. **Electoral system: proportional representation, D'Hondt.**

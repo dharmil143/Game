@@ -19,6 +19,7 @@
  *                   floored at minStrength and renormalised: success strengthens the leader's wing,
  *                   decline the wings furthest from it
  *   party line'   = line + ideologyDrift × (influence-weighted faction centre − line)
+ *   perceived'    = perceived + perceptionLag × (line' − perceived)          (what voters believe; opinion/appeal.ts)
  * Concessions (negotiateFaction): adopting a faction's priority, or consulting it.
  */
 import { PARAMS } from "../../config/parameters.js";
@@ -142,6 +143,11 @@ export function updateFactions(game: GameState, party: Party, reachChange: numbe
   party.ideology = {
     economic: party.ideology.economic + I.ideologyDrift * (centre.economic - party.ideology.economic),
     social: party.ideology.social + I.ideologyDrift * (centre.social - party.ideology.social),
+  };
+  // Voters notice a change of line late.
+  party.perceived = {
+    economic: party.perceived.economic + PARAMS.appeal.perceptionLag * (party.ideology.economic - party.perceived.economic),
+    social: party.perceived.social + PARAMS.appeal.perceptionLag * (party.ideology.social - party.perceived.social),
   };
 }
 
