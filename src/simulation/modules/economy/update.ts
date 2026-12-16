@@ -7,7 +7,7 @@
  * World demand:  w' = w̄ + φ_w(w − w̄) + ε_w
  *
  * Per state, with real rate gap ρ = (i' − π) − r*, output gap gap = Y/Y* − 1,
- * and policy impulses from enacted policies (policies/effects.ts):
+ * and impulses from enacted policies (policies/effects.ts) and running crises (events/crises.ts):
  *
  * Potential (supply side):
  *   p = g* + (structural − mean structural)
@@ -47,6 +47,7 @@ import { SECTORS, type DemandShares, type GameState, type SectorId, type State }
 import { federalDebtToGdp, gdpWeights, nationalGdp, nationalUnemployment, populationWeights, statesOf } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 import { policyImpulse, type PolicyImpulse } from "../policies/effects.js";
+import { crisisImpulse, withCrises } from "../events/crises.js";
 import { fiscalChange, governmentPurchases, plannedGdp, plannedNationalGdp } from "./fiscal.js";
 
 const E = PARAMS.economy;
@@ -134,7 +135,8 @@ function updateState(ctx: TurnContext, prevState: State, state: State, rateGap: 
   const eco = prevState.economy;
   const y = eco.gdp;
   const d = eco.demand;
-  const impulse = policyImpulse(next, state.id, ctx.turn);
+  // Enacted policies and running crises (events/crises.ts) move the same channels.
+  const impulse = withCrises(policyImpulse(next, state.id, ctx.turn), crisisImpulse(next, state.id, ctx.turn));
   const p = potentialGrowth(config, prevState, meanStructural, impulse);
   const fiscal = fiscalChange(prev, next, state.id);
 
@@ -240,7 +242,8 @@ export function updateEconomy(ctx: TurnContext): void {
   let inflationPolicy = 0;
   for (const prevState of statesOf(prev)) {
     updateState(ctx, prevState, must(next.states, prevState.id), rateGap, meanStructural);
-    inflationPolicy += must(weights, prevState.id) * policyImpulse(next, prevState.id, ctx.turn).targets.inflation;
+    inflationPolicy += must(weights, prevState.id) *
+      (policyImpulse(next, prevState.id, ctx.turn).targets.inflation + crisisImpulse(next, prevState.id, ctx.turn).targets.inflation);
   }
   next.economy.realGrowth = sum(statesOf(next).map((s) => must(weights, s.id) * s.economy.realGrowth));
 

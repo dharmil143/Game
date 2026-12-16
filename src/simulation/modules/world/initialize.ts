@@ -318,6 +318,7 @@ export function initializeWorld(options: InitOptions): GameState {
     motions: {},
     policies: [],
     governmentHistory: [],
+    crises: [],
     history: [],
   };
   calibrateEconomy(config, game);

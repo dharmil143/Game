@@ -14,7 +14,10 @@
  *  7. Update the economy (demand, sectors, potential, prices) and public finances.
  *  8. Update demographics, public services, approval (demographic group
  *     responses), vote intention, parties and coalition satisfaction.
- *  9. Events and crises                         (not yet implemented)
+ *  9. Events and crises: responses and opposition moves are handled and
+ *     running crises move on before the economy (they feed it); new events
+ *     emerge from the quarter's conditions after public services, so approval
+ *     reacts to them at once (modules/events/).
  * 10. Hold scheduled (or snap) elections; formation opens for the next quarter.
  * 11. Record history.
  *
@@ -40,6 +43,8 @@ import { processMotions, tableMotions } from "../modules/parliament/motions.js";
 import { introduceBills, processBills } from "../modules/parliament/legislation.js";
 import { processScrutiny } from "../modules/parliament/opposition.js";
 import { applyPolicyEffects } from "../modules/policies/effects.js";
+import { firstQuarterEffects, processCrises } from "../modules/events/crises.js";
+import { triggerEvents } from "../modules/events/triggers.js";
 import { indicatorSnapshot, partiesOf } from "../selectors.js";
 import { createTurnContext, type TurnContext } from "./context.js";
 
@@ -56,11 +61,13 @@ export const PHASES: readonly Phase[] = [
   { name: "legislation", run: processBills },
   { name: "newBusiness", run: (ctx) => { introduceBills(ctx); tableMotions(ctx); } },
   { name: "scrutiny", run: processScrutiny },
+  { name: "crises", run: processCrises },
   { name: "policyEffects", run: applyPolicyEffects },
   { name: "economy", run: updateEconomy },
   { name: "publicFinances", run: updatePublicFinances },
   { name: "demographics", run: updateDemographics },
   { name: "publicServices", run: updateServices },
+  { name: "events", run: (ctx) => { triggerEvents(ctx); firstQuarterEffects(ctx); } },
   { name: "approval", run: updateApproval },
   { name: "voteIntention", run: updateSupport },
   { name: "partyOrganizations", run: updatePartyOrganizations },

@@ -101,6 +101,7 @@ const states: ScenarioConfig["states"] = [
     assemblySeats: 61, termQuarters: 16, nextElectionTurn: 3,
     services: { education: 52, health: 50, infrastructure: 47, safety: 55, housing: 54, environment: 44 },
     sectors: sectors(0.04, 0.24, 0.05, 0.07, 0.5, 0.1),
+    hazards: { flood: 1.0, drought: 0.6, storm: 1.3 },
     demographics: mix(0.08, 0.26, 0.10, 0.10, 0.17, 0.08, 0.09, 0.12),
   },
   {
@@ -110,6 +111,7 @@ const states: ScenarioConfig["states"] = [
     assemblySeats: 81, termQuarters: 16, nextElectionTurn: 6,
     services: { education: 58, health: 57, infrastructure: 60, safety: 54, housing: 50, environment: 52 },
     sectors: sectors(0.03, 0.2, 0.1, 0.07, 0.55, 0.05),
+    hazards: { flood: 0.8, drought: 0.6, storm: 1.0 },
     demographics: mix(0.14, 0.22, 0.05, 0.11, 0.15, 0.11, 0.09, 0.13),
   },
   {
@@ -119,6 +121,7 @@ const states: ScenarioConfig["states"] = [
     assemblySeats: 71, termQuarters: 16, nextElectionTurn: 9,
     services: { education: 47, health: 48, infrastructure: 44, safety: 58, housing: 56, environment: 57 },
     sectors: sectors(0.14, 0.1, 0.03, 0.07, 0.56, 0.1),
+    hazards: { flood: 0.6, drought: 1.8, storm: 0.8 },
     demographics: mix(0.07, 0.10, 0.25, 0.10, 0.18, 0.08, 0.12, 0.10),
   },
   {
@@ -128,6 +131,7 @@ const states: ScenarioConfig["states"] = [
     assemblySeats: 75, termQuarters: 16, nextElectionTurn: 4,
     services: { education: 55, health: 54, infrastructure: 56, safety: 57, housing: 53, environment: 49 },
     sectors: sectors(0.06, 0.22, 0.06, 0.07, 0.52, 0.07),
+    hazards: { flood: 1.0, drought: 1.0, storm: 1.0 },
     demographics: mix(0.11, 0.24, 0.09, 0.10, 0.15, 0.10, 0.10, 0.11),
   },
   {
@@ -137,6 +141,7 @@ const states: ScenarioConfig["states"] = [
     assemblySeats: 91, termQuarters: 16, nextElectionTurn: 11,
     services: { education: 66, health: 63, infrastructure: 68, safety: 52, housing: 41, environment: 55 },
     sectors: sectors(0.01, 0.08, 0.2, 0.08, 0.61, 0.02),
+    hazards: { flood: 0.7, drought: 0.5, storm: 0.7 },
     demographics: mix(0.26, 0.08, 0.03, 0.18, 0.13, 0.14, 0.08, 0.10),
   },
   {
@@ -146,6 +151,7 @@ const states: ScenarioConfig["states"] = [
     assemblySeats: 41, termQuarters: 20, nextElectionTurn: 2,
     services: { education: 49, health: 45, infrastructure: 39, safety: 63, housing: 58, environment: 62 },
     sectors: sectors(0.15, 0.08, 0.02, 0.06, 0.51, 0.18),
+    hazards: { flood: 0.8, drought: 1.4, storm: 1.6 },
     demographics: mix(0.06, 0.08, 0.24, 0.11, 0.22, 0.07, 0.13, 0.09),
   },
   {
@@ -155,6 +161,7 @@ const states: ScenarioConfig["states"] = [
     assemblySeats: 71, termQuarters: 16, nextElectionTurn: 7,
     services: { education: 60, health: 59, infrastructure: 62, safety: 53, housing: 45, environment: 58 },
     sectors: sectors(0.03, 0.12, 0.16, 0.08, 0.58, 0.03),
+    hazards: { flood: 1.7, drought: 0.4, storm: 1.5 },
     demographics: mix(0.20, 0.12, 0.04, 0.12, 0.14, 0.13, 0.12, 0.13),
   },
   {
@@ -164,6 +171,7 @@ const states: ScenarioConfig["states"] = [
     assemblySeats: 61, termQuarters: 16, nextElectionTurn: 14,
     services: { education: 51, health: 52, infrastructure: 50, safety: 59, housing: 55, environment: 53 },
     sectors: sectors(0.09, 0.16, 0.04, 0.07, 0.56, 0.08),
+    hazards: { flood: 1.9, drought: 1.0, storm: 0.8 },
     demographics: mix(0.08, 0.14, 0.20, 0.11, 0.17, 0.08, 0.11, 0.11),
   },
 ];

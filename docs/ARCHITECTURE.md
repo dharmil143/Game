@@ -39,10 +39,10 @@
 |---|---|---|
 | Static configuration | `src/simulation/config/` (validated by Zod at load) | country, states, parties, demographic groups, constitutional powers, portfolios, bill templates, model coefficients |
 | Generated initial data | `modules/world/initialize.ts`, `modules/politicians/` | state GDP in dollars, regional party support, politicians, initial state assemblies and governments |
-| Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, government history, elections, turn history |
+| Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 3. Saves from earlier milestones are refused, not migrated.
+`SCHEMA_VERSION` is 4. Saves from earlier milestones are refused, not migrated.
 
 ## Layout
 
@@ -69,6 +69,8 @@ src/simulation/
     demographics/  population
     opinion/       demographic group responses (groups.ts), approval and vote intention
     services/      public services: capacity, quality, satisfaction
+    events/        emergent events and crises: triggers, lifecycle and responses (crises.ts),
+                   emergency grants, news and media (derived), NPC crisis decisions
     actions/       action schema, validation, application
     npc/           NPC decision-making
   turn/          turn context and pipeline (PHASES)
@@ -93,11 +95,14 @@ src/simulation/
    4. `legislation`: debate, amend and vote on bills introduced last quarter (including the budget).
    5. `newBusiness`: introduce this quarter's bills (and the annual budget) and table motions.
    6. `scrutiny`: questions, spending scrutiny, criticism campaigns.
-   7. `policyEffects`: enacted policies whose implementation quarter has come.
-   8. `economy`, `publicFinances`, `demographics`, `publicServices`.
-   9. `approval`, `voteIntention`, `partyOrganizations` (finances, factions, credibility, relations).
-   10. `coalitionSatisfaction`: partner and support party satisfaction.
-   11. `elections`: any election due this quarter. Its result ends the sitting
+   7. `crises`: this quarter's crisis responses and opposition stands, then every
+      running crisis moves on (severity, handling, attention, resolution).
+   8. `policyEffects`: enacted policies whose implementation quarter has come.
+   9. `economy`, `publicFinances`, `demographics`, `publicServices`.
+   10. `events`: new events emerge from this quarter's conditions.
+   11. `approval`, `voteIntention`, `partyOrganizations` (finances, factions, credibility, relations).
+   12. `coalitionSatisfaction`: partner and support party satisfaction.
+   13. `elections`: any election due this quarter. Its result ends the sitting
        government (caretaker) and starts coalition talks.
 5. Append a `TurnRecord` (every action and its outcome, events, headline indicators).
 
@@ -325,6 +330,51 @@ The lead governing party can change one department's spending
 jurisdiction per quarter, within its level's powers. Opposition parties
 scrutinise and propose private members' bills, but cannot change the budget.
 
+## Events, crises and news (Milestone 4)
+
+Equations are in the headers of `events/triggers.ts` and `events/crises.ts`;
+definitions and responses are data in `config/events.ts`.
+
+- **Emergent, not random.** Each of the 29 definitions (economic, social,
+  political, disaster, international) has a trigger: a measured condition turned
+  into a pressure p ∈ [0, 1]. Only with p > 0 is there a seeded draw (keyed by
+  event and place). Disasters and world shocks use a state's hazard exposure or
+  a constant. A minister's resignation has no trigger: it follows from a scandal.
+  Cooldowns, one crisis per event and place, `maxPerJurisdiction` and
+  `maxActive` keep the number manageable.
+- **Lifecycle.** TRIGGERED → ACTIVE → ESCALATING / STABILIZING → RESOLVED. A crisis
+  escalates while its conditions persist and calms with time and responses. It
+  ends when severity falls below `resolvedBelow`, after `maxQuarters`, or when
+  the government, partner or leader it concerns is gone. `Crisis` keeps a
+  per-quarter trace.
+- **Responses** (`respondToCrisis`) belong to the government responsible, or to
+  the other level (assistance, coordination). They are checked by
+  `responseProblem` for fit, powers, the spending maximum and a borrowing limit;
+  the validator, engine, NPCs and CLI all use it. Spending goes through
+  `applyBudgetChanges` once and is reversed once at resolution. Emergency
+  legislation is an `emergency` motion voted the next quarter. Federal
+  assistance to a state is a derived grant (`emergencyGrants`), counted once as
+  a federal transfer and once as state income; it needs the state's request or
+  a severe crisis.
+- **Opposition** (`crisisOpposition`): criticise, propose an alternative,
+  challenge inadequate spending, or back the government. The impact is judged on
+  the crisis as it stood when the party spoke (`ctx.prev`). Criticising a
+  well-handled crisis backfires; nothing pays by default.
+- **Politics.** Groups in affected states judge the government responsible:
+  approvalEffect × attention × relevance × (handling − blame × severity),
+  within `opinion.crisisCap`. The federation is credited for helping a state and
+  blamed for ignoring its request. Scandals cost the party concerned support and
+  credibility; leadership crises cost discipline and faction satisfaction;
+  badly handled crises and disputes strain coalition partners.
+- **Economy and services.** A running crisis adds its impacts, scaled by
+  severity × (1 − mitigation), to the policy impulse and to service quality
+  pressure. Events triggered by an economic condition do not re-apply that
+  condition.
+- **News is derived.** `newsOf` writes templated articles from a quarter's
+  history events: one per headline, with variants chosen by hash. Nothing is
+  stored, so news cannot contradict the record. `mediaProfile` derives
+  coverage, sentiment, salience and the regions concerned from a crisis.
+
 ## Key decisions (and alternatives considered)
 
 1. **Electoral system: proportional representation, D'Hondt.**
@@ -408,6 +458,5 @@ Each module's header comment gives its equations, and every coefficient is in
 Individual citizens (demographic groups are used instead), changes in group
 composition, financial markets and bond yields beyond a debt premium, exchange
 rates, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies, party splits and mergers,
-internal leadership contests (leaders change by party decision only), scandals
-and crises, courts, the upper house, and AI-generated text. No LLM is involved
+internal leadership contests (leaders change by party decision only), courts, the upper house, and AI-generated text. No LLM is involved
 in any numerical outcome.

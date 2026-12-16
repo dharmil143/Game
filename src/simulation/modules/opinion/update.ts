@@ -8,6 +8,7 @@
  *      + a_p × salience(priority)
  *      + softCap(parliamentary effects, cap)    (questions, debates, motions, inquiries)
  *      + ε
+ *      + softCap(crisis responses, crisisCap)    (each group's verdict on crises: events/crises.ts)
  * Federal approval sums the reactions of every state, weighted by population;
  * salience(priority) is how much the population cares about the government's
  * headline priority.
@@ -31,6 +32,7 @@ import { clamp, must, normalize, shiftShares, sortedKeys, sum } from "../../core
 import type { Government, PartyId, State } from "../../model/types.js";
 import { areaSalience, nationalDemographics, populationWeights, statesOf } from "../../selectors.js";
 import { stateGroupResponses } from "./groups.js";
+import { crisisGroupResponses } from "../events/crises.js";
 import type { TurnContext } from "../../turn/context.js";
 
 const O = PARAMS.opinion;
@@ -45,6 +47,8 @@ interface ApprovalInputs {
   government: Government | null;
   /** Approval points from parliamentary events this quarter (scrutiny, debates, motions). */
   parliamentary: number;
+  /** Approval points from the public's verdict on crises, before the soft cap. */
+  crises: number;
   noise: number;
 }
 
@@ -61,6 +65,7 @@ export function nextApproval(i: ApprovalInputs): number {
     O.fatigue +
     priority +
     softCap(i.parliamentary, O.parliamentaryCap) +
+    softCap(i.crises, O.crisisCap) +
     i.noise;
   return clamp(i.approval + delta, 5, 95);
 }
@@ -69,11 +74,20 @@ export function updateApproval(ctx: TurnContext): void {
   const { prev, next, config } = ctx;
   const weights = populationWeights(prev);
   const national: Record<string, number> = {};
+  const nationalCrises: Record<string, number> = {};
   for (const state of statesOf(next)) {
+    const w = must(weights, state.id);
     const federal = stateGroupResponses(prev, next, state.id, config.groups, "federal");
-    for (const g of sortedKeys(federal)) national[g] = (national[g] ?? 0) + must(weights, state.id) * must(federal, g);
+    for (const g of sortedKeys(federal)) national[g] = (national[g] ?? 0) + w * must(federal, g);
+    const crises = crisisGroupResponses(next, config.groups, state.id, "federal", ctx.turn);
+    for (const g of sortedKeys(crises)) nationalCrises[g] = (nationalCrises[g] ?? 0) + w * must(crises, g);
   }
-  ctx.effects.groupResponses = national;
+  const crisisTotal = sum(Object.values(nationalCrises));
+  // Record what each group contributed, with crises scaled to the capped total actually applied.
+  const scale = crisisTotal === 0 ? 0 : softCap(crisisTotal, O.crisisCap) / crisisTotal;
+  ctx.effects.groupResponses = Object.fromEntries(
+    sortedKeys({ ...national, ...nationalCrises }).map((g) => [g, (national[g] ?? 0) + scale * (nationalCrises[g] ?? 0)]),
+  );
   next.federal.approval = nextApproval({
     approval: prev.federal.approval,
     response: sum(Object.values(national)),
@@ -81,6 +95,7 @@ export function updateApproval(ctx: TurnContext): void {
     groups: config.groups,
     government: next.federal.government,
     parliamentary: ctx.effects.approvalDelta.federal ?? 0,
+    crises: crisisTotal,
     noise: ctx.rng("approval", "federal").normal(0, O.approvalNoiseSd),
   });
 
@@ -93,6 +108,7 @@ export function updateApproval(ctx: TurnContext): void {
       groups: config.groups,
       government: state.government,
       parliamentary: ctx.effects.approvalDelta[state.id] ?? 0,
+      crises: sum(Object.values(crisisGroupResponses(next, config.groups, state.id, "state", ctx.turn))),
       noise: ctx.rng("approval", state.id).normal(0, O.approvalNoiseSd),
     });
   }

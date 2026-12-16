@@ -82,6 +82,26 @@ export type PolicyCategory = (typeof POLICY_CATEGORIES)[number];
 export const POLICY_TARGETS = ["productivity", "investment", "consumption", "exports", "employment", "inflation"] as const;
 export type PolicyTarget = (typeof POLICY_TARGETS)[number];
 
+// --- Events and crises (Milestone 4) ---------------------------------------------
+
+export const EVENT_CATEGORIES = ["economic", "social", "political", "disaster", "international"] as const;
+export type EventCategory = (typeof EVENT_CATEGORIES)[number];
+
+/** Life of a crisis: triggered in its first quarter, then active, escalating or stabilising, until resolved. */
+export const CRISIS_STATUSES = ["triggered", "active", "escalating", "stabilizing", "resolved"] as const;
+export type CrisisStatus = (typeof CRISIS_STATUSES)[number];
+
+/** Government responses to a crisis (definitions in config/events.ts). */
+export const RESPONSE_IDS = [
+  "emergencyFunding", "publicAssistance", "emergencyLegislation", "investigation",
+  "regulation", "unionTalks", "requestAssistance", "federalAssistance", "coordination",
+] as const;
+export type ResponseId = (typeof RESPONSE_IDS)[number];
+
+/** What opposition parties can do about a crisis (inquiries, motions and campaigns use the existing actions). */
+export const CRISIS_MOVES = ["criticise", "alternative", "support", "challengeSpending"] as const;
+export type CrisisMove = (typeof CRISIS_MOVES)[number];
+
 /** Two-axis ideology. economic: -1 left .. +1 right. social: -1 progressive .. +1 conservative. */
 export interface Ideology {
   economic: number;
@@ -379,7 +399,8 @@ export interface EnactedPolicy {
   cumulativeCost: number;
 }
 
-export type MotionKind = "noConfidence" | "confidence" | "opposition" | "inquiry";
+/** "emergency": emergency legislation a government brings in response to a crisis. */
+export type MotionKind = "noConfidence" | "confidence" | "opposition" | "inquiry" | "emergency";
 
 export interface Motion {
   id: string;
@@ -395,6 +416,75 @@ export interface Motion {
   vote: VoteResult | null;
   /** For inquiries: turn the report is due. */
   reportTurn: number | null;
+  /** For emergency legislation: the crisis it responds to. */
+  crisisId?: string;
+}
+
+/** A government's response to a crisis. Budget changes are made once and reversed once. */
+export interface CrisisResponse {
+  responseId: ResponseId;
+  partyId: PartyId;
+  /** Government that responded: the crisis's own, or the federation helping a state. */
+  jurisdictionId: JurisdictionId;
+  turn: number;
+  /** Quarter the response starts to work. */
+  effectiveTurn: number;
+  /** Emergency legislation: null until parliament votes. Other responses: true. */
+  passed: boolean | null;
+  /** Temporary spending added, pp of the responding jurisdiction's GDP (reversed when the crisis ends). */
+  spending: Partial<Record<DepartmentId, number>>;
+  /** Federal assistance: annual grant to each affected state, fraction of that state's GDP. */
+  grant: number;
+  /** Quarter the spending and grants stopped; null while they run. */
+  endedTurn: number | null;
+}
+
+export interface CrisisOppositionMove {
+  partyId: PartyId;
+  move: CrisisMove;
+  turn: number;
+  /** Positive: damaged the government. Negative: backfired. */
+  impact: number;
+}
+
+/**
+ * An event that has happened and may still be running. Severity, attention
+ * and the public's verdict on the government's handling evolve every quarter
+ * (modules/events/crises.ts); they depend on history, so they are stored.
+ */
+export interface Crisis {
+  id: string;
+  definitionId: string;
+  category: EventCategory;
+  title: string;
+  /** Government responsible: "federal" for national events, otherwise the state. */
+  jurisdictionId: JurisdictionId;
+  /** States affected (every state for a national event). */
+  stateIds: StateId[];
+  /** Political events: the party (and politician) concerned. */
+  subjectPartyId: PartyId | null;
+  politicianId: PoliticianId | null;
+  /** Political events about a government: the government concerned (the crisis ends with it). */
+  governmentId: string | null;
+  startTurn: number;
+  status: CrisisStatus;
+  /** 0..1 (minor < 0.3 ≤ serious < 0.55 ≤ severe < 0.8 ≤ critical). */
+  severity: number;
+  peakSeverity: number;
+  /** Public attention, 0..100. */
+  attention: number;
+  /** Public verdict on the government's handling, −1 (failing) .. 1 (well handled). */
+  handling: number;
+  responses: CrisisResponse[];
+  opposition: CrisisOppositionMove[];
+  /** Severity, status and attention each quarter. */
+  trace: Array<{ turn: number; severity: number; status: CrisisStatus; attention: number }>;
+  /** Estimated output lost so far, $. */
+  outputLost: number;
+  /** Cost of the responses so far, $. */
+  responseCost: number;
+  resolvedTurn: number | null;
+  outcome: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -569,7 +659,12 @@ export type Action =
   | { type: "criticismCampaign"; partyId: PartyId; jurisdictionId: JurisdictionId; area: PolicyArea; amount: number }
   /** Appoint a shadow cabinet; null appointments means "best available for each portfolio". */
   | { type: "appointShadowCabinet"; partyId: PartyId; jurisdictionId: JurisdictionId; appointments: Record<string, PoliticianId> | null }
-  | { type: "changeLeader"; partyId: PartyId; politicianId: PoliticianId };
+  | { type: "changeLeader"; partyId: PartyId; politicianId: PoliticianId }
+  // --- Crises
+  /** A government responds to a crisis it is responsible for (or the federation helps a state). */
+  | { type: "respondToCrisis"; partyId: PartyId; crisisId: string; response: ResponseId }
+  /** An opposition party takes a position on the government's handling of a crisis. */
+  | { type: "crisisOpposition"; partyId: PartyId; crisisId: string; move: CrisisMove };
 
 export type ActionType = Action["type"];
 
@@ -630,7 +725,13 @@ export type GameEvent =
       summary: string;
     }
   | { kind: "leaderChanged"; turn: number; partyId: PartyId; politicianId: PoliticianId }
-  | { kind: "policyMilestone"; turn: number; billId: string; stage: Exclude<PolicyStage, "preparation">; summary: string };
+  | { kind: "policyMilestone"; turn: number; billId: string; stage: Exclude<PolicyStage, "preparation">; summary: string }
+  | { kind: "crisisStarted"; turn: number; crisisId: string; severity: number }
+  | { kind: "crisisChanged"; turn: number; crisisId: string; from: CrisisStatus; to: CrisisStatus; severity: number }
+  | { kind: "crisisResolved"; turn: number; crisisId: string; outcome: string }
+  | { kind: "crisisResponse"; turn: number; crisisId: string; partyId: PartyId; jurisdictionId: JurisdictionId; response: ResponseId; result: "under way" | "tabled" | "passed" | "defeated" }
+  | { kind: "crisisOpposition"; turn: number; crisisId: string; partyId: PartyId; move: CrisisMove; impact: number }
+  | { kind: "ministerResigned"; turn: number; jurisdictionId: JurisdictionId; politicianId: PoliticianId; partyId: PartyId; crisisId: string };
 
 /** Headline figures recorded every turn, so history survives without full snapshots. */
 export interface IndicatorSnapshot {
@@ -658,7 +759,7 @@ export interface TurnRecord {
   groupResponses: Record<GroupId, number>;
 }
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;
@@ -681,5 +782,7 @@ export interface GameState {
   policies: EnactedPolicy[];
   /** Every government since the start, including the current ones. */
   governmentHistory: GovernmentRecord[];
+  /** Events and crises, running and resolved. */
+  crises: Crisis[];
   history: TurnRecord[];
 }

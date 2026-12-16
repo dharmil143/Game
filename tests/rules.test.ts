@@ -97,14 +97,21 @@ describe("the player's party follows the same rules as NPC parties", () => {
   it("gives a human who plays exactly as the NPC would the same result as autopilot", () => {
     // Outside coalition talks (where humans answer offers in person), submitting the
     // NPC's own choices for the player's party must change nothing.
+    // The comparison stops at the first offer made to the party: answering in person is the one human difference.
     let manual = newGame("parity", { kind: "existing", partyId: "lib" });
     let auto = manual;
+    let compared = 0;
     for (let q = 0; q < 8; q++) {
       const choices = npcActions(manual, true).filter((a) => a.partyId === "lib");
-      manual = processTurn(manual, choices).state;
+      const step = processTurn(manual, choices);
+      // An offer made to the human waits a quarter for an answer; an NPC answers at once.
+      if (step.record.events.some((e) => e.kind === "offerMade" && e.awaiting.includes("lib"))) break;
+      manual = step.state;
       auto = processTurn(auto, [], { autopilot: true }).state;
+      compared += 1;
+      expect(canonical(manual)).toBe(canonical(auto));
     }
-    expect(canonical(manual)).toBe(canonical(auto));
+    expect(compared).toBeGreaterThanOrEqual(4);
   });
 
   it("validates a player action exactly like the same NPC action", () => {

@@ -12,6 +12,7 @@ import { PARAMS } from "../../config/parameters.js";
 import { canActOn, canFund, canLevy, portfoliosFor } from "../../config/powers.js";
 import { budgetOf, revenueRatio, taxRate, totalSpendingRatio } from "../economy/fiscal.js";
 import { inForceIn } from "../policies/effects.js";
+import { crisisMoveProblem, responseProblem } from "../events/crises.js";
 import { must } from "../../core/math.js";
 import {
   FEDERAL,
@@ -259,6 +260,12 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       return checkShadowCabinet(game, a) ?? once(budget, `shadow:${a.jurisdictionId}`, "appointing a shadow cabinet");
     case "changeLeader":
       return checkLeader(game, a) ?? once(budget, "leader", "changing leader");
+    case "respondToCrisis": {
+      const check = responseProblem(game, a.partyId, a.crisisId, a.response);
+      return typeof check === "string" ? check : once(budget, `crisis:${a.crisisId}`, "responding to this crisis");
+    }
+    case "crisisOpposition":
+      return crisisMoveProblem(game, a.partyId, a.crisisId, a.move) ?? once(budget, `crisismove:${a.crisisId}`, "taking a stand on this crisis");
   }
 }
 

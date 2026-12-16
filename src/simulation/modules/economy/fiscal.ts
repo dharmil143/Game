@@ -28,6 +28,7 @@
  * income; they are never counted as purchases, so consolidated spending and
  * GDP do not double-count them.
  */
+import { emergencyGrants } from "../events/grants.js";
 import { PARAMS } from "../../config/parameters.js";
 import { canFund, canLevy, departmentsFor, taxesFor } from "../../config/powers.js";
 import { clamp, must, sum } from "../../core/math.js";
@@ -236,7 +237,8 @@ export function federalAccounts(base: GameState, game: GameState): BudgetAccount
   const fb = game.federal.budget;
   const spending = quarterly(federalOutlays(base, fb));
   const revenue = quarterly(revenueByTax(game, FEDERAL));
-  const transfers = (fb.transferRatio * sum(statesOf(game).map((s) => s.economy.gdp))) / 4;
+  // Equalisation plus any emergency grants to states in crisis.
+  const transfers = (fb.transferRatio * sum(statesOf(game).map((s) => s.economy.gdp)) + sum(Object.values(emergencyGrants(game)))) / 4;
   const interest = (fb.debt * fb.effectiveInterestRate) / 400;
   return { revenue, spending, transfers, interest, deficit: total(spending) + transfers + interest - total(revenue) };
 }

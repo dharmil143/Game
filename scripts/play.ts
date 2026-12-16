@@ -44,6 +44,17 @@ import {
   spendingChangePp,
   taxRate,
   taxesFor,
+  crisisMoveImpact,
+  crisisMoveProblem,
+  definitionOf,
+  findCrisis,
+  getScenario,
+  responseProblem,
+  responseSpending,
+  unresolved,
+  CRISIS_MOVES,
+  RESPONSE_IDS,
+  RESPONSES,
   type Action,
   type AgreementTerms,
   type GameState,
@@ -68,6 +79,7 @@ import {
   renderStates,
   renderTerms,
   renderTurnReport,
+  MOVE_LABELS,
   money,
   short,
   statusLabel,
@@ -81,6 +93,7 @@ import {
   renderStateEconomies,
   renderStateEconomy,
 } from "./render-economy.js";
+import { crisisLabel, renderCrisis, renderCrises, renderEventHistory, renderNews, renderPoliticalReport } from "./render-events.js";
 
 const { values } = parseArgs({ options: { seed: { type: "string", default: "veridia" }, load: { type: "string" } } });
 const rl = createInterface({ input: process.stdin, terminal: false });
@@ -526,6 +539,76 @@ async function partyAction(g: GameState): Promise<Action | null> {
   return null;
 }
 
+/**
+ * Respond to a crisis (as a government) or take a stand on one (in opposition).
+ * Only what the engine would accept is offered; each option shows its fit, cost,
+ * delay or predicted impact, computed by the engine.
+ */
+async function crisisAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const groups = getScenario(g.scenarioId).groups;
+  const open = unresolved(g);
+  if (open.length === 0) {
+    console.log("  No crisis is running.");
+    return null;
+  }
+  const id = await choose("Crisis", [...open.map((c) => ({ label: crisisLabel(g, c), value: c.id })), back]);
+  if (id === BACK) return null;
+  const c = findCrisis(g, id)!;
+  console.log(renderCrisis(g, c));
+  const options: Array<{ label: string; value: Action | null }> = [];
+  const blocked: string[] = [];
+  for (const response of RESPONSE_IDS) {
+    const check = responseProblem(g, me, id, response);
+    const r = RESPONSES[response];
+    const fit = definitionOf(c).responses[response] ?? 0;
+    if (typeof check === "string") {
+      // Explain why a fitting response is out of reach (budget, powers, a pending request), not every non-fit.
+      if (fit > 0 && !check.startsWith("only")) blocked.push(`${r.title}: ${check}`);
+      continue;
+    }
+    const spend = responseSpending(c, response, check.jurisdictionId);
+    const detail = [
+      `fit ${(fit * 100).toFixed(0)}%`,
+      spend ? `+${spend.pp}pp of GDP on ${spend.department} until it ends` : r.grant > 0 ? `grant of ${(r.grant * 100).toFixed(1)}% of the states' GDP a year` : "no cost",
+      response === "emergencyLegislation" ? "parliament votes next quarter" : r.delay > 0 ? `works after ${r.delay} quarter${r.delay > 1 ? "s" : ""}` : "works at once",
+    ].join(", ");
+    options.push({ label: `${r.title} (${place(g, check.jurisdictionId)}): ${detail}`, value: { type: "respondToCrisis", partyId: me, crisisId: id, response } });
+  }
+  for (const move of CRISIS_MOVES) {
+    if (crisisMoveProblem(g, me, id, move)) continue;
+    const impact = crisisMoveImpact(g, groups, c, me, move);
+    const verdict = move === "support" ? "helps the government; earns credibility if it is handling it well"
+      : impact > 0.05 ? `predicted to land (impact ${impact.toFixed(2)})` : impact < -0.02 ? `likely to backfire (impact ${impact.toFixed(2)})` : `little effect (impact ${impact.toFixed(2)})`;
+    options.push({ label: `${MOVE_LABELS[move][0]!.toUpperCase()}${MOVE_LABELS[move].slice(1)}: ${verdict}`, value: { type: "crisisOpposition", partyId: me, crisisId: id, move } });
+  }
+  if (blocked.length) console.log(`  Not available to you:\n${blocked.map((b) => `    ${b}`).join("\n")}`);
+  if (options.length === 0) {
+    console.log("  Your party has no part to play in this crisis. Opposition parties can also move an inquiry, table a motion or run a campaign from the legislature menu.");
+    return null;
+  }
+  return choose("Do", [...options, { label: "Back", value: null }]);
+}
+
+async function crisesMenu(g: GameState): Promise<void> {
+  const what = await choose("Show", [
+    { label: "Running crises (national and state)", value: "crises" },
+    { label: "One crisis in full", value: "crisis" },
+    { label: "Recent news", value: "news" },
+    { label: "Political report", value: "report" },
+    { label: "Event history and outcomes", value: "history" },
+    back,
+  ]);
+  if (what === "crises") console.log(renderCrises(g));
+  else if (what === "crisis") {
+    const all = [...g.crises].reverse().slice(0, 20);
+    if (all.length === 0) console.log("  Nothing has happened yet.");
+    else console.log(renderCrisis(g, await choose("Crisis", all.map((c) => ({ label: crisisLabel(g, c), value: c })))));
+  } else if (what === "news") console.log(renderNews(g));
+  else if (what === "report") console.log(renderPoliticalReport(g));
+  else if (what === "history") console.log(renderEventHistory(g));
+}
+
 async function economyMenu(g: GameState): Promise<void> {
   const what = await choose("Show", [
     { label: "National economy (GDP components, sectors, rates)", value: "national" },
@@ -592,7 +675,9 @@ async function main(): Promise<void> {
       const seated = seatedIn(game);
       const cmd = await choose<string>("Command", [
         ...seated.map((j) => ({ label: `Act in the ${place(game, j)} legislature`, value: `j:${j}` })),
+        ...(unresolved(game).length ? [{ label: `Respond to a crisis or take a stand (${unresolved(game).length} running)`, value: "crisis" }] : []),
         { label: "Party organisation (campaign, fundraise, leadership)", value: "party" },
+        { label: "Crises, news and public attention", value: "crises" },
         { label: "Economy, budgets, services and policies", value: "economy" },
         { label: "Inspect a legislature, government or bill", value: "inspect" },
         { label: "Show states", value: "states" },
@@ -611,7 +696,14 @@ async function main(): Promise<void> {
       } else if (cmd === "party") {
         const a = await partyAction(game);
         if (a) queued.push(a);
-      } else if (cmd === "economy") await economyMenu(game);
+      } else if (cmd === "crisis") {
+        const a = await crisisAction(game);
+        if (a) {
+          queued.push(a);
+          checkQueue(game, [a]);
+        }
+      } else if (cmd === "crises") await crisesMenu(game);
+      else if (cmd === "economy") await economyMenu(game);
       else if (cmd === "inspect") await inspect(game);
       else if (cmd === "states") console.log(renderStates(game));
       else if (cmd === "me") console.log(renderPlayerStatus(game));
@@ -624,6 +716,7 @@ async function main(): Promise<void> {
     const before = game.history[game.history.length - 1]?.indicators;
     game = processTurn(game, queued).state;
     console.log(renderTurnReport(game));
+    console.log(renderNews(game, 1));
     console.log(renderOverview(game, before));
   }
 }

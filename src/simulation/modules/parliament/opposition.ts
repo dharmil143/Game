@@ -126,6 +126,8 @@ export function applyImpact(
   activity: "question" | "scrutiny" | "criticism" | "debate" | "inquiryReport" | "motionCarried",
   area: PolicyArea | null,
   summary: string,
+  /** Record a parliamentaryActivity event (crisis moves record their own). */
+  emit = true,
 ): void {
   const party = must(ctx.next.parties, partyId);
   const stateIds = statesIn(ctx.next, j).map((s) => s.id);
@@ -137,7 +139,7 @@ export function applyImpact(
     addApproval(ctx, j, 0.5 * Math.abs(impact));
     party.credibility = clamp(party.credibility - O.backfireCredibility * Math.abs(impact), 0, 100);
   }
-  ctx.events.push({ kind: "parliamentaryActivity", turn: ctx.turn, jurisdictionId: j, partyId, activity, area, impact, summary });
+  if (emit) ctx.events.push({ kind: "parliamentaryActivity", turn: ctx.turn, jurisdictionId: j, partyId, activity, area, impact, summary });
 }
 
 /** Questions, scrutiny and criticism campaigns submitted this quarter. */

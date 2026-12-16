@@ -180,6 +180,8 @@ export const PARAMS = {
     approvalNoiseSd: 1.0,
     /** Most approval parliamentary events can move in one quarter (soft cap). */
     parliamentaryCap: 2,
+    /** Most approval crises can move in one quarter (soft cap). */
+    crisisCap: 4,
     /** New governments start with this approval bonus. */
     honeymoon: 5,
     /** Log-odds change of a governing party per approval point change (lead / partner). */
@@ -333,6 +335,57 @@ export const PARAMS = {
     motionApproval: 1,
     /** Log-odds gained by the questioning party per unit of impact. */
     supportPerImpact: 0.02,
+  },
+  /** Events and crises (modules/events/). */
+  crises: {
+    /** Most unresolved crises at once, nationally, and per jurisdiction. */
+    maxActive: 6,
+    maxPerJurisdiction: 2,
+    /** Severity below which a crisis is over. */
+    resolvedBelow: 0.08,
+    /** Severity labels: serious, severe and critical start here. */
+    serious: 0.3,
+    severe: 0.55,
+    critical: 0.8,
+    /** Quarterly severity change: escalation × trigger pressure − decay × (1 + responseBoost × mitigation). */
+    responseBoost: 2,
+    /** Share of a crisis's impacts that responses can remove at most. */
+    maxMitigation: 0.8,
+    /** Effect of each response quarter on attention towards its target: attention' = A + attentionAdjustment × (target − A). */
+    attentionAdjustment: 0.35,
+    /** Attention fades as a story ages: target × 1 / (1 + age / attentionHalfLife). */
+    attentionHalfLife: 6,
+    /** Attention added by each opposition move and each new development. */
+    oppositionAttention: 8,
+    developmentAttention: 15,
+    /** Handling verdict: target = handlingResponse × mitigation − severity × blame; quarterly adjustment towards it. */
+    handlingResponse: 2,
+    handlingAdjustment: 0.5,
+    /** Handling lost when emergency legislation is defeated, or a request for help ignored. */
+    defeatedLegislation: 0.3,
+    ignoredRequest: 0.25,
+    /** Quarters a state's request for federal help may go unanswered before the federation is blamed. */
+    requestGrace: 1,
+    /** Approval points per quarter at full attention, for a group that cares about the area as much as average (× (handling − blame × severity)). */
+    approvalEffect: 1.6,
+    /** Scandals: log-odds and credibility the party concerned loses per quarter per unit of severity. */
+    scandalSupport: 0.04,
+    scandalCredibility: 3,
+    /** Leadership crises: faction satisfaction and discipline lost per quarter per unit of severity. */
+    leadershipFaction: 4,
+    leadershipDiscipline: 0.01,
+    /** Coalition strain: partner satisfaction lost per quarter per unit of severity × poor handling, and in a coalition dispute. */
+    coalitionStrain: 2,
+    disputeStrain: 3,
+    /** A scandal this severe forces the minister concerned to resign. */
+    resignationSeverity: 0.7,
+    /** Deficit (fraction of GDP) beyond which a government has no room for emergency spending. */
+    federalBorrowingLimit: 0.08,
+    stateBorrowingLimit: 0.04,
+    /** Opposition moves: impact of criticism per unit of attention-weighted poor handling, and credibility for a constructive alternative. */
+    criticism: 1.2,
+    alternativeCredibility: 2,
+    supportCredibility: 1.5,
   },
   actions: {
     maxActionsPerParty: 4,

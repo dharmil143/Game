@@ -6,6 +6,7 @@ import { canActOn } from "./config/powers.js";
 import { must, sortedKeys, sum } from "./core/math.js";
 import { FEDERAL, SECTORS, SERVICES, type BudgetAccounts, type GameState, type Government, type JurisdictionId } from "./model/types.js";
 import { PARAMS } from "./config/parameters.js";
+import { eventDefinition } from "./config/events.js";
 import { canFund, canLevy } from "./config/powers.js";
 import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, statesOf } from "./selectors.js";
 
@@ -138,6 +139,40 @@ function checkEconomy(game: GameState, out: string[]): void {
   }
 }
 
+/**
+ * Events and crises: values in range, a resolved crisis has stopped its spending
+ * and grants, no event runs twice in the same place, and the limits hold.
+ */
+function checkCrises(game: GameState, out: string[]): void {
+  const ids = new Set<string>();
+  const running = new Set<string>();
+  let open = 0;
+  for (const c of game.crises) {
+    if (ids.has(c.id)) out.push(`crisis ${c.id} appears twice`);
+    ids.add(c.id);
+    if (!eventDefinition(c.definitionId)) out.push(`crisis ${c.id}: unknown event ${c.definitionId}`);
+    if (!(c.severity >= 0 && c.severity <= 1) || !(c.attention >= 0 && c.attention <= 100) || !(c.handling >= -1 && c.handling <= 1)) {
+      out.push(`crisis ${c.id}: severity, attention or handling out of range`);
+    }
+    if (c.startTurn > game.turn || c.stateIds.length === 0 || c.stateIds.some((id) => !game.states[id])) out.push(`crisis ${c.id}: invalid start or states`);
+    if ((c.status === "resolved") !== (c.resolvedTurn !== null)) out.push(`crisis ${c.id}: status and resolution disagree`);
+    for (const r of c.responses) {
+      if (r.turn < c.startTurn || r.effectiveTurn < r.turn) out.push(`crisis ${c.id}: response ${r.responseId} out of order`);
+      if (c.status === "resolved" && r.endedTurn === null) out.push(`crisis ${c.id}: ${r.responseId} still running after the crisis ended`);
+    }
+    if (c.status !== "resolved") {
+      open += 1;
+      const key = c.id.slice(0, c.id.lastIndexOf("-"));
+      if (running.has(key)) out.push(`crisis ${c.definitionId} runs twice in the same place`);
+      running.add(key);
+    }
+  }
+  if (open > PARAMS.crises.maxActive + 1) out.push(`${open} unresolved crises exceed the limit`);
+  for (const m of Object.values(game.motions)) {
+    if (m.kind === "emergency" && (!m.crisisId || !ids.has(m.crisisId))) out.push(`${m.id}: emergency motion without its crisis`);
+  }
+}
+
 export function checkInvariants(game: GameState): string[] {
   const out: string[] = [];
   if (!game.parties[game.playerPartyId]) out.push(`player party ${game.playerPartyId} does not exist`);
@@ -148,6 +183,7 @@ export function checkInvariants(game: GameState): string[] {
   checkStates(game, out);
   checkEconomy(game, out);
   checkParliament(game, out);
+  checkCrises(game, out);
   game.history.forEach((h, i) => {
     if (h.turn !== i) out.push(`history entry ${i} is for turn ${h.turn}`);
   });

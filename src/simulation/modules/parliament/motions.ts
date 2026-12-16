@@ -9,6 +9,9 @@
  *   the government falls; if won, partners' satisfaction rises.
  * - Opposition motion (non-binding): if carried, the government is embarrassed.
  * - Inquiry: if established, it reports after `inquiryQuarters`.
+ * - Emergency legislation (a government's crisis response): governing parties
+ *   +1, support parties +0.6, others 0.2 + 0.8 × severity × attention/100 −
+ *   0.6 × distance from the lead party. If it passes it takes effect at once.
  *
  * Stances on bringing the government down ("yes" to no-confidence):
  *   lead party −1; partners −1, or +0.3 once satisfaction is below partnerWithdrawal;
@@ -34,6 +37,7 @@ import { toleranceStance } from "../coalition/formation.js";
 import { endGovernment, noteChange } from "../government/formGovernment.js";
 import { recordDefections } from "../coalition/stability.js";
 import { applyImpact, areaPerformance, areaWeight } from "./opposition.js";
+import { emergencyVoteResult, findCrisis } from "../events/crises.js";
 import { conductVote, type StanceFn } from "./voting.js";
 
 const S = PARAMS.stability;
@@ -81,6 +85,18 @@ function inquiryStance(game: GameState, prev: GameState, motion: Motion): Stance
   };
 }
 
+function emergencyStance(game: GameState, motion: Motion): StanceFn {
+  const gov = governmentOf(game, motion.jurisdictionId);
+  const crisis = motion.crisisId ? findCrisis(game, motion.crisisId) : undefined;
+  const lead = gov ? must(game.parties, gov.leadPartyId) : null;
+  const urgency = crisis ? 0.8 * crisis.severity * (crisis.attention / 100) : 0;
+  return (party, ideology) => {
+    if (gov?.partyIds.includes(party.id)) return 1;
+    if (gov?.supportPartyIds.includes(party.id)) return 0.6;
+    return 0.2 + urgency - 0.6 * (lead ? ideologyDistance(ideology, lead.ideology) : 0);
+  };
+}
+
 function motionWhips(ctx: TurnContext, motionId: string): Record<string, VoteChoice> {
   const out: Record<string, VoteChoice> = {};
   for (const w of whipsOf(ctx)) if (w.target.kind === "motion" && w.target.motionId === motionId) out[w.partyId] = w.choice;
@@ -92,6 +108,7 @@ function voteOn(ctx: TurnContext, motion: Motion): void {
   const gov = governmentOf(ctx.next, j);
   if (!gov || gov.id !== motion.governmentId || gov.status !== "active") {
     motion.status = "lapsed";
+    if (motion.kind === "emergency") emergencyVoteResult(ctx, motion, null);
     return;
   }
   const whips = motionWhips(ctx, motion.id);
@@ -111,6 +128,9 @@ function voteOn(ctx: TurnContext, motion: Motion): void {
       break;
     case "inquiry":
       result = conductVote(ctx.next, j, inquiryStance(ctx.next, ctx.prev, motion), { ...opts, rule: "relative", dissent: true });
+      break;
+    case "emergency":
+      result = conductVote(ctx.next, j, emergencyStance(ctx.next, motion), { ...opts, rule: "relative", dissent: true });
       break;
   }
   motion.vote = result;
@@ -142,6 +162,7 @@ function consequences(ctx: TurnContext, motion: Motion, passed: boolean): void {
     applyImpact(ctx, j, motion.partyId, 0.5, 2 * O.motionApproval, "motionCarried", motion.area, `carried a motion against the government on ${motion.area ?? "its record"}`);
   }
   if (motion.kind === "inquiry" && passed) motion.reportTurn = ctx.turn + O.inquiryQuarters;
+  if (motion.kind === "emergency") emergencyVoteResult(ctx, motion, passed);
 }
 
 function report(ctx: TurnContext, motion: Motion): void {
