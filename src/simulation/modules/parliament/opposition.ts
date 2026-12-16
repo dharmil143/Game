@@ -1,0 +1,172 @@
+/**
+ * Scrutiny of government: parliamentary questions, spending scrutiny,
+ * criticism campaigns, debates and inquiry reports.
+ *
+ * Each activity has an *impact* I. Positive I damages the government; negative
+ * I means the attack backfired. Every impact rests on two things only: how the
+ * government is actually performing, and the relative skill of the people
+ * involved, weighted by how much the public cares about the area.
+ *
+ *   performance(area) ∈ [−1, 1]
+ *     indicator areas: mean (index − 50)/25 over the jurisdiction's states + 2 × last quarter's change
+ *     economic areas:  (growth − trend)/2 − (unemployment − natural rate)/3
+ *     other areas:     (approval − 45)/30
+ *   weight      = 0.5 + 3 × salience(area)
+ *   skill(x)    = (competence + charisma)/2
+ *   question    I = weight × (−0.6 × performance + 0.8 × (skill(spokesperson) − skill(minister))/100)
+ *   scrutiny    I = −0.6 × fiscalPerformance + 0.8 × skill gap (shadow vs actual finance minister)/100,
+ *               fiscalPerformance = (limit − deficit/GDP)/limit
+ *   criticism   I = weight × (−performance) × criticismEffect × sqrt(dollars per resident)
+ *   inquiry     I = weight × (−performance)
+ * Consequences: if I > 0 the government loses approval and the party gains
+ * credibility and support; if I < 0 the party loses credibility and the
+ * government gains a little approval.
+ */
+import { PARAMS } from "../../config/parameters.js";
+import { portfolioForArea } from "../../config/powers.js";
+import { clamp, must } from "../../core/math.js";
+import type { Bill, GameState, JurisdictionId, PartyId, PolicyArea, Politician } from "../../model/types.js";
+import {
+  approvalOf,
+  areaSalience,
+  demographicsOf,
+  gdpOf,
+  governmentOf,
+  legislatureOf,
+  levelOf,
+  nationalGdp,
+  nationalUnemployment,
+  officialOpposition,
+  populationOf,
+  statesIn,
+} from "../../selectors.js";
+import type { TurnContext } from "../../turn/context.js";
+import { addApproval, addSupport } from "../../turn/context.js";
+import { headIdFor } from "../coalition/agreement.js";
+import { AREA_TO_INDICATOR } from "../states/indicators.js";
+
+const O = PARAMS.opposition;
+const ECONOMIC_AREAS: ReadonlySet<PolicyArea> = new Set(["nationalTaxation", "economicDevelopment", "laborStandards", "interstateCommerce"]);
+
+export function areaPerformance(game: GameState, prev: GameState, j: JurisdictionId, area: PolicyArea): number {
+  const indicator = AREA_TO_INDICATOR[area];
+  const states = statesIn(game, j);
+  if (indicator) {
+    const level = states.reduce((s, st) => s + (st.indicators[indicator] - 50) / 25, 0) / states.length;
+    const change = states.reduce((s, st) => s + st.indicators[indicator] - (prev.states[st.id]?.indicators[indicator] ?? st.indicators[indicator]), 0) / states.length;
+    return clamp(level + 2 * change, -1, 1);
+  }
+  if (ECONOMIC_AREAS.has(area)) {
+    const growth = j === "federal" ? game.economy.realGrowth : must(game.states, j).economy.realGrowth;
+    const gap = j === "federal"
+      ? nationalUnemployment(game) - PARAMS.economy.nairu
+      : must(game.states, j).economy.unemployment - must(game.states, j).economy.naturalUnemployment;
+    return clamp((growth - PARAMS.economy.trendGrowth) / 2 - gap / 3, -1, 1);
+  }
+  return clamp((approvalOf(game, j) - 45) / 30, -1, 1);
+}
+
+export function deficitRatio(game: GameState, j: JurisdictionId): number {
+  return j === "federal"
+    ? (game.federal.budget.lastDeficit * 4) / nationalGdp(game)
+    : (must(game.states, j).budget.lastDeficit * 4) / gdpOf(game, j);
+}
+
+export function fiscalPerformance(game: GameState, j: JurisdictionId): number {
+  const limit = j === "federal" ? O.federalDeficitLimit : O.stateDeficitLimit;
+  return clamp((limit - deficitRatio(game, j)) / limit, -1, 1);
+}
+
+export function skill(p: Politician | undefined): number {
+  return p ? (p.competence + p.charisma) / 2 : 50;
+}
+
+/** Who speaks for a party on an area: its shadow minister, else its leader in the jurisdiction. */
+export function spokesperson(game: GameState, partyId: PartyId, j: JurisdictionId, area: PolicyArea): Politician | undefined {
+  const shadow = game.parties[partyId]?.shadowCabinets[j]?.[portfolioForArea(levelOf(j), area)];
+  return game.politicians[shadow ?? headIdFor(game, partyId, j) ?? ""];
+}
+
+export function ministerFor(game: GameState, j: JurisdictionId, area: PolicyArea): Politician | undefined {
+  const gov = governmentOf(game, j);
+  if (!gov) return undefined;
+  const portfolio = portfolioForArea(levelOf(j), area);
+  return game.politicians[gov.cabinet.find((c) => c.portfolio === portfolio)?.politicianId ?? gov.headId];
+}
+
+export function areaWeight(game: GameState, groups: TurnContext["config"]["groups"], j: JurisdictionId, area: PolicyArea): number {
+  return 0.5 + 3 * areaSalience(demographicsOf(game, j), groups, area);
+}
+
+export function questionImpact(game: GameState, prev: GameState, groups: TurnContext["config"]["groups"], partyId: PartyId, j: JurisdictionId, area: PolicyArea): number {
+  const gap = (skill(spokesperson(game, partyId, j, area)) - skill(ministerFor(game, j, area))) / 100;
+  return areaWeight(game, groups, j, area) * (-0.6 * areaPerformance(game, prev, j, area) + 0.8 * gap);
+}
+
+export function scrutinyImpact(game: GameState, partyId: PartyId, j: JurisdictionId): number {
+  const area: PolicyArea = j === "federal" ? "nationalTaxation" : "economicDevelopment";
+  const gap = (skill(spokesperson(game, partyId, j, area)) - skill(ministerFor(game, j, area))) / 100;
+  return -0.6 * fiscalPerformance(game, j) + 0.8 * gap;
+}
+
+export function criticismImpact(game: GameState, prev: GameState, groups: TurnContext["config"]["groups"], j: JurisdictionId, area: PolicyArea, amount: number): number {
+  const reach = Math.sqrt(amount / populationOf(game, j));
+  return areaWeight(game, groups, j, area) * -areaPerformance(game, prev, j, area) * O.criticismEffect * reach;
+}
+
+/** Apply an activity's impact to the government, the party and public opinion. */
+export function applyImpact(
+  ctx: TurnContext,
+  j: JurisdictionId,
+  partyId: PartyId,
+  impact: number,
+  approvalScale: number,
+  activity: "question" | "scrutiny" | "criticism" | "debate" | "inquiryReport" | "motionCarried",
+  area: PolicyArea | null,
+  summary: string,
+): void {
+  const party = must(ctx.next.parties, partyId);
+  const stateIds = statesIn(ctx.next, j).map((s) => s.id);
+  if (impact > 0) {
+    addApproval(ctx, j, -approvalScale * impact);
+    party.credibility = clamp(party.credibility + O.questionCredibility * impact, 0, 100);
+    addSupport(ctx, stateIds, partyId, O.supportPerImpact * impact);
+  } else {
+    addApproval(ctx, j, 0.5 * Math.abs(impact));
+    party.credibility = clamp(party.credibility - O.backfireCredibility * Math.abs(impact), 0, 100);
+  }
+  ctx.events.push({ kind: "parliamentaryActivity", turn: ctx.turn, jurisdictionId: j, partyId, activity, area, impact, summary });
+}
+
+/** Questions, scrutiny and criticism campaigns submitted this quarter. */
+export function processScrutiny(ctx: TurnContext): void {
+  const groups = ctx.config.groups;
+  for (const a of ctx.accepted) {
+    if (a.type === "askQuestion") {
+      const minister = ministerFor(ctx.next, a.jurisdictionId, a.area);
+      const impact = questionImpact(ctx.next, ctx.prev, groups, a.partyId, a.jurisdictionId, a.area);
+      applyImpact(ctx, a.jurisdictionId, a.partyId, impact, O.questionApproval, "question", a.area,
+        `${impact > 0 ? "landed blows on" : "was rebuffed by"} ${minister?.name ?? "the government"} over ${a.area}`);
+    } else if (a.type === "scrutinizeSpending") {
+      const impact = scrutinyImpact(ctx.next, a.partyId, a.jurisdictionId);
+      applyImpact(ctx, a.jurisdictionId, a.partyId, impact, O.questionApproval, "scrutiny", null,
+        impact > 0 ? `exposed the deficit (${(deficitRatio(ctx.next, a.jurisdictionId) * 100).toFixed(1)}% of GDP)` : "found little to criticise in the public finances");
+    } else if (a.type === "criticismCampaign") {
+      const impact = criticismImpact(ctx.next, ctx.prev, groups, a.jurisdictionId, a.area, a.amount);
+      applyImpact(ctx, a.jurisdictionId, a.partyId, impact, 1, "criticism", a.area,
+        impact > 0 ? `ran a damaging campaign on ${a.area}` : `campaign on ${a.area} fell flat: the government is doing well there`);
+    }
+  }
+}
+
+/** Debate before a vote: the responsible minister against the official opposition's spokesperson. */
+export function debate(ctx: TurnContext, bill: Bill): void {
+  const j = bill.jurisdictionId;
+  const gov = governmentOf(ctx.next, j);
+  const opp = officialOpposition(legislatureOf(ctx.next, j), gov);
+  if (!gov || !opp || bill.kind === "private") return;
+  const gap = (skill(spokesperson(ctx.next, opp, j, bill.area)) - skill(ctx.next.politicians[bill.responsibleId])) / 100;
+  const impact = 0.5 * areaWeight(ctx.next, ctx.config.groups, j, bill.area) * gap;
+  applyImpact(ctx, j, opp, impact, 1, "debate", bill.area,
+    `${impact > 0 ? "won" : "lost"} the debate on the ${bill.title}`);
+}

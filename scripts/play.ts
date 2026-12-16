@@ -1,33 +1,74 @@
 /**
  * npm run play -- [--seed <text>] [--load <file>]
- * Interactive CLI: choose or found a party, then take up to three actions a quarter.
+ *
+ * Interactive CLI. You lead one party. Each quarter you may queue up to
+ * PARAMS.actions.maxActionsPerParty actions (answering coalition offers and
+ * whipping your MPs are free), then advance the quarter and read what
+ * happened. The menus offer only what your position allows, and every
+ * queued action is checked by the engine's own validator before you commit.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import {
+  acceptCounter,
+  allowedPriorities,
+  applyDemand,
+  BILL_TEMPLATES,
   canActOn,
   deserializeGame,
-  FEDERAL,
+  draftTerms,
+  endNegotiation,
+  formationOf,
   governmentOf,
   initializeWorld,
+  investitureVote,
   jurisdictionIds,
+  legislatureOf,
+  levelOf,
   NewPartySchema,
   PARAMS,
   partiesOf,
   POLICY_AREAS,
   processTurn,
+  responses,
   serializeGame,
+  startNegotiation,
   statesOf,
+  validateActions,
+  validateTerms,
   type Action,
+  type AgreementTerms,
   type GameState,
+  type JurisdictionId,
+  type NegotiationSession,
   type PlayerChoice,
+  type PolicyArea,
 } from "../src/simulation/index.js";
-import { renderOverview, renderPlayerStatus, renderStates, renderTurnReport } from "./render.js";
+import {
+  billLine,
+  describeAction,
+  governmentLine,
+  place,
+  renderAssessment,
+  renderBusiness,
+  renderFormation,
+  renderGovernment,
+  renderLegislature,
+  renderOverview,
+  renderPlayerStatus,
+  renderRecentLaws,
+  renderStates,
+  renderTerms,
+  renderTurnReport,
+  short,
+  statusLabel,
+} from "./render.js";
 
 const { values } = parseArgs({ options: { seed: { type: "string", default: "veridia" }, load: { type: "string" } } });
 const rl = createInterface({ input: process.stdin, terminal: false });
 const lines = rl[Symbol.asyncIterator]();
+
 /** Prompt and read one line. Works with a terminal and with piped input; exits on end of input. */
 async function ask(q: string): Promise<string> {
   process.stdout.write(q);
@@ -36,11 +77,18 @@ async function ask(q: string): Promise<string> {
     console.log("\nEnd of input.");
     process.exit(0);
   }
-  return String(next.value).trim();
+  const answer = String(next.value).trim();
+  if (!process.stdin.isTTY) console.log(answer);
+  return answer;
 }
 
-async function choose<T>(prompt: string, options: Array<{ label: string; value: T }>): Promise<T> {
-  options.forEach((o, i) => console.log(`  ${i + 1}. ${o.label}`));
+interface Option<T> {
+  label: string;
+  value: T;
+}
+
+async function choose<T>(prompt: string, options: Option<T>[]): Promise<T> {
+  options.forEach((o, i) => console.log(`  ${String(i + 1).padStart(2)}. ${o.label}`));
   for (;;) {
     const n = Number.parseInt(await ask(`${prompt} [1-${options.length}]: `), 10);
     const picked = options[n - 1];
@@ -57,11 +105,19 @@ async function askNumber(prompt: string, min: number, max: number): Promise<numb
   }
 }
 
+const BACK = "__back__";
+const back = { label: "Back", value: BACK } as const;
+
+// --- Setup -------------------------------------------------------------------------------
+
 async function choosePlayer(seed: string): Promise<PlayerChoice> {
   const preview = initializeWorld({ seed, player: { kind: "existing", partyId: "sdp" } });
   console.log("\nChoose your party:");
   const pick = await choose<string | null>("Party", [
-    ...partiesOf(preview).map((p) => ({ label: `${p.name} (${p.shortName}), ${p.scope}`, value: p.id })),
+    ...partiesOf(preview).map((p) => ({
+      label: `${p.name} (${p.shortName}), ${p.scope}, ${preview.federal.parliament.seats[p.id] ?? 0} federal seats — ${statusLabel(preview, p.id, "federal")}`,
+      value: p.id,
+    })),
     { label: "Found a new party", value: null },
   ]);
   if (pick) return { kind: "existing", partyId: pick };
@@ -80,34 +136,357 @@ async function choosePlayer(seed: string): Promise<PlayerChoice> {
   return { kind: "new", party };
 }
 
-async function buildAction(g: GameState): Promise<Action | null> {
+// --- Position ----------------------------------------------------------------------------
+
+/** Jurisdictions where the player holds seats, federal first. */
+function seatedIn(g: GameState): JurisdictionId[] {
+  return jurisdictionIds(g).filter((j) => (legislatureOf(g, j).seats[g.playerPartyId] ?? 0) > 0);
+}
+
+type Role = "talks" | "lead" | "caretaker" | "partner" | "support" | "opposition" | "none";
+
+function roleIn(g: GameState, j: JurisdictionId): Role {
   const me = g.playerPartyId;
-  const led = jurisdictionIds(g).filter((j) => governmentOf(g, j)?.leadPartyId === me);
+  const gov = governmentOf(g, j);
+  if (formationOf(g, j)) return "talks";
+  if (!gov) return "none";
+  if (gov.leadPartyId === me) return gov.status === "active" ? "lead" : "caretaker";
+  if (gov.partyIds.includes(me)) return "partner";
+  if (gov.supportPartyIds.includes(me)) return "support";
+  return "opposition";
+}
+
+const ROLE_HELP: Record<Role, string> = {
+  talks: "Coalition talks: negotiate and propose a government of your own, answer offers made to you, whip your MPs for the investiture vote.",
+  lead: "Leading the government: introduce bills, set the priority and budget, renegotiate the coalition agreement, call a confidence vote.",
+  caretaker: "Caretaker government: no new bills until a government is formed.",
+  partner: "Junior partner: your ministers serve under the agreement; whip, move amendments, or withdraw from the coalition.",
+  support: "Confidence and supply: whip, move amendments, or withdraw your support (which may bring the government down).",
+  opposition: "Opposition: question ministers, scrutinise spending, run criticism campaigns, table motions (including no confidence) and inquiries, move amendments and private members' bills, appoint a shadow cabinet.",
+  none: "No government in place.",
+};
+
+/** Plain-language explanation of what the player can do in a jurisdiction. */
+function explainPosition(g: GameState, j: JurisdictionId): string {
+  const offers = formationOf(g, j)?.pendingOffers.filter((o) => o.awaiting.includes(g.playerPartyId)).length ?? 0;
+  return `${place(g, j)} (${legislatureOf(g, j).seats[g.playerPartyId] ?? 0} seats): ${ROLE_HELP[roleIn(g, j)]}${offers ? ` ${offers} offer(s) await your answer.` : ""}`;
+}
+
+function renderPosition(g: GameState): string {
+  const seated = seatedIn(g);
+  if (!seated.length) return "\nYour position: you hold no seats yet. Campaign and fundraise to win them at the next elections.";
+  const rows = seated.map((j) => {
+    const offers = formationOf(g, j)?.pendingOffers.filter((o) => o.awaiting.includes(g.playerPartyId)).length ?? 0;
+    return `  ${place(g, j).padEnd(10)} ${String(legislatureOf(g, j).seats[g.playerPartyId] ?? 0).padStart(3)} seats  ${statusLabel(g, g.playerPartyId, j)}${offers ? `  ← ${offers} offer(s) await your answer` : ""}`;
+  });
+  const roles = [...new Set(seated.map((j) => roleIn(g, j)))];
+  return `\nYour position:\n${rows.join("\n")}\n\nWhat you can do:\n${roles.map((r) => `  • ${ROLE_HELP[r]}`).join("\n")}`;
+}
+
+// --- Coalition negotiation ---------------------------------------------------------------
+
+function sessionStatus(g: GameState, s: NegotiationSession): string {
+  const t = s.terms;
+  const invalid = validateTerms(g, t, "formation");
+  const investiture = investitureVote(g, t, g.turn + 1);
+  return `\n${renderTerms(g, t)}\n${responses(g, s).map((a) => renderAssessment(g, a)).join("\n") || "  (no partners yet: a single-party government)"}` +
+    `\n  Predicted investiture: ${investiture.passed ? "PASSES" : "FAILS"} ${investiture.yes}–${investiture.no} (${investiture.abstain} abstain)` +
+    (invalid ? `\n  ⚠ Not valid: ${invalid}` : "");
+}
+
+async function pickParties(g: GameState, j: JurisdictionId, exclude: string[], prompt: string): Promise<string | null> {
+  const seats = legislatureOf(g, j).seats;
+  const options = partiesOf(g)
+    .filter((p) => (seats[p.id] ?? 0) > 0 && !exclude.includes(p.id))
+    .map((p) => ({ label: `${p.shortName} (${seats[p.id]} seats)`, value: p.id as string | null }));
+  return choose(prompt, [...options, { label: "Back", value: null }]);
+}
+
+/** Interactive coalition talks. Returns a proposeGovernment action, or null if abandoned. */
+async function negotiate(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const me = g.playerPartyId;
+  let s = startNegotiation(draftTerms(g, j, me, []));
+  const redraft = (partners: string[], support: string[]) => {
+    s = { ...s, terms: draftTerms(g, j, me, partners, support) };
+  };
+  console.log(`\nCoalition talks in ${place(g, j)}. Each party judges the terms by the same rule the engine uses when you propose them.`);
+  for (;;) {
+    console.log(sessionStatus(g, s));
+    const t = s.terms;
+    const partners = t.governingPartyIds.slice(1);
+    const refusing = responses(g, s).filter((a) => !a.accepts).map((a) => a.partyId);
+    const choice = await choose("Negotiation", [
+      { label: "Invite a coalition partner", value: "addPartner" },
+      { label: "Seek confidence and supply from a party", value: "addSupport" },
+      ...(partners.length || t.supportPartyIds.length ? [{ label: "Drop a party from the talks", value: "drop" }] : []),
+      ...(refusing.length ? [{ label: "Meet a party's demands (accept its counter-proposal)", value: "counter" }] : []),
+      ...(partners.length ? [{ label: "Give a partner one more cabinet post", value: "portfolio" }] : []),
+      ...(partners.length ? [{ label: "Offer a partner the head of government", value: "head" }] : []),
+      { label: "Set the programme priorities", value: "priorities" },
+      { label: "Set the budget commitments", value: "budget" },
+      ...(t.supportPartyIds.length ? [{ label: "Choose a support party's policy concession", value: "concession" }] : []),
+      { label: "Propose this government to parliament (queues the action)", value: "propose" },
+      { label: "End talks without proposing", value: "end" },
+    ]);
+    if (choice === "addPartner" || choice === "addSupport") {
+      const p = await pickParties(g, j, [...t.governingPartyIds, ...t.supportPartyIds], choice === "addPartner" ? "Partner" : "Supporter");
+      if (p) choice === "addPartner" ? redraft([...partners, p], t.supportPartyIds) : redraft(partners, [...t.supportPartyIds, p]);
+    } else if (choice === "drop") {
+      const p = await choose("Drop", [...partners, ...t.supportPartyIds].map((x) => ({ label: short(g, x), value: x })));
+      redraft(partners.filter((x) => x !== p), t.supportPartyIds.filter((x) => x !== p));
+    } else if (choice === "counter") {
+      const p = await choose("Whose demands", refusing.map((x) => ({ label: short(g, x), value: x })));
+      s = acceptCounter(g, s, p);
+      console.log(`  ${s.log.at(-1)}`);
+    } else if (choice === "portfolio" || choice === "head") {
+      const p = await choose("Partner", partners.map((x) => ({ label: short(g, x), value: x })));
+      s = { ...s, terms: applyDemand(g, t, p, { kind: choice === "head" ? "headOfGovernment" : "portfolio" }) };
+    } else if (choice === "priorities") {
+      const allowed = POLICY_AREAS.filter((a) => canActOn(levelOf(j), a));
+      const wanted = [...new Set(t.governingPartyIds.flatMap((p) => allowedPriorities(g, p, j)))];
+      const picked: PolicyArea[] = [];
+      while (picked.length < 4) {
+        const a = await choose<PolicyArea | null>(`Priority ${picked.length + 1}`, [
+          ...allowed.filter((x) => !picked.includes(x)).map((x) => ({ label: `${x}${wanted.includes(x) ? " (a coalition party's manifesto priority)" : ""}`, value: x as PolicyArea | null })),
+          { label: picked.length ? "Done" : "Keep the current priorities", value: null },
+        ]);
+        if (!a) break;
+        picked.push(a);
+      }
+      if (picked.length) s = { ...s, terms: { ...t, priorities: picked } };
+    } else if (choice === "budget") {
+      const spendingChange = await askNumber("Committed spending change, pp of GDP", -2, 2);
+      const taxChange = await askNumber("Committed tax change, pp of GDP", -2, 2);
+      s = { ...s, terms: { ...t, budget: { spendingChange, taxChange } } };
+    } else if (choice === "concession") {
+      const p = await choose("Support party", t.supportPartyIds.map((x) => ({ label: short(g, x), value: x })));
+      const area = await choose("Concession", POLICY_AREAS.filter((a) => canActOn(levelOf(j), a)).map((a) => ({ label: a, value: a })));
+      s = { ...s, terms: applyDemand(g, t, p, { kind: "concession", area }) };
+    } else if (choice === "propose") {
+      const problem = validateTerms(g, t, "formation");
+      if (problem) {
+        console.log(`  Cannot propose: ${problem}`);
+        continue;
+      }
+      console.log("  Queued. Parliament votes on it when the quarter ends; partners who refuse will block it.");
+      return { type: "proposeGovernment", partyId: me, terms: t };
+    } else {
+      console.log(`  ${endNegotiation(s).log.at(-1)}`);
+      return null;
+    }
+  }
+}
+
+/** Revise the agreement of a government the player leads. */
+async function renegotiateTerms(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const gov = governmentOf(g, j)!;
+  const { id: _id, signedTurn: _signed, seats: _seats, ...current } = gov.agreement;
+  let t: AgreementTerms = { ...current, formateurId: g.playerPartyId };
+  for (;;) {
+    console.log(`\n${renderTerms(g, t)}`);
+    for (const p of [...t.governingPartyIds.slice(1), ...t.supportPartyIds]) {
+      console.log(`  ${short(g, p)} satisfaction ${Math.round(gov.partnerSatisfaction[p] ?? 0)}/100`);
+    }
+    const partners = [...t.governingPartyIds.slice(1), ...t.supportPartyIds];
+    const choice = await choose("Renegotiation", [
+      ...(partners.length ? [{ label: "Meet a partner's demands", value: "counter" }] : []),
+      { label: "Set the budget commitments", value: "budget" },
+      { label: "Put the revised agreement to the partners (queues the action)", value: "propose" },
+      back,
+    ]);
+    if (choice === "counter") {
+      const p = await choose("Partner", partners.map((x) => ({ label: short(g, x), value: x })));
+      const s = acceptCounter(g, startNegotiation(t), p);
+      t = s.terms;
+      console.log(`  ${s.log.at(-1)}`);
+    } else if (choice === "budget") {
+      t = { ...t, budget: { spendingChange: await askNumber("Spending, pp of GDP", -2, 2), taxChange: await askNumber("Tax, pp of GDP", -2, 2) } };
+    } else if (choice === "propose") {
+      const problem = validateTerms(g, t, "renegotiation");
+      if (problem) console.log(`  Cannot propose: ${problem}`);
+      else return { type: "renegotiate", partyId: g.playerPartyId, terms: t };
+    } else return null;
+  }
+}
+
+// --- Action menus ----------------------------------------------------------------------------
+
+async function whipMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const me = g.playerPartyId;
+  type Target = { label: string; target: Extract<Action, { type: "setWhip" }>["target"] } | null;
+  const targets: Option<Target>[] = [
+    ...Object.values(g.bills).filter((b) => b.jurisdictionId === j && b.status === "introduced")
+      .map((b) => ({ label: `Bill: ${billLine(g, b)}`, value: { label: b.title, target: { kind: "bill" as const, billId: b.id } } })),
+    ...Object.values(g.motions).filter((m) => m.jurisdictionId === j && m.status === "tabled")
+      .map((m) => ({ label: `Motion: ${m.kind}${m.area ? ` on ${m.area}` : ""} (${short(g, m.partyId)})`, value: { label: m.kind, target: { kind: "motion" as const, motionId: m.id } } })),
+    ...(formationOf(g, j) ? [{ label: "The investiture vote on any new government", value: { label: "investiture", target: { kind: "investiture" as const, jurisdictionId: j } } }] : []),
+    { label: "Back", value: null },
+  ];
+  if (targets.length === 1) {
+    console.log("  Nothing is awaiting a vote.");
+    return null;
+  }
+  const picked = await choose("Whip on", targets);
+  if (!picked) return null;
+  const choice = await choose("Instruction", [
+    { label: "Vote yes", value: "yes" as const },
+    { label: "Vote no", value: "no" as const },
+    { label: "Abstain", value: "abstain" as const },
+  ]);
+  return { type: "setWhip", partyId: me, target: picked.target, choice };
+}
+
+async function billMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const level = levelOf(j);
+  const templates = BILL_TEMPLATES.filter((t) => canActOn(level, t.area));
+  const id = await choose("Bill", [
+    ...templates.map((t) => ({
+      label: `${t.title} (${t.area}; spending ${t.effects.spendingChange >= 0 ? "+" : ""}${t.effects.spendingChange}pp, revenue ${t.effects.revenueChange >= 0 ? "+" : ""}${t.effects.revenueChange}pp)`,
+      value: t.id,
+    })),
+    back,
+  ]);
+  return id === BACK ? null : { type: "introduceBill", partyId: g.playerPartyId, jurisdictionId: j, templateId: id };
+}
+
+async function amendMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const bills = Object.values(g.bills).filter((b) => b.jurisdictionId === j && b.status === "introduced" && b.kind !== "budget");
+  if (!bills.length) {
+    console.log("  No bills open to amendment.");
+    return null;
+  }
+  const id = await choose("Bill", [...bills.map((b) => ({ label: billLine(g, b), value: b.id })), back]);
+  if (id === BACK) return null;
+  const kind = await choose("Amendment", [
+    { label: "Scale it down (halve its cost and effects)", value: "scaleDown" as const },
+    { label: "Expand it (more cost, more effect)", value: "expand" as const },
+    { label: "Delay its implementation", value: "delay" as const },
+  ]);
+  return { type: "proposeAmendment", partyId: g.playerPartyId, billId: id, kind };
+}
+
+const areaMenu = (j: JurisdictionId) =>
+  choose("Policy area", POLICY_AREAS.filter((a) => canActOn(levelOf(j), a)).map((a) => ({ label: a, value: a })));
+
+async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const gov = governmentOf(g, j);
+  const forming = formationOf(g, j);
+  const leads = gov?.leadPartyId === me && gov.status === "active";
+  const inGov = gov?.status === "active" && (gov.partyIds.includes(me) || gov.supportPartyIds.includes(me));
+  const opposition = gov?.status === "active" && !gov.partyIds.includes(me);
+  const offers = forming?.pendingOffers.filter((o) => o.awaiting.includes(me)) ?? [];
+
+  console.log(`\n${explainPosition(g, j)}`);
   const kind = await choose("Action", [
+    ...(forming ? [{ label: "Negotiate a coalition and propose a government", value: "negotiate" }] : []),
+    ...(offers.length ? [{ label: `Answer a coalition offer (${offers.length}) — free`, value: "offer" }] : []),
+    { label: "Whip your MPs on a pending vote — free", value: "whip" },
+    ...(leads ? [
+      { label: "Introduce a government bill", value: "bill" },
+      { label: "Set the government's priority", value: "priority" },
+      { label: "Adjust the budget", value: "budget" },
+      { label: "Renegotiate the coalition agreement", value: "renegotiate" },
+      { label: "Call a confidence vote", value: "confidence" },
+    ] : []),
+    ...(inGov && !leads ? [{ label: "Withdraw from the government", value: "withdraw" }] : []),
+    { label: "Move an amendment to a bill", value: "amend" },
+    ...(opposition ? [
+      { label: "Ask questions of a minister", value: "question" },
+      { label: "Scrutinise government spending", value: "scrutiny" },
+      { label: "Run a criticism campaign", value: "criticism" },
+      { label: "Table an opposition motion", value: "opposition" },
+      { label: "Move for an inquiry", value: "inquiry" },
+      { label: "Move no confidence in the government", value: "noConfidence" },
+      { label: "Introduce a private member's bill", value: "bill" },
+      { label: "Appoint a shadow cabinet", value: "shadow" },
+    ] : []),
+    back,
+  ]);
+  switch (kind) {
+    case "negotiate": return negotiate(g, j);
+    case "offer": {
+      const offer = await choose("Offer", offers.map((o) => ({ label: `${o.agreement.id} from ${short(g, o.agreement.formateurId)}`, value: o })));
+      console.log(renderTerms(g, offer.agreement));
+      const accept = await choose("Answer", [{ label: "Accept", value: true }, { label: "Decline", value: false }]);
+      return { type: "respondToOffer", partyId: me, agreementId: offer.agreement.id, accept };
+    }
+    case "whip": return whipMenu(g, j);
+    case "bill": return billMenu(g, j);
+    case "amend": return amendMenu(g, j);
+    case "priority": return { type: "setPriority", partyId: me, jurisdictionId: j, area: await areaMenu(j) };
+    case "budget": {
+      const max = PARAMS.actions.maxBudgetChange;
+      return {
+        type: "adjustBudget", partyId: me, jurisdictionId: j,
+        spendingChange: await askNumber("Change in spending, pp of GDP", -max, max),
+        taxChange: await askNumber("Change in revenue, pp of GDP", -max, max),
+      };
+    }
+    case "renegotiate": return renegotiateTerms(g, j);
+    case "confidence": return { type: "tableMotion", partyId: me, jurisdictionId: j, kind: "confidence", area: null };
+    case "withdraw": return { type: "withdrawFromGovernment", partyId: me, jurisdictionId: j };
+    case "question": return { type: "askQuestion", partyId: me, jurisdictionId: j, area: await areaMenu(j) };
+    case "scrutiny": return { type: "scrutinizeSpending", partyId: me, jurisdictionId: j };
+    case "criticism": {
+      const area = await areaMenu(j);
+      const amount = await askNumber("Amount in dollars", 1, Math.max(1, Math.floor(g.parties[me]!.cash)));
+      return { type: "criticismCampaign", partyId: me, jurisdictionId: j, area, amount };
+    }
+    case "opposition":
+    case "inquiry": return { type: "tableMotion", partyId: me, jurisdictionId: j, kind, area: await areaMenu(j) };
+    case "noConfidence": return { type: "tableMotion", partyId: me, jurisdictionId: j, kind: "noConfidence", area: null };
+    case "shadow": return { type: "appointShadowCabinet", partyId: me, jurisdictionId: j, appointments: null };
+    default: return null;
+  }
+}
+
+async function partyAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const party = g.parties[me]!;
+  const kind = await choose("Party action", [
     { label: "Campaign in a state", value: "campaign" },
     { label: "Fundraise", value: "fundraise" },
-    ...(led.length ? [{ label: "Set a government priority", value: "setPriority" }, { label: "Adjust a budget", value: "adjustBudget" }] : []),
-    { label: "Back", value: "back" },
+    { label: "Change party leader", value: "leader" },
+    back,
   ]);
   if (kind === "fundraise") return { type: "fundraise", partyId: me };
   if (kind === "campaign") {
-    const stateId = await choose("State", statesOf(g).map((s) => ({ label: s.name, value: s.id })));
-    const amount = await askNumber("Amount in dollars", 1, Math.max(1, Math.floor(g.parties[me]!.cash)));
+    const stateId = await choose("State", statesOf(g).filter((s) => party.scope === "national" || party.homeStateId === s.id).map((s) => ({ label: s.name, value: s.id })));
+    const amount = await askNumber("Amount in dollars", 1, Math.max(1, Math.floor(party.cash)));
     return { type: "campaign", partyId: me, stateId, amount };
   }
-  if (kind === "setPriority" || kind === "adjustBudget") {
-    const j = await choose("Government", led.map((id) => ({ label: id === FEDERAL ? "Federal" : g.states[id]!.name, value: id })));
-    if (kind === "setPriority") {
-      const level = j === FEDERAL ? "federal" : "state";
-      const area = await choose("Priority", POLICY_AREAS.filter((a) => canActOn(level, a)).map((a) => ({ label: a, value: a })));
-      return { type: "setPriority", partyId: me, jurisdictionId: j, area };
-    }
-    const max = PARAMS.actions.maxBudgetChange;
-    const spendingChange = await askNumber("Change in spending, pp of GDP", -max, max);
-    const taxChange = await askNumber("Change in revenue, pp of GDP", -max, max);
-    return { type: "adjustBudget", partyId: me, jurisdictionId: j, spendingChange, taxChange };
+  if (kind === "leader") {
+    const level = party.scope === "national" ? "federal" : "state";
+    const candidates = Object.values(g.politicians)
+      .filter((p) => p.partyId === me && p.level === level && p.id !== party.leaderId)
+      .sort((a, b) => b.competence + b.charisma - (a.competence + a.charisma))
+      .slice(0, 6);
+    const id = await choose("New leader", [
+      ...candidates.map((p) => ({ label: `${p.name} (competence ${Math.round(p.competence)}, charisma ${Math.round(p.charisma)})`, value: p.id })),
+      back,
+    ]);
+    return id === BACK ? null : { type: "changeLeader", partyId: me, politicianId: id };
   }
   return null;
+}
+
+async function inspect(g: GameState): Promise<void> {
+  const where = await choose("Which legislature", jurisdictionIds(g).map((j) => ({ label: `${place(g, j)} — ${governmentLine(g, j)}`, value: j })));
+  const what = await choose("Show", [
+    { label: "Seats and roles", value: "seats" },
+    { label: "Government, cabinet and coalition agreement", value: "gov" },
+    { label: "Bills and motions awaiting a vote", value: "business" },
+    { label: "Recent votes", value: "laws" },
+    ...(formationOf(g, where) ? [{ label: "Coalition talks and offers", value: "formation" }] : []),
+  ]);
+  console.log(
+    what === "seats" ? renderLegislature(g, where)
+      : what === "gov" ? renderGovernment(g, where)
+      : what === "business" ? renderBusiness(g, where)
+      : what === "laws" ? renderRecentLaws(g, where)
+      : renderFormation(g, where),
+  );
 }
 
 function save(g: GameState): void {
@@ -115,6 +494,12 @@ function save(g: GameState): void {
   const file = `saves/veridia-${g.seed}-t${g.turn}.json`;
   writeFileSync(file, serializeGame(g));
   console.log(`  Saved to ${file}`);
+}
+
+/** The engine's verdict on the queued actions, so nothing fails silently at the end of the quarter. */
+function checkQueue(g: GameState, queued: Action[]): void {
+  const outcomes = validateActions(g, queued);
+  for (const o of outcomes) console.log(`  ${o.status === "applied" ? "✓" : "✗"} ${describeAction(g, o.action)}${o.status === "applied" ? "" : ` — would be rejected: ${o.reason}`}`);
 }
 
 async function main(): Promise<void> {
@@ -125,25 +510,39 @@ async function main(): Promise<void> {
 
   for (;;) {
     const queued: Action[] = [];
-    let endTurn = false;
-    while (!endTurn) {
-      console.log(`\n${game.parties[game.playerPartyId]!.shortName}: ${queued.length}/${PARAMS.actions.maxActionsPerParty} actions queued`);
-      const cmd = await choose("Command", [
-        { label: "Queue an action", value: "act" },
-        { label: "End the quarter", value: "end" },
+    console.log(renderPosition(game));
+    for (;;) {
+      const counted = queued.filter((a) => a.type !== "respondToOffer" && a.type !== "setWhip").length;
+      console.log(`\n${short(game, game.playerPartyId)} · ${game.turn === 0 ? "opening" : `turn ${game.turn}`} · ${counted}/${PARAMS.actions.maxActionsPerParty} actions queued${queued.length > counted ? ` (+${queued.length - counted} free)` : ""}`);
+      const seated = seatedIn(game);
+      const cmd = await choose<string>("Command", [
+        ...seated.map((j) => ({ label: `Act in the ${place(game, j)} legislature`, value: `j:${j}` })),
+        { label: "Party organisation (campaign, fundraise, leadership)", value: "party" },
+        { label: "Inspect a legislature, government or bill", value: "inspect" },
         { label: "Show states", value: "states" },
-        { label: "Show your party", value: "party" },
+        { label: "Show your party", value: "me" },
+        ...(queued.length ? [{ label: "Review queued actions", value: "review" }, { label: "Clear queued actions", value: "clear" }] : []),
+        { label: "End the quarter", value: "end" },
         { label: "Save", value: "save" },
         { label: "Quit", value: "quit" },
       ]);
-      if (cmd === "act") {
-        const a = await buildAction(game);
+      if (cmd.startsWith("j:")) {
+        const a = await jurisdictionAction(game, cmd.slice(2));
+        if (a) {
+          queued.push(a);
+          checkQueue(game, [a]);
+        }
+      } else if (cmd === "party") {
+        const a = await partyAction(game);
         if (a) queued.push(a);
-      } else if (cmd === "states") console.log(renderStates(game));
-      else if (cmd === "party") console.log(renderPlayerStatus(game));
+      } else if (cmd === "inspect") await inspect(game);
+      else if (cmd === "states") console.log(renderStates(game));
+      else if (cmd === "me") console.log(renderPlayerStatus(game));
+      else if (cmd === "review") checkQueue(game, queued);
+      else if (cmd === "clear") queued.length = 0;
       else if (cmd === "save") save(game);
       else if (cmd === "quit") return;
-      else endTurn = true;
+      else break;
     }
     const before = game.history[game.history.length - 1]?.indicators;
     game = processTurn(game, queued).state;

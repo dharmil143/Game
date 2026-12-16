@@ -1,10 +1,12 @@
 /**
  * Public opinion: government approval, then party vote intention.
  *
- * Approval change per quarter (federal and state use the same rule):
+ * Approval change per quarter (federal and state use the same rule; caretaker
+ * governments are judged the same way):
  *   ΔA = S × (a_g·(g − g*) − a_u·Δu − a_π·max(0, π − tolerance))
  *      + r(A_rest − A) − fatigue
  *      + a_p × salience(priority) + a_i × Δ(mean public-service index)
+ *      + softCap(parliamentary effects, cap)    (questions, debates, motions, inquiries)
  *      + ε
  * where S is the economic sensitivity of the population's demographic mix and
  * salience(priority) is how much that population cares about the government's
@@ -16,6 +18,8 @@
  *     (lead parties are coupled more strongly than junior partners)
  *   + c × sqrt(campaign dollars per resident)
  *   + ρ × (ln baseline − ln current)         (reversion to the normal vote)
+ *   + credibilityEffect × (credibility − 50) / 50   (last quarter's credibility)
+ *   + parliamentary effects (how it voted on bills, effective scrutiny)
  *   + ε
  * Losses by governing parties flow to everyone else through renormalisation.
  * The baseline itself drifts slowly towards current support so sustained
@@ -40,7 +44,14 @@ interface ApprovalInputs {
   groups: readonly DemographicGroup[];
   government: Government | null;
   indicatorChange: number;
+  /** Approval points from parliamentary events this quarter (scrutiny, debates, motions). */
+  parliamentary: number;
   noise: number;
+}
+
+/** Diminishing returns: approaches ±cap as |x| grows; ≈ x for small x. */
+export function softCap(x: number, cap: number): number {
+  return Math.sign(x) * cap * (1 - Math.exp(-Math.abs(x) / cap));
 }
 
 export function nextApproval(i: ApprovalInputs): number {
@@ -56,6 +67,7 @@ export function nextApproval(i: ApprovalInputs): number {
     O.fatigue +
     priority +
     O.indicatorEffect * i.indicatorChange +
+    softCap(i.parliamentary, O.parliamentaryCap) +
     i.noise;
   return clamp(i.approval + delta, 5, 95);
 }
@@ -78,6 +90,7 @@ export function updateApproval(ctx: TurnContext): void {
     groups: config.groups,
     government: next.federal.government,
     indicatorChange: sum(indicatorChanges) / indicatorChanges.length,
+    parliamentary: ctx.effects.approvalDelta.federal ?? 0,
     noise: ctx.rng("approval", "federal").normal(0, O.approvalNoiseSd),
   });
 
@@ -92,6 +105,7 @@ export function updateApproval(ctx: TurnContext): void {
       groups: config.groups,
       government: state.government,
       indicatorChange: meanIndicator(state.indicators) - meanIndicator(before.indicators),
+      parliamentary: ctx.effects.approvalDelta[state.id] ?? 0,
       noise: ctx.rng("approval", state.id).normal(0, O.approvalNoiseSd),
     });
   }
@@ -118,6 +132,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
   const fedChange = ctx.next.federal.approval - ctx.prev.federal.approval;
   const stateChange = state.approval - before.approval;
   const spend = ctx.effects.campaignSpend[state.id] ?? {};
+  const parliamentary = ctx.effects.supportDelta[state.id] ?? {};
 
   const deltas: Record<PartyId, number> = {};
   for (const p of sortedKeys(before.support)) {
@@ -129,6 +144,8 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
       governmentEffect(state.government, p, stateChange, O.stateLeadCoupling, O.statePartnerCoupling) +
       O.campaignEffect * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
       O.supportReversion * (Math.log(baseline) - Math.log(current)) +
+      O.credibilityEffect * ((must(ctx.prev.parties, p).credibility - 50) / 50) +
+      (parliamentary[p] ?? 0) +
       ctx.rng("support", state.id, p).normal(0, O.supportNoiseSd);
   }
   state.support = shiftShares(before.support, deltas);

@@ -65,3 +65,41 @@ export const STATE_PORTFOLIOS = [
   "Agriculture & Land",
   "Planning",
 ] as const;
+
+/**
+ * Policy areas each portfolio is responsible for. A bill or question in an area
+ * goes to the minister holding the matching portfolio, or to the head of
+ * government when no portfolio covers it. This also defines each coalition
+ * party's responsibilities under an agreement.
+ */
+export const PORTFOLIO_AREAS: Readonly<Record<string, readonly PolicyArea[]>> = {
+  "Prime Minister": ["foreignAffairs"],
+  Finance: ["nationalTaxation"],
+  "Foreign Affairs": ["foreignAffairs"],
+  Defence: ["defense"],
+  "Home Affairs & Immigration": ["immigration", "disasterManagement"],
+  Health: ["healthcare"],
+  Education: ["education"],
+  "Environment & Energy": ["environment", "energy"],
+  "Labour & Industry": ["laborStandards", "economicDevelopment"],
+  "Infrastructure & Trade": ["infrastructureStandards", "interstateCommerce"],
+  "Agriculture & Regions": [],
+  Justice: [],
+
+  "Chief Minister": ["stateAdministration", "laborStandards"],
+  "State Treasury": ["economicDevelopment"],
+  Police: ["statePolice", "disasterManagement"],
+  "Transport & Infrastructure": ["regionalInfrastructure", "localTransport"],
+  "Agriculture & Land": ["agriculture", "environment"],
+  Planning: ["urbanPlanning", "energy"],
+};
+
+export function portfoliosFor(level: "federal" | "state"): readonly string[] {
+  return level === "federal" ? FEDERAL_PORTFOLIOS : STATE_PORTFOLIOS;
+}
+
+/** The portfolio responsible for an area at a level, or the head-of-government post. */
+export function portfolioForArea(level: "federal" | "state", area: PolicyArea): string {
+  const list = portfoliosFor(level);
+  return list.slice(1).find((p) => PORTFOLIO_AREAS[p]?.includes(area)) ?? (list[0] as string);
+}

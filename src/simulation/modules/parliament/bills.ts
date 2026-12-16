@@ -1,0 +1,231 @@
+/**
+ * Bills: creation from templates, amendments, and how each party values a bill.
+ *
+ * A party's stance on a bill (utility of voting yes), computed for the party's
+ * ideology or for one of its factions:
+ *   policy      policyBase − distance(ideology, bill position)
+ *             + manifestoBonus if the bill's area is a manifesto priority
+ *   role        governing party, government bill: + governmentBillBonus
+ *                 + agreementPriorityBonus if the area is in the coalition programme
+ *                 − budgetCommitmentPenalty if the bill's fiscal direction breaks the agreed budget
+ *               support party: + supportPartyBonus (+ supplyBonus on the budget)
+ *                 + agreementPriorityBonus if the area is its concession
+ *               opposition, government bill: − oppositionPenalty
+ *               sponsor: + sponsorBonus
+ *   electoral   electoralWeight × popularity of the bill with the party's own voters
+ *   relations   relation with the sponsor / 400
+ * The budget bill's policy term is replaced by 0.6 − distance to the government's centre.
+ */
+import { billTemplate, BUDGET_TEMPLATE_ID } from "../../config/bills.js";
+import { PARAMS } from "../../config/parameters.js";
+import { portfolioForArea } from "../../config/powers.js";
+import { clamp, must } from "../../core/math.js";
+import { turnToDate } from "../../core/calendar.js";
+import {
+  FEDERAL,
+  type AmendmentKind,
+  type Bill,
+  type BillEffects,
+  type GameState,
+  type Ideology,
+  type JurisdictionId,
+  type Party,
+  type PartyId,
+} from "../../model/types.js";
+import { demographicsOf, gdpOf, governmentOf, ideologicalCentre, levelOf, mutualRelation } from "../../selectors.js";
+import { headIdFor } from "../coalition/agreement.js";
+import { ideologyDistance } from "../coalition/formCoalition.js";
+import type { ScenarioConfig } from "../../config/schema.js";
+import type { StanceFn } from "./voting.js";
+import { votersView } from "./voting.js";
+
+const P = PARAMS.parliament;
+
+/** Annual fiscal cost of a bill's effects, $ (positive = worsens the balance). */
+export function fiscalImpact(game: GameState, j: JurisdictionId, effects: BillEffects): number {
+  return ((effects.spendingChange - effects.revenueChange) / 100) * gdpOf(game, j);
+}
+
+/** Whether a party may introduce government legislation: it leads an active government there. */
+export function isGovernmentSponsor(game: GameState, partyId: PartyId, j: JurisdictionId): boolean {
+  const gov = governmentOf(game, j);
+  return gov?.status === "active" && gov.leadPartyId === partyId;
+}
+
+/** The minister responsible for an area, or the head of government. */
+export function responsibleMinister(game: GameState, j: JurisdictionId, area: Bill["area"]): string | null {
+  const gov = governmentOf(game, j);
+  if (!gov) return null;
+  const portfolio = portfolioForArea(levelOf(j), area);
+  return gov.cabinet.find((c) => c.portfolio === portfolio)?.politicianId ?? gov.headId;
+}
+
+export function billId(j: JurisdictionId, turn: number, partyId: PartyId, templateId: string): string {
+  return `bill-${j}-${turn}-${partyId}-${templateId}`;
+}
+
+export function createBill(game: GameState, j: JurisdictionId, partyId: PartyId, templateId: string, turn: number): Bill {
+  const t = billTemplate(templateId);
+  if (!t) throw new Error(`Unknown bill template ${templateId}`);
+  const government = isGovernmentSponsor(game, partyId, j);
+  const responsibleId = (government ? responsibleMinister(game, j, t.area) : null) ?? headIdFor(game, partyId, j) ?? must(game.parties, partyId).leaderId;
+  return {
+    id: billId(j, turn, partyId, templateId),
+    templateId,
+    title: t.title,
+    description: t.description,
+    jurisdictionId: j,
+    kind: government ? "government" : "private",
+    sponsorPartyId: partyId,
+    responsibleId,
+    area: t.area,
+    ideology: { ...t.ideology },
+    effects: { ...t.effects },
+    fiscalImpact: fiscalImpact(game, j, t.effects),
+    benefits: [...t.benefits],
+    disadvantages: [...t.disadvantages],
+    implementationTurn: turn + 1 + P.implementationLag,
+    status: "introduced",
+    introducedTurn: turn,
+    statusHistory: [
+      { turn, status: "draft" },
+      { turn, status: "introduced" },
+    ],
+    amendments: [],
+    vote: null,
+  };
+}
+
+/** The annual appropriation bill that keeps a government in supply. */
+export function createBudgetBill(game: GameState, j: JurisdictionId, turn: number): Bill {
+  const gov = governmentOf(game, j);
+  if (!gov) throw new Error(`No government in ${j} to present a budget`);
+  const year = turnToDate(turn + 1, game.startYear).year;
+  const area = j === FEDERAL ? "nationalTaxation" : "stateAdministration";
+  const effects: BillEffects = { spendingChange: 0, revenueChange: 0, indicator: null, indicatorGain: 0, growthEffect: 0, durationQuarters: 0 };
+  return {
+    id: billId(j, turn, gov.leadPartyId, BUDGET_TEMPLATE_ID),
+    templateId: BUDGET_TEMPLATE_ID,
+    title: `Appropriation Act ${year}`,
+    description: "Authorises government spending for the coming year.",
+    jurisdictionId: j,
+    kind: "budget",
+    sponsorPartyId: gov.leadPartyId,
+    responsibleId: responsibleMinister(game, j, area) ?? gov.headId,
+    area,
+    ideology: ideologicalCentre(game, j, gov.partyIds),
+    effects,
+    fiscalImpact: 0,
+    benefits: ["Keeps public services funded"],
+    disadvantages: [],
+    implementationTurn: turn + 1,
+    status: "introduced",
+    introducedTurn: turn,
+    statusHistory: [
+      { turn, status: "draft" },
+      { turn, status: "introduced" },
+    ],
+    amendments: [],
+    vote: null,
+  };
+}
+
+// --- Amendments ---------------------------------------------------------------
+
+function towardCentre(i: Ideology, factor: number): Ideology {
+  return { economic: i.economic * factor, social: i.social * factor };
+}
+
+function scaleEffects(e: BillEffects, fiscal: number, benefit: number): BillEffects {
+  return {
+    ...e,
+    spendingChange: e.spendingChange * fiscal,
+    revenueChange: e.revenueChange * fiscal,
+    indicatorGain: e.indicatorGain * benefit,
+    growthEffect: e.growthEffect * benefit,
+  };
+}
+
+/**
+ * What an amendment does to a bill:
+ * - scaleDown: half the fiscal change, 60 % of the benefits, position 40 % closer to the centre.
+ * - expand: 1.5× the fiscal change, 1.3× the benefits, position 30 % further out (capped).
+ * - delay: implementation `amendmentDelay` quarters later.
+ */
+export function amendedBill(game: GameState, bill: Bill, kind: AmendmentKind): Bill {
+  const next = structuredClone(bill);
+  if (kind === "scaleDown") {
+    next.effects = scaleEffects(bill.effects, 0.5, 0.6);
+    next.ideology = towardCentre(bill.ideology, 0.6);
+  } else if (kind === "expand") {
+    next.effects = scaleEffects(bill.effects, 1.5, 1.3);
+    next.ideology = { economic: clamp(bill.ideology.economic * 1.3, -1, 1), social: clamp(bill.ideology.social * 1.3, -1, 1) };
+  } else {
+    next.implementationTurn = bill.implementationTurn + P.amendmentDelay;
+  }
+  next.fiscalImpact = fiscalImpact(game, bill.jurisdictionId, next.effects);
+  return next;
+}
+
+// --- Party stances --------------------------------------------------------------
+
+function breaksBudgetCommitment(game: GameState, bill: Bill): boolean {
+  const gov = governmentOf(game, bill.jurisdictionId);
+  if (!gov) return false;
+  const b = gov.agreement.budget;
+  const e = bill.effects;
+  return (b.spendingChange < 0 && e.spendingChange > 0) || (b.taxChange <= 0 && e.revenueChange > 0) || (b.taxChange > 0 && e.revenueChange < 0);
+}
+
+function roleTerm(game: GameState, bill: Bill, party: Party): number {
+  const gov = governmentOf(game, bill.jurisdictionId);
+  let term = 0;
+  if (bill.sponsorPartyId === party.id) term += P.sponsorBonus;
+  if (!gov) return term;
+  const governmentBill = bill.kind !== "private";
+  if (gov.partyIds.includes(party.id)) {
+    if (governmentBill) {
+      term += P.governmentBillBonus;
+      if (gov.agreement.priorities.includes(bill.area)) term += P.agreementPriorityBonus;
+      if (bill.kind === "budget") term += P.supplyBonus;
+    }
+    if (breaksBudgetCommitment(game, bill)) term -= P.budgetCommitmentPenalty;
+  } else if (gov.supportPartyIds.includes(party.id)) {
+    if (governmentBill) term += P.supportPartyBonus;
+    if (bill.kind === "budget") term += P.supplyBonus;
+    if (gov.agreement.supportConcessions[party.id] === bill.area) term += P.agreementPriorityBonus;
+  } else if (governmentBill) {
+    term -= P.oppositionPenalty;
+  }
+  return term;
+}
+
+export function billStance(game: GameState, config: ScenarioConfig, bill: Bill): StanceFn {
+  const demographics = demographicsOf(game, bill.jurisdictionId);
+  return (party: Party, ideology: Ideology) => {
+    const policy = P.policyBase - ideologyDistance(ideology, bill.ideology) +
+      (bill.kind !== "budget" && party.manifesto.priorities.includes(bill.area) ? P.manifestoBonus : 0);
+    const electoral = bill.kind === "budget" ? 0 : P.electoralWeight * votersView(demographics, config.groups, party, bill.ideology);
+    const relation = bill.sponsorPartyId === party.id ? 0 : mutualRelation(game, party.id, bill.sponsorPartyId) / 400;
+    return policy + roleTerm(game, bill, party) + electoral + relation;
+  };
+}
+
+/**
+ * Stance on an amendment: 3 × (stance on the amended bill − stance on the bill as it stands),
+ * +1 for the proposer, −1 for the sponsor (unless it proposed it), −0.1 for other governing
+ * parties when an outsider amends a government bill.
+ */
+export function amendmentStance(game: GameState, config: ScenarioConfig, bill: Bill, amended: Bill, proposerId: PartyId): StanceFn {
+  const before = billStance(game, config, bill);
+  const after = billStance(game, config, amended);
+  const gov = governmentOf(game, bill.jurisdictionId);
+  return (party, ideology) => {
+    let u = after(party, ideology) - before(party, ideology);
+    // The proposer backs its amendment; the sponsor defends its bill as introduced.
+    if (party.id === proposerId) u += 1;
+    else if (party.id === bill.sponsorPartyId) u -= 1;
+    else if (bill.kind !== "private" && gov?.partyIds.includes(party.id) && !gov.partyIds.includes(proposerId)) u -= 0.1;
+    return u * 3;
+  };
+}

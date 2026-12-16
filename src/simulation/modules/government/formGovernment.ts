@@ -1,86 +1,175 @@
 /**
- * Turns a coalition outcome into a government with a cabinet.
+ * Installing and ending governments, and keeping the government history.
  *
- * - The head of government is the formateur's leader (federal) or the
- *   formateur's state leader (state).
- * - Remaining portfolios are handed out in order of importance, each to the
- *   coalition party with the highest D'Hondt quotient seats / (posts held + 1).
- *   This approximates Gamson's law (posts proportional to seats).
- * - Within a party, posts go to its unassigned politicians at that level by
- *   standing (competence + charisma).
+ * A government is built from a signed coalition agreement: the head of
+ * government is the head party's leader in that jurisdiction, and each
+ * portfolio goes to the best available politician (competence + charisma) of
+ * the party the agreement assigns it to.
  */
-import { canActOn, FEDERAL_PORTFOLIOS, STATE_PORTFOLIOS } from "../../config/powers.js";
-import { must, sortedKeys } from "../../core/math.js";
-import {
-  FEDERAL,
-  type CabinetPost,
-  type GameState,
-  type Government,
-  type JurisdictionId,
-  type PartyId,
-  type PolicyArea,
-  type Politician,
+import { portfoliosFor } from "../../config/powers.js";
+import { PARAMS } from "../../config/parameters.js";
+import { must } from "../../core/math.js";
+import type {
+  AgreementTerms,
+  CabinetPost,
+  CoalitionAgreement,
+  GameEvent,
+  GameState,
+  Government,
+  GovernmentEndReason,
+  GovernmentRecord,
+  JurisdictionId,
+  PartyId,
 } from "../../model/types.js";
-import type { CoalitionOutcome } from "../coalition/formCoalition.js";
-import { standing } from "../politicians/generate.js";
+import { formationOf, governmentOf, legislatureOf, levelOf, seatsOf, setFormation, setGovernment } from "../../selectors.js";
+import { agreementId, headIdFor, ministerPool } from "../coalition/agreement.js";
 
-function availablePool(game: GameState, partyId: PartyId, jurisdictionId: JurisdictionId): Politician[] {
-  return sortedKeys(game.politicians)
-    .map((id) => must(game.politicians, id))
-    .filter((p) =>
-      p.partyId === partyId &&
-      (jurisdictionId === FEDERAL ? p.level === "federal" : p.level === "state" && p.homeStateId === jurisdictionId),
-    )
-    .sort((a, b) => standing(b) - standing(a) || (a.id < b.id ? -1 : 1));
+export const INITIAL_PARTNER_SATISFACTION = 65;
+const FORMATION_RELATION_BONUS = 10;
+
+export function signAgreement(game: GameState, terms: AgreementTerms, turn: number): CoalitionAgreement {
+  const seats = legislatureOf(game, terms.jurisdictionId).seats;
+  const signed: Record<PartyId, number> = {};
+  for (const p of [...terms.governingPartyIds, ...terms.supportPartyIds]) signed[p] = seats[p] ?? 0;
+  return { ...structuredClone(terms), id: agreementId(terms, turn), signedTurn: turn, seats: signed };
 }
 
-export function headOfGovernment(game: GameState, partyId: PartyId, jurisdictionId: JurisdictionId): string {
-  const party = must(game.parties, partyId, "party");
-  return jurisdictionId === FEDERAL ? party.leaderId : must(party.stateLeaderIds, jurisdictionId, "state leader");
-}
-
-/** First manifesto priority the government is constitutionally allowed to pursue. */
-export function initialPriority(game: GameState, partyId: PartyId, jurisdictionId: JurisdictionId): PolicyArea | null {
-  const level = jurisdictionId === FEDERAL ? "federal" : "state";
-  return must(game.parties, partyId).manifesto.priorities.find((a) => canActOn(level, a)) ?? null;
-}
-
-export function buildGovernment(
-  game: GameState,
-  jurisdictionId: JurisdictionId,
-  coalition: CoalitionOutcome,
-  seats: Readonly<Record<PartyId, number>>,
-  turn: number,
-): Government {
-  const portfolios = jurisdictionId === FEDERAL ? FEDERAL_PORTFOLIOS : STATE_PORTFOLIOS;
-  const lead = coalition.formateurId;
-  const headId = headOfGovernment(game, lead, jurisdictionId);
-
-  const pools = new Map<PartyId, Politician[]>();
-  for (const p of coalition.partyIds) {
-    pools.set(p, availablePool(game, p, jurisdictionId).filter((pol) => pol.id !== headId));
+/** Assign politicians to every portfolio of an agreement. */
+export function buildCabinet(game: GameState, agreement: AgreementTerms): CabinetPost[] {
+  const j = agreement.jurisdictionId;
+  const headId = headIdFor(game, agreement.headPartyId, j);
+  if (!headId) throw new Error(`${agreement.headPartyId} has no leader in ${j}`);
+  const pools = new Map<PartyId, string[]>(
+    agreement.governingPartyIds.map((p) => [p, ministerPool(game, p, j).map((x) => x.id).filter((id) => id !== headId)]),
+  );
+  const cabinet: CabinetPost[] = [];
+  for (const portfolio of portfoliosFor(levelOf(j))) {
+    const partyId = agreement.portfolios[portfolio];
+    if (!partyId) continue;
+    const politicianId = portfolio === portfoliosFor(levelOf(j))[0] ? headId : pools.get(partyId)?.shift();
+    if (politicianId) cabinet.push({ portfolio, politicianId, partyId });
   }
-  const held = new Map<PartyId, number>(coalition.partyIds.map((p) => [p, p === lead ? 1 : 0]));
-  const cabinet: CabinetPost[] = [{ portfolio: portfolios[0], politicianId: headId, partyId: lead }];
+  return cabinet;
+}
 
-  for (const portfolio of portfolios.slice(1)) {
-    const candidates = coalition.partyIds.filter((p) => (pools.get(p)?.length ?? 0) > 0);
-    const quotient = (p: PartyId) => (seats[p] ?? 0) / ((held.get(p) ?? 0) + 1);
-    const winner = candidates.sort((a, b) => quotient(b) - quotient(a) || (a < b ? -1 : 1))[0];
-    const politician = winner === undefined ? undefined : pools.get(winner)?.shift();
-    if (winner === undefined || !politician) continue;
-    held.set(winner, (held.get(winner) ?? 0) + 1);
-    cabinet.push({ portfolio, politicianId: politician.id, partyId: winner });
+export function governmentKind(game: GameState, j: JurisdictionId, partyIds: readonly PartyId[], supportIds: readonly PartyId[]): Government["kind"] {
+  return seatsOf(game, j, [...partyIds, ...supportIds]) >= legislatureOf(game, j).majority ? "majority" : "minority";
+}
+
+function orderedMembers(game: GameState, agreement: AgreementTerms): PartyId[] {
+  const seats = legislatureOf(game, agreement.jurisdictionId).seats;
+  const rest = agreement.governingPartyIds
+    .filter((p) => p !== agreement.headPartyId)
+    .sort((a, b) => (seats[b] ?? 0) - (seats[a] ?? 0) || (a < b ? -1 : 1));
+  return [agreement.headPartyId, ...rest];
+}
+
+export function currentRecord(game: GameState, governmentId: string): GovernmentRecord | undefined {
+  return game.governmentHistory.find((r) => r.governmentId === governmentId);
+}
+
+/**
+ * Install a government from agreed terms. Replaces any caretaker, ends the
+ * formation, records history and clears governing parties' shadow cabinets.
+ */
+export function installGovernment(game: GameState, terms: AgreementTerms, turn: number): { government: Government; event: GameEvent } {
+  const j = terms.jurisdictionId;
+  const agreement = signAgreement(game, terms, turn);
+  const partyIds = orderedMembers(game, agreement);
+  const satisfaction: Record<PartyId, number> = {};
+  for (const p of [...partyIds.slice(1), ...agreement.supportPartyIds]) satisfaction[p] = INITIAL_PARTNER_SATISFACTION;
+
+  const previous = governmentOf(game, j);
+  if (previous) {
+    const record = currentRecord(game, previous.id);
+    if (record && record.endedTurn === null) {
+      record.endedTurn = turn;
+      record.endReason = "replaced";
+    }
   }
 
-  return {
-    jurisdictionId,
-    headId,
-    leadPartyId: lead,
-    partyIds: [...coalition.partyIds],
-    kind: coalition.kind,
-    cabinet,
+  // Unique even if two governments are installed in one quarter (the history is keyed by id).
+  const base = `gov-${j}-${turn}`;
+  const taken = game.governmentHistory.filter((r) => r.governmentId === base || r.governmentId.startsWith(`${base}-`)).length;
+  const government: Government = {
+    id: taken === 0 ? base : `${base}-${taken + 1}`,
+    jurisdictionId: j,
+    headId: must(game.politicians, headIdFor(game, agreement.headPartyId, j) ?? "", "head of government").id,
+    leadPartyId: agreement.headPartyId,
+    partyIds,
+    supportPartyIds: [...agreement.supportPartyIds],
+    kind: governmentKind(game, j, partyIds, agreement.supportPartyIds),
+    status: "active",
+    cabinet: buildCabinet(game, agreement),
     formedTurn: turn,
-    priority: initialPriority(game, lead, jurisdictionId),
+    agreement,
+    priority: agreement.priorities[0] ?? null,
+    partnerSatisfaction: satisfaction,
+  };
+  setGovernment(game, j, government);
+  setFormation(game, j, null);
+  game.governmentHistory.push({
+    governmentId: government.id,
+    jurisdictionId: j,
+    leadPartyId: government.leadPartyId,
+    partyIds: [...partyIds],
+    supportPartyIds: [...government.supportPartyIds],
+    headId: government.headId,
+    agreementId: agreement.id,
+    formedTurn: turn,
+    endedTurn: null,
+    endReason: null,
+    changes: [],
+  });
+
+  const members = [...partyIds, ...government.supportPartyIds];
+  for (const a of members) {
+    const party = must(game.parties, a);
+    delete party.shadowCabinets[j];
+    for (const b of members) {
+      if (a !== b) party.relations[b] = Math.min(100, (party.relations[b] ?? 0) + FORMATION_RELATION_BONUS);
+    }
+  }
+  return {
+    government,
+    event: {
+      kind: "governmentFormed",
+      turn,
+      jurisdictionId: j,
+      leadPartyId: government.leadPartyId,
+      partyIds: [...partyIds],
+      supportPartyIds: [...government.supportPartyIds],
+      governmentKind: government.kind,
+    },
   };
 }
+
+/**
+ * A government loses office: it becomes a caretaker until a new government is
+ * formed, and government formation begins. Returns the events produced.
+ */
+export function endGovernment(game: GameState, j: JurisdictionId, reason: GovernmentEndReason, turn: number): GameEvent[] {
+  const gov = governmentOf(game, j);
+  const events: GameEvent[] = [];
+  if (gov && gov.status === "active") {
+    gov.status = "caretaker";
+    const record = currentRecord(game, gov.id);
+    if (record && record.endedTurn === null) {
+      record.endedTurn = turn;
+      record.endReason = reason;
+    }
+    events.push({ kind: "governmentFell", turn, jurisdictionId: j, governmentId: gov.id, reason });
+  }
+  if (!formationOf(game, j)) {
+    setFormation(game, j, { startedTurn: turn, rounds: 0, pendingOffers: [], rebuffs: [] });
+    events.push({ kind: "formationStarted", turn, jurisdictionId: j, reason });
+  }
+  return events;
+}
+
+/** Record a mid-term coalition change in the government's history. */
+export function noteChange(game: GameState, gov: Government, turn: number, description: string): void {
+  currentRecord(game, gov.id)?.changes.push({ turn, description });
+}
+
+export const STABILITY = PARAMS.stability;

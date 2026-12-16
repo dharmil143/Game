@@ -14,41 +14,55 @@
   `("support", stateId, partyId)`. A stream depends only on its keys, so results
   don't depend on the order of iteration. Records are always iterated through
   `sortedKeys`. Tests check this by reversing storage order and submission order.
+  Nothing in parliament is random: votes, dissent, coalition decisions and
+  collapses follow from the state.
 - **Everyone sees the same snapshot.** Every NPC decides from the previous
   quarter's state. All actions are validated against that snapshot in canonical
   order (party id, then submission order), and their effects are additive.
 - **The player is not special.** `playerPartyId` is the only marker. Player
-  actions go through the same validator as NPC actions. A test runs the same
-  game with different human-controlled parties under autopilot and requires
-  identical results.
+  actions go through the same validator as NPC actions. A human party differs in
+  one respect only: an offer to join a government waits a quarter for the human's
+  answer, where an NPC's answer is computed. Under autopilot there are no human
+  parties at all (`humanParties`). Tests run the same game with different
+  human-controlled parties under autopilot and require identical results. They
+  also check that a human who submits exactly the NPC's choices matches autopilot.
+- **Engine and player use the same predictions.** NPCs judge coalition terms with
+  `assessTerms` and predict votes with `conductVote` and the real stances. The CLI
+  shows the player the same verdicts during negotiation.
 - **Derive, don't store.** National population, GDP, unemployment, national
-  polls, party status and the official opposition are computed in `selectors.ts`
-  from state-level data. They can't drift out of sync.
+  polls, party status, the official opposition, confidence seats and historical
+  relations are computed in `selectors.ts`, or read from config, rather than stored.
 
 ## Data categories
 
 | Category | Where | Examples |
 |---|---|---|
-| Static configuration | `src/simulation/config/` (validated by Zod at load) | country, states, parties, demographic groups, constitutional powers, model coefficients |
+| Static configuration | `src/simulation/config/` (validated by Zod at load) | country, states, parties, demographic groups, constitutional powers, portfolios, bill templates, model coefficients |
 | Generated initial data | `modules/world/initialize.ts`, `modules/politicians/` | state GDP in dollars, regional party support, politicians, initial state assemblies and governments |
-| Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, debt, approval, support, seats, governments, elections, history |
+| Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
+`SCHEMA_VERSION` is 2. Milestone 1 saves are refused, not migrated.
 
 ## Layout
 
 ```
 src/simulation/
   core/          rng (keyed streams), math (normalise, largest remainder, logit shift), calendar
-  config/        Zod schemas, Veridia scenario, powers, portfolios, PARAMS (coefficients)
+  config/        Zod schemas, Veridia scenario, powers and portfolios, bill templates, PARAMS (coefficients)
   model/         domain types
   modules/
     world/         initializeWorld
-    parties/       party construction, founding a party, finances/members/factions
+    parties/       party construction, founding a party, finances/members/factions, credibility and relation drift
     politicians/   seeded generation, leadership ranking
     elections/     D'Hondt, election engine, applying results, scheduling
-    coalition/     coalition formation
-    government/    government and cabinet formation
+    coalition/     agreements (terms, validation), negotiation (assessTerms, demands),
+                   formation (proposals, investiture), stability (satisfaction, withdrawal,
+                   renegotiation); formCoalition.ts keeps the Milestone 1 scorer and helpers
+    government/    installing and ending governments, cabinets, government history
+    parliament/    voting and dissent, bills and amendments, the legislative process,
+                   motions (confidence, opposition, inquiries), opposition scrutiny
+    policies/      delayed effects of enacted legislation
     economy/       macro model and public finances
     federal-state/ equalisation transfers
     demographics/  population
@@ -62,25 +76,150 @@ src/simulation/
   invariants.ts  consistency checks (used by tests, load, CLI)
 ```
 
-Opposition, parliamentary process (bills, votes) and events/crises have no
-modules yet. Their hooks exist: `partyStatus`/`officialOpposition` in
-selectors, empty pipeline slots in `turn/processTurn.ts`, and the `Action`
-union.
-
 ## Turn pipeline (`turn/processTurn.ts`)
 
 1. Check the player owns every action they submitted.
-2–3. NPC party and government decisions (`npc/decide.ts`), from the previous snapshot.
-4. *Legislation and votes: not yet implemented.*
-5. *Coalition changes between elections: not yet implemented.*
-6. Validate all actions together and apply the accepted ones.
-7. `economy`, then `publicFinances`.
-8. `demographics`, `publicServices`, `approval`, `voteIntention`, `partyOrganizations`.
-9. *Events and crises: not yet implemented.*
-10. `elections`: any federal or state election due this quarter, then coalition and government formation.
-11. Append a `TurnRecord` (every action and its outcome, events, headline indicators).
+2. NPC decisions (`npc/decide.ts`), each party from the previous snapshot.
+3. Validate all actions together. Apply the accepted ones that act immediately
+   (budget, priority, campaigns, fundraising, shadow cabinets, leadership). The
+   rest are read by the phases below from `ctx.accepted`.
+4. `PHASES`, in order:
+   1. `formation`: in every jurisdiction that is forming a government, gather
+      proposals and answered offers, check partners, hold the investiture, and
+      call a snap election when talks fail.
+   2. `coalitionChanges`: renegotiations, then withdrawals.
+   3. `motions`: vote on motions tabled last quarter; publish inquiry reports.
+   4. `legislation`: debate, amend and vote on bills introduced last quarter (including the budget).
+   5. `newBusiness`: introduce this quarter's bills (and the annual budget) and table motions.
+   6. `scrutiny`: questions, spending scrutiny, criticism campaigns.
+   7. `policyEffects`: enacted policies whose implementation quarter has come.
+   8. `economy`, `publicFinances`, `demographics`, `publicServices`.
+   9. `approval`, `voteIntention`, `partyOrganizations` (finances, factions, credibility, relations).
+   10. `coalitionSatisfaction`: partner and support party satisfaction.
+   11. `elections`: any election due this quarter. Its result ends the sitting
+       government (caretaker) and starts coalition talks.
+5. Append a `TurnRecord` (every action and its outcome, events, headline indicators).
 
-New systems are added as entries in `PHASES`.
+Business is staged across quarters. A bill introduced or a motion tabled in
+quarter *t* is voted on in *t + 1*, so every party, the human's included, sees it
+coming and can instruct its MPs. Enacted bills take effect at their
+implementation quarter (*t + 1 + lag*), and their consequences arrive later still.
+
+## Parliamentary democracy (Milestone 2)
+
+### Governments and coalition agreements
+
+A `CoalitionAgreement` records the parties, seats at signing, head of
+government, every cabinet portfolio, programme priorities (≤ 4, within the
+jurisdiction's powers), budget commitments (±2 pp of GDP), each support
+party's policy concession, duration, and derived responsibilities. A `Government`
+holds the agreement, its cabinet, its `kind` (majority if governing and support
+parties hold a majority), `status` (active or caretaker) and each partner's
+satisfaction. Every government gets a `GovernmentRecord` in
+`governmentHistory`: formation, end and reason, and mid-term changes.
+
+### Negotiation (`coalition/negotiation.ts`)
+
+`assessTerms(game, terms, party)` is the only rule for valuing an agreement:
+
+- governing party: office (portfolio share ÷ seat share, a bonus for the head of government,
+  a cost for serving under a smaller party scaled by the leader's ambition)
+  + programme priorities − ideological distance to the government's
+  centre − gap to its preferred budget + worst relation with another member.
+- support party: base + concession value − ideological distance + relations.
+- It accepts when value ≥ reservation. The reservation is the value of
+  opposition, plus an electoral term (parties rising in the polls can afford
+  opposition), minus formation pressure (0.15 for each failed round of talks).
+  A relation at or below −50 between members vetoes the agreement.
+
+Refusals come with reasons and demands (a portfolio, the head of government, a
+priority, a budget change, a concession). `counterProposal` applies a party's
+demands until it accepts. The CLI negotiation session lets the player add and
+drop partners and supporters, meet demands, and edit priorities, budget and
+concessions. It shows each party's live verdict and the predicted investiture.
+
+### Formation (`coalition/formation.ts`)
+
+After an election or a fall the outgoing government is caretaker. Each quarter
+any party may propose a government. Proposals are ranked by the formateur's
+seats, so the largest party gets the first chance but is not guaranteed the
+government. Every partner must accept: NPCs answer with `assessTerms`, and a
+human answers next quarter. Then comes the investiture: yes > no is enough, so a
+minority government can take office if others abstain. NPC formateurs search
+coalitions of up to three partners plus an optional support party, and widen the
+search as rounds fail. A human who declines (or ignores) an offer is not courted
+again by that formateur in the same talks. After three failed rounds a snap
+election is called, unless a regular election is due within two quarters.
+
+### Stability (`coalition/stability.ts`)
+
+Each quarter every partner and support party updates its satisfaction:
+reversion to 60, ideological incompatibility, bills enacted in its priority
+areas (+), bills enacted against its vote (−), its polling against its last
+result, government approval, and its relation with the lead party. Below 38
+(NPC lead, at most once a year) the lead party renegotiates. Below 25 (partner)
+or 20 (support party) an NPC walks out, unless an election is two quarters
+away. Supply and confidence votes follow the same thresholds. A party that
+walks out, or votes down its own government's budget or confidence, breaks with
+it: the mutual relation drops to `min(r, 2·satisfaction − 100) − 30`. This puts
+it past the veto, so it will not rejoin at once. Relations revert 3 % a quarter
+towards their configured values, so a broken partnership heals in about a term.
+Collapse is never random.
+
+### Legislation (`parliament/`)
+
+`DRAFT → INTRODUCED → DEBATE → AMENDMENTS → VOTE → ENACTED / REJECTED`. A bill
+lapses if its government leaves office first. Bills come from templates in
+`config/bills.ts` and carry a title, description, sponsor, responsible minister,
+area, ideological position, effects, fiscal impact, benefits, disadvantages and
+an implementation quarter. Only the lead governing party introduces government
+bills (junior partners legislate through it), and a caretaker introduces none.
+Opposition bills are private members' bills. The fourth quarter of every year
+brings an appropriation (budget) bill; losing it means losing supply, and the
+government falls.
+
+Voting is per party. A party's stance on a bill sums several terms: policy (distance to the bill's
+position, plus manifesto areas), role (government bill bonus, programme
+priority, budget-commitment breach, support-party bonus, opposition penalty,
+sponsor), electoral (what its own voters think) and relations. It whips yes
+above +0.08, no below −0.08, and abstains in between, unless its leadership
+(the player) gives a whip instruction. Factions that disagree rebel:
+`seats × strength × (1 − discipline) × min(1, 2|view|) × mood`. Rebellions cost
+credibility. Amendments (scale down, expand, delay) are voted before the bill:
+each kind can change a bill once, the proposer backs its amendment, and the
+sponsor defends its bill. After the vote, each party's support moves with the
+public's and its own voters' view of the bill, times how it voted. Opposing a
+popular bill costs support; opposing an unpopular one gains it. There is no
+blanket penalty for voting against the government.
+
+### Confidence (`parliament/motions.ts`)
+
+No-confidence motions need an absolute majority (101 federal seats). A
+confidence vote called by the government needs more yes than no. Parties judge
+the government by the investiture rule applied to the sitting government. They
+turn on it when its approval falls or their own polling rises. Partners and
+support parties turn on it when their satisfaction is below the walk-out
+threshold. A carried no-confidence motion, a lost confidence vote or a lost
+budget makes the government caretaker and opens talks. An alternative government
+may form without an election.
+
+### Opposition (`parliament/opposition.ts`)
+
+The official opposition is the largest party that neither governs nor supports
+the government. Every opposition party can appoint a shadow cabinet. Questions,
+spending scrutiny, criticism campaigns, debates, opposition motions and inquiry
+reports each have an impact `I`. `I` depends on how the government is actually
+performing in the area, the skill gap between spokesperson and minister, and how
+much voters care. If `I > 0`, the government loses approval (soft-capped at 2
+points a quarter) and the party gains credibility and support. If `I < 0`, the
+attack backfires and costs credibility.
+
+### Credibility
+
+Credibility (0–100) is earned by effective scrutiny. It is lost through
+backfiring attacks, rebellions and walking out of governments. It reverts 10 % a
+quarter towards 50 and adds `0.02 × (credibility − 50)/50` to the party's
+log-odds every quarter, so a sustained record carries into the next election.
 
 ## Key decisions (and alternatives considered)
 
@@ -89,29 +228,44 @@ New systems are added as entries in `PHASES`.
    by population at each election (largest remainder), with a 3 % statewide
    threshold. *State assemblies:* one statewide district with a 5 % threshold.
    The opening seat table (65/42/38/22/18/15) fits a PR system with six
-   parliamentary parties. State districts also let regional parties win federal
-   seats later. Alternatives: single-member districts (needs constituency
-   geography that doesn't exist yet) or one national list (gives the states no
-   role in federal elections).
-2. **Regional parties contest only state elections for now** (`contestsFederalElections: false`).
-   This keeps the opening federal parliament exactly as specified. It's one flag
-   to change.
-3. **Opening governments come from the engine.** Seats are taken from config,
-   but the federal government is formed by the coalition engine. The engine picks
-   **SDP + LIB (107 seats)**. State assemblies come from an opening election with
-   no polling error. Hand-authoring governments would allow results the rules
-   would never produce.
-4. **Coalition formation is automatic for every party, the player's included.**
-   A player-negotiated coalition phase is a planned feature. It will replace the
-   acceptance rule for the player's party, not bypass the rules.
-5. **Next.js, Supabase and Playwright aren't installed yet.** Milestone 1 is
-   engine + CLI, and adding an unused framework would only add surface. The repo
-   is laid out so that `create-next-app` can be added at the root with
-   `src/app`, importing the engine from `src/simulation`. Persistence is a JSON
-   string, which fits a Supabase `jsonb` column.
-6. **Individual MPs aren't tracked.** Legislatures store seats per party. Each
-   party has a pool of notable politicians (14 federal and 9 per contested state)
-   who fill leadership and cabinet posts.
+   parliamentary parties. Alternatives: single-member districts (needs
+   constituency geography that doesn't exist yet) or one national list (gives the
+   states no role in federal elections).
+2. **Regional parties contest federal elections** (`contestsFederalElections: true`
+   for HRL and CPA). Their configured federal seats stay 0, so the opening
+   200-seat table is exactly as specified. They can win federal seats from the
+   first federal election, through their home state's district. National poll
+   shares are configured among national parties, and the regional vote is added
+   on top. Turning the flag off restores the Milestone 1 behaviour.
+3. **Opening governments come from the engine.** Seats are taken from config; each
+   government is formed by the NPC formation rules at the start, which predates
+   the player. The federal result is **SDP + WP with confidence and supply from
+   GRN (105 seats)**. (Milestone 1's scorer chose SDP + LIB; the negotiation
+   model prefers a closer ideological fit.) Hand-authored governments would allow
+   results the rules would never produce.
+4. **The investiture needs more yes than no, and no confidence needs an absolute
+   majority.** This is the common parliamentary pattern. It allows tolerated
+   minority governments, and stops a government falling to a hostile but divided
+   opposition through abstentions.
+5. **Supply follows confidence.** Budget votes use the confidence stance without
+   dissent, not the policy stance. Otherwise minority governments would lose
+   their budget every year over policy details.
+6. **Human offers wait one quarter.** A human party answers an offer the following
+   quarter, because NPCs decide from the previous snapshot. Lower-ranked
+   proposals wait with it. NPC leads never renegotiate agreements that involve a
+   human party, which would require the human's consent in person.
+7. **Coalition talks converge.** Formation pressure and a widening partner search
+   let grand coalitions or tolerated minorities form against a dominant but
+   isolated party, instead of repeated snap elections.
+8. **Next.js, Supabase and Playwright aren't installed yet.** The engine and CLI
+   come first. The repo is laid out so that `create-next-app` can be added at the
+   root with `src/app`, importing the engine from `src/simulation`. Persistence is
+   a JSON string, which fits a Supabase `jsonb` column.
+9. **Individual MPs aren't tracked.** Legislatures store seats per party. Votes are
+   counted per party, with faction rebels. Each party has a pool of notable
+   politicians who fill leadership, cabinet and shadow posts. Their competence and
+   charisma decide debates and questions, and their ambition shapes coalition
+   demands.
 
 ## Equations
 
@@ -120,26 +274,33 @@ Each module's header comment gives its equations, and every coefficient is in
 
 - **Monetary policy (independent central bank):** Taylor rule with smoothing.
 - **Growth:** trend + persistence + fiscal impulse (spending multiplier 0.6,
-  tax multiplier 0.4) − monetary drag − debt overhang + shock. National
-  component plus a state structural differential and a state shock. National
-  GDP is always the sum of state GDPs.
+  tax multiplier 0.4) − monetary drag − debt overhang + shock + enacted
+  policies' growth effects. National component plus a state structural
+  differential and a state shock. National GDP is always the sum of state GDPs.
 - **Unemployment:** Okun's law plus reversion to each state's natural rate.
 - **Inflation:** anchoring to the 3 % target + Phillips curve + fiscal impulse + shock.
 - **Budgets:** federal deficit = spending + transfers + interest − revenue.
   State deficit = spending + interest − own revenue − transfer. Equalisation
-  transfers favour poorer states.
+  transfers favour poorer states. Enacted bills change spending and revenue
+  ratios at their implementation quarter.
 - **Approval:** economic terms (scaled by the demographic mix's economic
   sensitivity) + reversion − incumbency fatigue + salience of the government's
-  priority + change in public services.
+  priority + change in public services + soft-capped parliamentary effects.
 - **Vote intention:** multinomial logit per state. Governing parties' log-odds
-  follow changes in approval, campaigns add `c·√($ per resident)`, and support
-  reverts to a slowly drifting baseline.
+  follow changes in approval, campaigns add `c·√($ per resident)`, credibility
+  adds `0.02·(c − 50)/50`, parliamentary votes and scrutiny shift support, and
+  support reverts to a slowly drifting baseline.
 - **Regional calibration at start:** demographic affinity to each party, then
   raking so the population-weighted national shares match the configured polls.
+- **Parliament:** see the sections above and the headers of
+  `coalition/negotiation.ts`, `coalition/formation.ts`, `coalition/stability.ts`,
+  `parliament/bills.ts`, `parliament/voting.ts`, `parliament/motions.ts` and
+  `parliament/opposition.ts`.
 
 ## Not simulated (by design, for now)
 
 Individual citizens (demographic groups are used instead), changes in group
-composition, legislation, votes of confidence, snap elections, leadership
-challenges, scandals and crises, and AI-generated text. No LLM is involved in
-any numerical outcome.
+composition, individual MPs and constituencies, party splits and mergers,
+internal leadership contests (leaders change by party decision only), scandals
+and crises, courts, the upper house, and AI-generated text. No LLM is involved
+in any numerical outcome.

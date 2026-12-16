@@ -5,7 +5,7 @@
 import { canActOn } from "./config/powers.js";
 import { must, sortedKeys, sum } from "./core/math.js";
 import { FEDERAL, type GameState, type Government, type JurisdictionId } from "./model/types.js";
-import { contestsState, governmentOf, jurisdictionIds, legislatureOf, statesOf } from "./selectors.js";
+import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, statesOf } from "./selectors.js";
 
 const EPS = 1e-6;
 
@@ -24,10 +24,23 @@ function checkGovernment(game: GameState, j: JurisdictionId, gov: Government | n
     return;
   }
   const leg = legislatureOf(game, j);
-  const govSeats = sum(gov.partyIds.map((p) => leg.seats[p] ?? 0));
+  const confidenceSeats = sum([...gov.partyIds, ...gov.supportPartyIds].map((p) => leg.seats[p] ?? 0));
   if (gov.partyIds[0] !== gov.leadPartyId) out.push(`${j}: lead party must come first`);
-  if (gov.kind === "majority" && govSeats < leg.majority) out.push(`${j}: majority government holds only ${govSeats} seats`);
-  if (gov.partyIds.some((p) => (leg.seats[p] ?? 0) === 0)) out.push(`${j}: a governing party holds no seats`);
+  if (gov.partyIds.some((p) => gov.supportPartyIds.includes(p))) out.push(`${j}: a party both governs and supports`);
+  const formation = formationOf(game, j);
+  if (gov.status === "caretaker" && !formation) out.push(`${j}: caretaker government without a formation process`);
+  if (gov.status === "active" && formation) out.push(`${j}: active government during formation`);
+  if (gov.status === "active") {
+    // Seats only change at elections, which turn every government into a caretaker.
+    if (gov.kind === "majority" && confidenceSeats < leg.majority) out.push(`${j}: majority government commands only ${confidenceSeats} seats`);
+    if (gov.kind === "minority" && confidenceSeats >= leg.majority) out.push(`${j}: minority government commands a majority`);
+    if ([...gov.partyIds, ...gov.supportPartyIds].some((p) => (leg.seats[p] ?? 0) === 0)) out.push(`${j}: a governing or support party holds no seats`);
+    const open = game.governmentHistory.filter((r) => r.jurisdictionId === j && r.endedTurn === null);
+    if (open.length !== 1 || open[0]?.governmentId !== gov.id) out.push(`${j}: government history does not match the active government`);
+  }
+  const keys = Object.keys(gov.partnerSatisfaction).sort().join();
+  const expected = [...gov.partyIds.slice(1), ...gov.supportPartyIds].sort().join();
+  if (gov.status === "active" && keys !== expected) out.push(`${j}: partner satisfaction does not match the coalition`);
   const head = game.politicians[gov.headId];
   if (!head || head.partyId !== gov.leadPartyId) out.push(`${j}: head of government is not from the lead party`);
   const seen = new Set<string>();
@@ -40,6 +53,26 @@ function checkGovernment(game: GameState, j: JurisdictionId, gov: Government | n
   }
   const level = j === FEDERAL ? "federal" : "state";
   if (gov.priority && !canActOn(level, gov.priority)) out.push(`${j}: priority ${gov.priority} is outside ${level} powers`);
+  if (gov.agreement.headPartyId !== gov.leadPartyId) out.push(`${j}: lead party is not the agreement's head party`);
+}
+
+function checkParliament(game: GameState, out: string[]): void {
+  for (const bill of Object.values(game.bills)) {
+    const last = bill.statusHistory[bill.statusHistory.length - 1];
+    if (last?.status !== bill.status) out.push(`${bill.id}: status history out of step`);
+    if ((bill.status === "enacted" || bill.status === "rejected") && !bill.vote) out.push(`${bill.id}: decided without a vote`);
+    if (bill.vote) {
+      const seats = legislatureOf(game, bill.jurisdictionId).totalSeats;
+      if (bill.vote.yes + bill.vote.no + bill.vote.abstain > seats) out.push(`${bill.id}: more votes than seats`);
+    }
+  }
+  for (const p of game.policies) if (!game.bills[p.billId] || game.bills[p.billId]?.status !== "enacted") out.push(`policy ${p.billId} has no enacted bill`);
+  const ids = new Set<string>();
+  for (const r of game.governmentHistory) {
+    if (r.endedTurn !== null && r.endedTurn < r.formedTurn) out.push(`${r.governmentId}: ended before it was formed`);
+    if (ids.has(r.governmentId)) out.push(`${r.governmentId}: appears twice in the government history`);
+    ids.add(r.governmentId);
+  }
 }
 
 function checkStates(game: GameState, out: string[]): void {
@@ -62,6 +95,7 @@ export function checkInvariants(game: GameState): string[] {
     checkGovernment(game, j, governmentOf(game, j), out);
   }
   checkStates(game, out);
+  checkParliament(game, out);
   game.history.forEach((h, i) => {
     if (h.turn !== i) out.push(`history entry ${i} is for turn ${h.turn}`);
   });

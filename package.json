@@ -12,7 +12,8 @@
     "play": "tsx scripts/play.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "scenario": "tsx scripts/scenario.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"
