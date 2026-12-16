@@ -313,6 +313,8 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
   switch (a.type) {
     case "campaign": return `campaigned in ${a.stateId} (${money(a.amount)})`;
     case "fundraise": return "held a fundraising drive";
+    case "introduceRepeal": return `introduced a repeal of the ${g.bills[a.policyId]?.title ?? a.policyId}`;
+    case "setBudgetPackage": return `set the ${place(g, a.jurisdictionId)} budget package (spending ${signed(a.package.spendingChange, 2)}pp${a.package.focus ? ` on ${a.package.focus}` : ""}, revenue ${signed(a.package.taxChange, 2)}pp of GDP)`;
     case "reposition": return `moved the party line ${a.direction > 0 ? "up" : "down"} the ${a.axis} axis`;
     case "emphasise": return `made ${a.area} the party's headline issue`;
     case "setPriority": return `set the ${place(g, a.jurisdictionId)} government priority to ${a.area}`;

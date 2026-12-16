@@ -473,10 +473,25 @@ export interface Bill {
   statusHistory: Array<{ turn: number; status: BillStatus; note?: string }>;
   amendments: Amendment[];
   vote: VoteResult | null;
+  /** A repeal bill: the bill id of the act it would end (its position is the act's; parties judge it inversely). */
+  repeals: string | null;
+  /** The appropriation bill's package for the year (null: a neutral budget, and for every other bill). */
+  budgetPackage: BudgetPackage | null;
+}
+
+/**
+ * The fiscal measures in a year's appropriation bill, pp of the jurisdiction's GDP. Spending goes to
+ * `focus` if given, otherwise across the board; revenue is spread over the taxes by yield.
+ */
+export interface BudgetPackage {
+  spendingChange: number;
+  taxChange: number;
+  focus: DepartmentId | null;
 }
 
 /** Implementation stage of an enacted policy, derived from its schedule (see `policyStage`). */
-export type PolicyStage = "preparation" | "phasingIn" | "inForce" | "expired";
+/** "repealed": ended early by a repeal bill or replaced by an opposing act (see `EnactedPolicy.endTurn`). */
+export type PolicyStage = "preparation" | "phasingIn" | "inForce" | "expired" | "repealed";
 
 /** An enacted bill whose effects are scheduled, running or finished. Kept as a record. */
 export interface EnactedPolicy {
@@ -494,6 +509,15 @@ export interface EnactedPolicy {
   cumulativeCost: number;
   /** States whose governments refuse to implement this federal policy (shared areas only). */
   resistedBy: StateId[];
+  /**
+   * Share of the act's intended benefits the administration delivers (0..1), fixed at enactment
+   * from implementation capacity (policies/implementation.ts). Budget changes are made in full.
+   */
+  delivery: number;
+  /** Quarter the act stops applying because it was repealed or replaced; null while it stands. */
+  endTurn: number | null;
+  /** The bill that repealed or replaced it. */
+  endedBy: string | null;
 }
 
 /** "emergency": emergency legislation a government brings in response to a crisis. */
@@ -800,6 +824,10 @@ export type Action =
   | { type: "renegotiate"; partyId: PartyId; terms: AgreementTerms }
   // --- Parliament
   | { type: "introduceBill"; partyId: PartyId; jurisdictionId: JurisdictionId; templateId: string }
+  /** Introduce a bill repealing an act in force (`policyId` is the act's bill id). */
+  | { type: "introduceRepeal"; partyId: PartyId; jurisdictionId: JurisdictionId; policyId: string }
+  /** The lead party sets the measures of the appropriation bill introduced this quarter. */
+  | { type: "setBudgetPackage"; partyId: PartyId; jurisdictionId: JurisdictionId; package: BudgetPackage }
   | { type: "proposeAmendment"; partyId: PartyId; billId: string; kind: AmendmentKind }
   | { type: "setWhip"; partyId: PartyId; target: WhipTarget; choice: VoteChoice }
   | { type: "tableMotion"; partyId: PartyId; jurisdictionId: JurisdictionId; kind: MotionKind; area: PolicyArea | null }
@@ -978,7 +1006,7 @@ export interface PartyLedger {
   organising: number;
 }
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;

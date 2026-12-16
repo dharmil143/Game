@@ -19,7 +19,22 @@ import {
   allowedPriorities,
   applyDemand,
   BILL_TEMPLATES,
+  budgetQuarterNext,
   candidateMoves,
+  conductVote,
+  createBudgetBill,
+  createRepealBill,
+  billStance,
+  implementationCapacity,
+  investitureThreshold,
+  liveAct,
+  opposedTemplates,
+  packageProblem,
+  repealableActs,
+  repealProblem,
+  responsibleMinister,
+  supplyStance,
+  toleranceStance,
   canActOn,
   factionReaction,
   flipCost,
@@ -499,13 +514,71 @@ function templateLabel(g: GameState, j: JurisdictionId, t: (typeof BILL_TEMPLATE
   const spend = spendingChangePp(t.effects);
   const lag = t.implementationLag ?? PARAMS.parliament.implementationLag;
   const duration = t.effects.durationQuarters === null ? "permanent" : `${t.effects.durationQuarters}q programme`;
-  const law = inForceIn(g, j, t.id, g.turn + 1) ? " — ALREADY LAW" : "";
-  return `${t.title} [${t.effects.category}] ${fiscal}${spend ? ` (spending ${spend > 0 ? "+" : ""}${spend}pp)` : ""}; starts ${lag}q after enactment, full in ${t.effects.rampQuarters}q, ${duration}${law}`;
+  const replaces = opposedTemplates(t.id).map((o) => liveAct(g, j, o, g.turn + 1)).filter((p) => p !== undefined).map((p) => p.title);
+  const law = inForceIn(g, j, t.id, g.turn + 1) ? " — ALREADY LAW" : replaces.length ? ` — REPLACES ${replaces.join(", ")}` : "";
+  const delivery = implementationCapacity(g, getScenario(g.scenarioId), j, responsibleMinister(g, j, t.area), g.turn + 1).capacity;
+  return `${t.title} [${t.effects.category}] delivery ~${Math.round(delivery * 100)}%, ${fiscal}${spend ? ` (spending ${spend > 0 ? "+" : ""}${spend}pp)` : ""}; starts ${lag}q after enactment, full in ${t.effects.rampQuarters}q, ${duration}${law}`;
+}
+
+/** Predicted result of a vote, one line. */
+function predicted(g: GameState, j: JurisdictionId, yes: number, no: number, passed: boolean): string {
+  return `predicted ${yes}–${no}, ${passed ? "passes" : "fails"}`;
+}
+
+async function repealMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const config = getScenario(g.scenarioId);
+  const acts = repealableActs(g, j);
+  if (!acts.length) {
+    console.log("  No act stands here that could be repealed.");
+    return null;
+  }
+  const options = acts.map((p) => {
+    const problem = repealProblem(g, me, j, p.billId);
+    const bill = createRepealBill(g, j, me, p.billId, g.turn + 1);
+    const vote = conductVote(g, j, billStance(g, config, bill), { turn: g.turn + 1, rule: "relative", dissent: true });
+    const saves = -bill.fiscalImpact;
+    return {
+      label: `${p.title} (enacted ${p.enactedTurn}, ${saves >= 0 ? "saves" : "costs"} ${money(Math.abs(saves))}/yr; ${predicted(g, j, vote.yes, vote.no, vote.passed)})${problem ? ` — unavailable: ${problem}` : ""}`,
+      value: problem ? BACK : p.billId,
+    };
+  });
+  const id = await choose("Repeal", [...options, back]);
+  if (id === BACK) return null;
+  return { type: "introduceRepeal", partyId: me, jurisdictionId: j, policyId: id };
+}
+
+async function packageMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const max = PARAMS.actions.maxBudgetChange;
+  const focus = await choose("Spending goes to", [
+    { label: "Across the board", value: null as string | null },
+    ...departmentsFor(levelOf(j)).map((d) => ({ label: d, value: d as string | null })),
+  ]);
+  const pkg = {
+    spendingChange: await askNumber("Change in spending, pp of GDP", -max, max),
+    taxChange: await askNumber("Change in revenue, pp of GDP", -max, max),
+    focus: focus as Extract<Action, { type: "setBudgetPackage" }>["package"]["focus"],
+  };
+  const problem = packageProblem(g, me, j, pkg);
+  if (problem) {
+    console.log(`  ${problem}`);
+    return null;
+  }
+  const tolerance = toleranceStance(g, j);
+  if (tolerance) {
+    const bill = createBudgetBill(g, j, g.turn + 1, pkg);
+    const vote = conductVote(g, j, supplyStance(tolerance, bill), { turn: g.turn + 1, rule: "relative", dissent: false, threshold: investitureThreshold() });
+    console.log(`  Supply vote with this package: ${predicted(g, j, vote.yes, vote.no, vote.passed)}${vote.passed ? "" : " — losing supply brings the government down"}`);
+  }
+  return { type: "setBudgetPackage", partyId: me, jurisdictionId: j, package: pkg };
 }
 
 async function billMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
   const level = levelOf(j);
   const templates = BILL_TEMPLATES.filter((t) => canActOn(level, t.area));
+  const cap = implementationCapacity(g, getScenario(g.scenarioId), j, null, g.turn + 1);
+  console.log(`  ${cap.underway} reforms are being implemented here; administration funding is ${Math.round(cap.adminRatio * 100)}% of its opening share. Delivery below is what each act would achieve with its minister now.`);
   const id = await choose("Bill", [...templates.map((t) => ({ label: templateLabel(g, j, t), value: t.id })), back]);
   if (id === BACK) return null;
   const t = templates.find((x) => x.id === id)!;
@@ -583,6 +656,8 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
     ] : []),
     ...(inGov && !leads ? [{ label: "Withdraw from the government", value: "withdraw" }] : []),
     { label: "Move an amendment to a bill", value: "amend" },
+    ...(!(inGov && !leads) ? [{ label: "Repeal an act in force", value: "repeal" }] : []),
+    ...(leads && budgetQuarterNext(g) ? [{ label: "Set this year's budget package (the budget is presented this quarter)", value: "package" }] : []),
     ...(j === "federal" ? [{ label: "Reposition the party or change its headline issue", value: "position" }] : []),
     ...(opposition ? [
       { label: "Ask questions of a minister", value: "question" },
@@ -605,6 +680,8 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
       return { type: "respondToOffer", partyId: me, agreementId: offer.agreement.id, accept };
     }
     case "whip": return whipMenu(g, j);
+    case "repeal": return repealMenu(g, j);
+    case "package": return packageMenu(g, j);
     case "position": return positionMenu(g);
     case "bill": return billMenu(g, j);
     case "amend": return amendMenu(g, j);

@@ -34,7 +34,7 @@ import { addApproval, type TurnContext } from "../../turn/context.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
 import { federalVerdict } from "../events/crises.js";
 import { deficitRatio } from "../parliament/opposition.js";
-import { policyStage } from "../policies/effects.js";
+import { isLive } from "../policies/effects.js";
 
 const S = PARAMS.states;
 
@@ -69,7 +69,7 @@ export function challengeProblem(game: GameState, partyId: PartyId, stateId: Sta
   const policy = game.policies.find((p) => p.billId === policyId);
   if (!policy || policy.jurisdictionId !== FEDERAL) return "no such federal policy";
   if (POWERS[policy.area] !== "shared") return `${policy.area} is a federal power: the state cannot refuse it`;
-  if (policyStage(policy, game.turn + 1) === "expired") return "this policy has expired";
+  if (!isLive(policy, game.turn + 1)) return "this policy has expired or been repealed";
   if (policy.resistedBy.includes(stateId)) return "the state already refuses to implement it";
   return null;
 }

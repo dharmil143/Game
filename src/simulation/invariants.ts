@@ -144,6 +144,10 @@ function checkEconomy(game: GameState, out: string[]): void {
   if (Math.abs(received - fb.accounts.transfers) > 1e-6 * Math.max(1, fb.accounts.transfers)) out.push("transfers received by the states differ from those the federation paid");
   for (const p of game.policies) {
     if (p.startTurn <= p.enactedTurn) out.push(`policy ${p.billId} starts before it was enacted`);
+    if (!(p.delivery > 0 && p.delivery <= 1)) out.push(`policy ${p.billId}: delivery outside (0, 1]`);
+    if ((p.endTurn === null) !== (p.endedBy === null)) out.push(`policy ${p.billId}: an end without the bill that ended it, or the reverse`);
+    if (p.endTurn !== null && p.endTurn <= p.enactedTurn) out.push(`policy ${p.billId} ends before it was enacted`);
+    if (p.endedBy !== null && !game.bills[p.endedBy]) out.push(`policy ${p.billId}: ended by unknown bill ${p.endedBy}`);
   }
 }
 

@@ -300,6 +300,42 @@ export const PARAMS = {
     rebellionCredibilityCost: 2,
     /** Log-odds shift per unit of (bill popularity × salience × net yes share) for a party's vote. */
     voteConsequence: 0.6,
+    /** Quarters from a repeal's enactment to the act ceasing (and its budget changes being reversed). */
+    repealLag: 1,
+    /** A government will not repeal an act it enacted itself, nor any act younger than this (quarters). */
+    repealMinAge: 4,
+    /** NPC governments repeal an act when their stance on the repeal exceeds this. */
+    npcRepealStance: 0.2,
+  },
+  /**
+   * Implementation capacity (policies/implementation.ts), fixed when an act is enacted:
+   *   capacity = clamp(base + competence·(c/100 − ½) − load·max(0, reforms underway − freeLoad)
+   *                    + admin·(administration share / opening share − 1), min, 1)
+   * Benefits (economic, sector and service effects) are scaled by capacity; the phase-in
+   * is stretched by 1 + delay·(1 − capacity). Budget changes are made in full.
+   */
+  implementation: {
+    base: 0.95,
+    competence: 0.4,
+    load: 0.06,
+    freeLoad: 3,
+    admin: 0.35,
+    min: 0.35,
+    delay: 1.5,
+    /** Below this capacity the start of implementation is reported as troubled. */
+    troubled: 0.7,
+  },
+  /**
+   * The annual appropriation bill's package (parliament/bills.ts). Every party judges it against its fiscal stance:
+   *   supply stance += −weight · (|direction − fiscalStance| − |fiscalStance|)    direction = −(spending + tax)/scale, clamped to ±1
+   * so a neutral package changes nothing, and one in the party's direction wins it over.
+   * on top of whether it tolerates the government.
+   */
+  budgetPackage: {
+    weight: 0.25,
+    scale: 0.6,
+    /** NPC governments aim for revenue of opening ratio × (1 − targetSwing × fiscal stance), and stop there. */
+    targetSwing: 0.15,
   },
   confidence: {
     /** Quarters of formation without a government before a snap election. */

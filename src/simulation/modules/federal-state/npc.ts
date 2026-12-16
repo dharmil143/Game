@@ -17,7 +17,7 @@ import { FEDERAL, type Action, type DepartmentId, type GameState, type Party } f
 import { governmentOf, prioritiesIn, statesOf } from "../../selectors.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
 import { deficitRatio } from "../parliament/opposition.js";
-import { policyStage } from "../policies/effects.js";
+import { isLive } from "../policies/effects.js";
 import { answerProblem, PROGRAMME_AREAS, programmeStance, proposeProblem } from "./programmes.js";
 import { challengeProblem, grievance } from "./relations.js";
 
@@ -57,7 +57,7 @@ export function intergovernmentalDecisions(game: GameState, config: ScenarioConf
     }
     if (challengeProblem(game, party.id, state.id, null)) continue;
     const resist = state.federalRelations < 0 && game.policies.find((p) =>
-      p.jurisdictionId === FEDERAL && policyStage(p, game.turn + 1) !== "expired" &&
+      p.jurisdictionId === FEDERAL && isLive(p, game.turn + 1) &&
       ideologyDistance(game.bills[p.billId]?.ideology ?? party.ideology, party.ideology) > 0.8 &&
       !challengeProblem(game, party.id, state.id, p.billId));
     if (resist) {

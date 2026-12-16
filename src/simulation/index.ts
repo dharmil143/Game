@@ -14,12 +14,13 @@ export {
   assessTerms, assessAll, applyDemand, counterProposal, startNegotiation, responses, acceptCounter, endNegotiation,
   type Assessment, type Demand, type NegotiationSession,
 } from "./modules/coalition/negotiation.js";
-export { bestProposal, investitureVote, confidenceSeats } from "./modules/coalition/formation.js";
-export { billStance, createBill, amendedBill } from "./modules/parliament/bills.js";
+export { bestProposal, investitureVote, investitureThreshold, toleranceStance, confidenceSeats } from "./modules/coalition/formation.js";
+export { responsibleMinister, billStance, billMerit, createBill, createBudgetBill, createRepealBill, amendedBill, packageEffects, packageStance, packageDirection } from "./modules/parliament/bills.js";
+export { supplyStance } from "./modules/parliament/legislation.js";
 export { conductVote, rebelsIn } from "./modules/parliament/voting.js";
 export { noConfidenceStance } from "./modules/parliament/motions.js";
 export { areaPerformance, questionImpact, scrutinyImpact, deficitRatio } from "./modules/parliament/opposition.js";
-export { BILL_TEMPLATES, billTemplate } from "./config/bills.js";
+export { BILL_TEMPLATES, billTemplate, OPPOSING_ACTS, opposedTemplates } from "./config/bills.js";
 export { portfoliosFor, portfolioForArea, PORTFOLIO_AREAS, departmentsFor, taxesFor, canFund, canLevy } from "./config/powers.js";
 export {
   budgetOf, taxBase, taxRate, revenueByTax, revenueRatio, totalSpendingRatio, consolidatedSpending, fiscalImpact,
@@ -27,7 +28,9 @@ export {
 } from "./modules/economy/fiscal.js";
 export { outputGap, nationalOutputGap, targetPolicyRate } from "./modules/economy/update.js";
 export { serviceFunding, serviceEfficiency, nationalService, serviceDisparity, AREA_TO_SERVICE } from "./modules/services/update.js";
-export { policyStage, policyStrength, policyImpulse, inForceIn, serviceQualityIn } from "./modules/policies/effects.js";
+export { policyStage, policyStrength, policyImpulse, inForceIn, isLive, liveAct, serviceQualityIn } from "./modules/policies/effects.js";
+export { implementationCapacity, reformsUnderway, stretchedRamp, type Capacity } from "./modules/policies/implementation.js";
+export { budgetQuarterNext, packageProblem, repealableActs, repealProblem } from "./modules/parliament/statute.js";
 export { EVENT_DEFINITIONS, RESPONSES, eventDefinition, type EventDefinition, type ResponseDefinition } from "./config/events.js";
 export {
   committedMitigation, crisisImpulse, crisisMoveImpact, crisisMoveProblem, crisisGroupResponses, crisisServicePressure, crisisStrain,

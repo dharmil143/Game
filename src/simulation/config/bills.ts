@@ -176,6 +176,30 @@ export const BILL_TEMPLATES: readonly BillTemplate[] = [
 ];
 
 export const BUDGET_TEMPLATE_ID = "appropriation";
+/** Template id of repeal bills (the act repealed is `Bill.repeals`). */
+export const REPEAL_TEMPLATE_ID = "repeal";
+
+/**
+ * Acts that undo each other: enacting one replaces the other if it is in force in the same
+ * jurisdiction (the older act ends when the new one starts, and its budget changes are reversed).
+ */
+export const OPPOSING_ACTS: ReadonlyArray<readonly [string, string]> = [
+  ["hospital-investment", "health-efficiency"],
+  ["schools-skills", "school-choice"],
+  ["tax-relief", "tax-fairness"],
+  ["business-competitiveness", "tax-fairness"],
+  ["trade-protection", "free-trade"],
+  ["fair-wages", "labour-flexibility"],
+  ["social-security", "welfare-reform"],
+  ["clean-energy", "energy-security"],
+  ["skilled-migration", "border-security"],
+  ["state-revenue", "property-tax-relief"],
+];
+
+/** The templates an act from this template replaces. */
+export function opposedTemplates(id: string): string[] {
+  return OPPOSING_ACTS.flatMap(([a, b]) => (a === id ? [b] : b === id ? [a] : [])).sort();
+}
 
 export function billTemplate(id: string): BillTemplate | undefined {
   return BILL_TEMPLATES.find((t) => t.id === id);

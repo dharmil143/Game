@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 8. Saves from earlier milestones are refused, not migrated.
+`SCHEMA_VERSION` is 10. Saves from earlier milestones are refused, not migrated.
 
 ## Layout
 
@@ -554,6 +554,40 @@ Voters respond to where parties stand, not only to how governments perform.
   where strain is the influence-weighted squared distance of factions from the line (or the priority-match loss).
 - **Schema 9** adds `Party.perceived`, `State.policyAnchor`, the two actions and the `positioning` event. `checkInvariants` verifies that
   anchors sum to 1 and cover the same parties as `support`.
+
+## Repeal, implementation and the budget package (Phase 3)
+
+Governments can now undo their predecessors, their reforms depend on the administration, and the
+budget is an annual set piece.
+
+- **Repeal (`parliament/statute.ts`, `parliament/bills.ts`).** `introduceRepeal {policyId}` creates a bill carrying the act's
+  position, judged inversely: `policy = distance(ideology, act) − policyBase`, `electoral = −electoralWeight × popularity of the act`,
+  and its public reaction is the act's, negated. Any party with seats may move one (junior partners act through the government);
+  it uses the jurisdiction's bill slot. An enacted repeal sets the act's `endTurn` to `repealLag` quarters later.
+- **Replacement (`config/bills.ts` `OPPOSING_ACTS`).** Enacting an act ends any opposing act in force in the same jurisdiction
+  when the new one starts (Tax Relief and Tax Fairness, Fair Wages and Employment Flexibility, …).
+- **Ending an act (`policies/effects.ts`).** From `endTurn` the stage is `repealed` (derived). The act's budget changes are reversed
+  once, in that quarter, if they were made and had not already expired; an act ended before its start never touches the budget.
+  `isLive` (neither expired nor repealed) replaces the old "not expired" checks, so a repealed act can be passed again.
+- **Implementation capacity (`policies/implementation.ts`).** Fixed at enactment:
+  `capacity = clamp(base + competence·(c/100 − ½) − load·max(0, reforms underway − freeLoad) + admin·(admin share/opening share − 1), min, 1)`.
+  The act delivers `capacity` of its benefits (`EnactedPolicy.delivery`, applied in `policyImpulse`) and phases in over
+  `ramp × (1 + delay·(1 − capacity))` quarters. Budget changes are made in full. Cutting administration saves money and costs capacity.
+- **Budget package (`BudgetPackage`).** In the quarter the budget is introduced, the lead party may `setBudgetPackage`
+  (spending change, to one department or across the board, and a revenue change, pp of GDP). The appropriation bill carries it,
+  every party adds `packageStance = −weight·(|direction − fiscalStance| − |fiscalStance|)` to whether it tolerates the government
+  (so a neutral budget changes nothing), and an enacted package becomes a permanent act that changes the budget the quarter after
+  the vote. Appropriations cannot be repealed: later packages change the budget instead.
+- **Merit and role.** `billMerit` is a party's view of a bill on its merits (policy and electoral terms); `billStance` adds its role
+  in parliament (sponsor, government, opposition, relations). Parliament votes with `billStance`; NPCs choose what to legislate by
+  `billMerit`, so a government never repeals or replaces an act it values more than the alternative.
+- **NPCs (`npc/decide.ts`).** A government legislates the bill or repeal it values most (repeals need merit above `npcRepealStance`,
+  an act older than `repealMinAge`, not enacted by its own government, and a predicted majority). Off its programme it only
+  proposes acts close to its position. Costly bills wait while the deficit is past its limit. In-year budget changes are for
+  deficit emergencies only; the fiscal direction goes into the package, which moves revenue towards
+  `opening ratio × (1 − targetSwing × stance)` and stops there, and is shrunk until the supply vote is predicted to pass.
+- **Duplicates.** A bill identical to one introduced earlier in the same quarter (same act, or a repeal of the same act) lapses.
+- **Schema 10** adds `EnactedPolicy.delivery/endTurn/endedBy`, `Bill.repeals/budgetPackage`, the two actions and the `repealed` stage.
 
 ## Key decisions (and alternatives considered)
 

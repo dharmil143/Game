@@ -28,7 +28,7 @@ function withPolicy(templateId: string): { game: GameState; policy: EnactedPolic
   const bill = createBill(game, "federal", "sdp", templateId, game.turn);
   bill.status = "enacted";
   game.bills[bill.id] = bill;
-  const policy = enactPolicy(game, bill, game.turn + 1);
+  const policy = enactPolicy(game, getScenario(game.scenarioId), bill, game.turn + 1);
   game.policies = [policy];
   return { game, policy };
 }

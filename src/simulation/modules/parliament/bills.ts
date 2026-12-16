@@ -15,8 +15,15 @@
  *   electoral   electoralWeight × popularity of the bill with the party's own voters
  *   relations   relation with the sponsor / 400
  * The budget bill's policy term is replaced by 0.6 − distance to the government's centre.
+ * `billMerit` is the policy and electoral terms alone: what NPCs weigh when choosing what to legislate.
+ *
+ * A repeal bill carries the position of the act it would end, and is judged inversely:
+ *   policy = distance(ideology, act position) − policyBase,  electoral = −electoralWeight × popularity of the act
+ * so a party that would have voted for the act votes against its repeal, and vice versa.
+ *
+ * The appropriation bill may carry a package (`BudgetPackage`); see `packageStance`.
  */
-import { billTemplate, BUDGET_TEMPLATE_ID } from "../../config/bills.js";
+import { billTemplate, BUDGET_TEMPLATE_ID, REPEAL_TEMPLATE_ID } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
 import { portfolioForArea } from "../../config/powers.js";
 import { clamp, must } from "../../core/math.js";
@@ -26,6 +33,7 @@ import {
   type AmendmentKind,
   type Bill,
   type BillEffects,
+  type BudgetPackage,
   type GameState,
   type Ideology,
   type JurisdictionId,
@@ -33,7 +41,7 @@ import {
   type PartyId,
 } from "../../model/types.js";
 import { demographicsOf, governmentOf, ideologicalCentre, levelOf, mutualRelation, prioritiesIn } from "../../selectors.js";
-import { fiscalImpact, revenueChangePp, spendingChangePp } from "../economy/fiscal.js";
+import { fiscalImpact, proportionalChanges, revenueChangePp, spendingChangePp } from "../economy/fiscal.js";
 import { headIdFor } from "../coalition/agreement.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
 import type { ScenarioConfig } from "../../config/schema.js";
@@ -91,17 +99,64 @@ export function createBill(game: GameState, j: JurisdictionId, partyId: PartyId,
     ],
     amendments: [],
     vote: null,
+    repeals: null,
+    budgetPackage: null,
   };
 }
 
-/** The annual appropriation bill that keeps a government in supply. */
-export function createBudgetBill(game: GameState, j: JurisdictionId, turn: number): Bill {
+export function repealBillId(j: JurisdictionId, turn: number, partyId: PartyId, policyId: string): string {
+  return `repeal-${j}-${turn}-${partyId}-${policyId}`;
+}
+
+/** A bill ending an act in force (`policyId` is the act's bill id). */
+export function createRepealBill(game: GameState, j: JurisdictionId, partyId: PartyId, policyId: string, turn: number): Bill {
+  const act = must(game.bills, policyId);
+  const government = isGovernmentSponsor(game, partyId, j);
+  const responsibleId = (government ? responsibleMinister(game, j, act.area) : null) ?? headIdFor(game, partyId, j) ?? must(game.parties, partyId).leaderId;
+  return {
+    id: repealBillId(j, turn, partyId, policyId),
+    templateId: REPEAL_TEMPLATE_ID,
+    title: `Repeal of the ${act.title}`,
+    description: `Ends the ${act.title} and reverses its budget changes.`,
+    jurisdictionId: j,
+    kind: government ? "government" : "private",
+    sponsorPartyId: partyId,
+    responsibleId,
+    area: act.area,
+    ideology: { ...act.ideology },
+    effects: { category: act.effects.category, spending: {}, taxes: {}, targets: {}, sectors: {}, services: {}, rampQuarters: 0, durationQuarters: 0 },
+    fiscalImpact: -fiscalImpact(game, j, act.effects),
+    benefits: [...act.disadvantages.map((d) => `Ends: ${d}`)],
+    disadvantages: [...act.benefits.map((b) => `Loses: ${b}`)],
+    implementationTurn: turn + 1 + P.repealLag,
+    status: "introduced",
+    introducedTurn: turn,
+    statusHistory: [
+      { turn, status: "draft" },
+      { turn, status: "introduced" },
+    ],
+    amendments: [],
+    vote: null,
+    repeals: policyId,
+    budgetPackage: null,
+  };
+}
+
+/** The spending and tax changes a budget package makes in a jurisdiction. */
+export function packageEffects(game: GameState, j: JurisdictionId, pkg: BudgetPackage): Pick<BillEffects, "spending" | "taxes"> {
+  const spread = proportionalChanges(game, j, pkg.focus ? 0 : pkg.spendingChange, pkg.taxChange);
+  return { spending: pkg.focus ? { [pkg.focus]: pkg.spendingChange } : spread.spending, taxes: spread.taxes };
+}
+
+/** The annual appropriation bill that keeps a government in supply, with the year's package (if any). */
+export function createBudgetBill(game: GameState, j: JurisdictionId, turn: number, pkg: BudgetPackage | null = null): Bill {
   const gov = governmentOf(game, j);
   if (!gov) throw new Error(`No government in ${j} to present a budget`);
   const year = turnToDate(turn + 1, game.startYear).year;
   const area = j === FEDERAL ? "nationalTaxation" : "stateAdministration";
+  const changes = pkg ? packageEffects(game, j, pkg) : { spending: {}, taxes: {} };
   const effects: BillEffects = {
-    category: "governance", spending: {}, taxes: {}, targets: {}, sectors: {}, services: {}, rampQuarters: 0, durationQuarters: 0,
+    category: "governance", ...changes, targets: {}, sectors: {}, services: {}, rampQuarters: 0, durationQuarters: null,
   };
   return {
     id: billId(j, turn, gov.leadPartyId, BUDGET_TEMPLATE_ID),
@@ -115,10 +170,11 @@ export function createBudgetBill(game: GameState, j: JurisdictionId, turn: numbe
     area,
     ideology: ideologicalCentre(game, j, gov.partyIds),
     effects,
-    fiscalImpact: 0,
+    fiscalImpact: fiscalImpact(game, j, effects),
     benefits: ["Keeps public services funded"],
     disadvantages: [],
-    implementationTurn: turn + 1,
+    // Voted on next quarter; its package changes the budget the quarter after.
+    implementationTurn: turn + 2,
     status: "introduced",
     introducedTurn: turn,
     statusHistory: [
@@ -127,7 +183,21 @@ export function createBudgetBill(game: GameState, j: JurisdictionId, turn: numbe
     ],
     amendments: [],
     vote: null,
+    repeals: null,
+    budgetPackage: pkg,
   };
+}
+
+/** Fiscal direction of a package on the fiscal-stance scale: positive is a smaller state (cuts), clamped to ±1. */
+export function packageDirection(pkg: BudgetPackage): number {
+  return clamp(-(pkg.spendingChange + pkg.taxChange) / PARAMS.budgetPackage.scale, -1, 1);
+}
+
+/** How much a party likes a budget package against a neutral budget: positive when it moves the way the party wants. */
+export function packageStance(party: Party, pkg: BudgetPackage | null): number {
+  if (!pkg) return 0;
+  const stance = party.manifesto.fiscalStance;
+  return -PARAMS.budgetPackage.weight * (Math.abs(packageDirection(pkg) - stance) - Math.abs(stance));
 }
 
 // --- Amendments ---------------------------------------------------------------
@@ -209,14 +279,25 @@ function roleTerm(game: GameState, bill: Bill, party: Party): number {
   return term;
 }
 
-export function billStance(game: GameState, config: ScenarioConfig, bill: Bill): StanceFn {
+/** What a bill is worth to a party on its merits: the policy and electoral terms, without its role in parliament. */
+export function billMerit(game: GameState, config: ScenarioConfig, bill: Bill): StanceFn {
   const demographics = demographicsOf(game, bill.jurisdictionId);
+  const repeal = bill.repeals !== null;
   return (party: Party, ideology: Ideology) => {
-    const policy = P.policyBase - ideologyDistance(ideology, bill.ideology) +
-      (bill.kind !== "budget" && prioritiesIn(game, party.id, bill.jurisdictionId).includes(bill.area) ? P.manifestoBonus : 0);
-    const electoral = bill.kind === "budget" ? 0 : P.electoralWeight * votersView(demographics, config.groups, party, bill.ideology);
+    const policy = repeal
+      ? ideologyDistance(ideology, bill.ideology) - P.policyBase
+      : P.policyBase - ideologyDistance(ideology, bill.ideology) +
+        (bill.kind !== "budget" && prioritiesIn(game, party.id, bill.jurisdictionId).includes(bill.area) ? P.manifestoBonus : 0);
+    const electoral = bill.kind === "budget" ? 0 : (repeal ? -1 : 1) * P.electoralWeight * votersView(demographics, config.groups, party, bill.ideology);
+    return policy + electoral;
+  };
+}
+
+export function billStance(game: GameState, config: ScenarioConfig, bill: Bill): StanceFn {
+  const merit = billMerit(game, config, bill);
+  return (party: Party, ideology: Ideology) => {
     const relation = bill.sponsorPartyId === party.id ? 0 : mutualRelation(game, party.id, bill.sponsorPartyId) / 400;
-    return policy + roleTerm(game, bill, party) + electoral + relation;
+    return merit(party, ideology) + roleTerm(game, bill, party) + relation;
   };
 }
 
