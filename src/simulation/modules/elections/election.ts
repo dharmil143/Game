@@ -1,0 +1,59 @@
+/**
+ * Election engine, shared by federal and state elections.
+ *
+ * Electoral system (see docs/DECISIONS.md):
+ * - State assemblies: one statewide multi-member district, D'Hondt, 5 % threshold.
+ * - Federal parliament: each state is a multi-member district. Seats are
+ *   apportioned to states by population (largest remainder) at every election;
+ *   within a state, seats are allocated by D'Hondt with a 3 % threshold.
+ *
+ * Votes = current vote intention among contesting parties, shifted by a small
+ * election-day error drawn per party from a keyed stream.
+ */
+import { largestRemainder, must, normalize, shiftShares, sortedKeys, sum } from "../../core/math.js";
+import type { ScenarioConfig } from "../../config/schema.js";
+import { FEDERAL, type ElectionResult, type GameState, type PartyId, type State } from "../../model/types.js";
+import { federalSupportIn, populationWeights, statesOf } from "../../selectors.js";
+import { dhondt } from "./apportionment.js";
+
+/** Election-day error for a party, in log-odds. Use `noNoise` for deterministic set-ups. */
+export type VoteNoise = (jurisdictionId: string, partyId: PartyId) => number;
+export const noNoise: VoteNoise = () => 0;
+
+function castVotes(intention: Readonly<Record<PartyId, number>>, jurisdictionId: string, noise: VoteNoise) {
+  const deltas: Record<PartyId, number> = {};
+  for (const p of sortedKeys(intention)) deltas[p] = noise(jurisdictionId, p);
+  return shiftShares(intention, deltas);
+}
+
+export function runStateElection(
+  game: GameState,
+  state: State,
+  config: ScenarioConfig,
+  noise: VoteNoise,
+): ElectionResult {
+  const votes = castVotes(state.support, state.id, noise);
+  const seats = dhondt(votes, state.assembly.totalSeats, config.country.stateAssemblyThreshold);
+  return { id: `${state.id}-${game.turn}`, turn: game.turn, jurisdictionId: state.id, votes, seats, totalSeats: state.assembly.totalSeats };
+}
+
+/** Federal seats per state, apportioned by current population. */
+export function apportionFederalSeats(game: GameState): Record<string, number> {
+  return largestRemainder(populationWeights(game), game.federal.parliament.totalSeats);
+}
+
+export function runFederalElection(game: GameState, config: ScenarioConfig, noise: VoteNoise): ElectionResult {
+  const districtSeats = apportionFederalSeats(game);
+  const weights = populationWeights(game);
+  const seats: Record<PartyId, number> = {};
+  const votes: Record<PartyId, number> = {};
+
+  for (const state of statesOf(game)) {
+    const stateVotes = castVotes(federalSupportIn(game, state), `${FEDERAL}:${state.id}`, noise);
+    const won = dhondt(stateVotes, must(districtSeats, state.id), config.country.federalThreshold);
+    for (const p of sortedKeys(won)) seats[p] = (seats[p] ?? 0) + must(won, p);
+    for (const p of sortedKeys(stateVotes)) votes[p] = (votes[p] ?? 0) + must(stateVotes, p) * must(weights, state.id);
+  }
+  const totalSeats = sum(Object.values(seats));
+  return { id: `${FEDERAL}-${game.turn}`, turn: game.turn, jurisdictionId: FEDERAL, votes: normalize(votes), seats, totalSeats };
+}

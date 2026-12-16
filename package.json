@@ -1,0 +1,26 @@
+{
+  "name": "republic-of-veridia",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Republic of Veridia: a turn-based parliamentary politics and governance simulation.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "simulate": "tsx scripts/simulate.ts",
+    "play": "tsx scripts/play.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^3.2.7"
+  }
+}

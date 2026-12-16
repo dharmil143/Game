@@ -1,0 +1,117 @@
+/**
+ * Party construction. Scenario parties and player-created parties go through
+ * the same `buildParty`, so a party founded by the player is an ordinary party.
+ */
+import { z } from "zod";
+import { IdeologySchema, PolicyAreaSchema, type PartyConfig } from "../../config/schema.js";
+import { must, normalize, sortedKeys } from "../../core/math.js";
+import type { GameState, Party, PartyId, Politician, StateId } from "../../model/types.js";
+import { contestsState, statesOf } from "../../selectors.js";
+import { generatePartyPoliticians } from "../politicians/generate.js";
+
+type PartyDefinition = Omit<Party, "leaderId" | "deputyLeaderId" | "stateLeaderIds" | "relations">;
+
+export function buildParty(
+  seed: string,
+  def: PartyDefinition,
+  stateIds: readonly StateId[],
+): { party: Party; politicians: Politician[] } {
+  const generated = generatePartyPoliticians(seed, def, stateIds);
+  const party: Party = {
+    ...def,
+    leaderId: generated.leaderId,
+    deputyLeaderId: generated.deputyLeaderId,
+    stateLeaderIds: generated.stateLeaderIds,
+    relations: {},
+  };
+  return { party, politicians: generated.politicians };
+}
+
+export function definitionFromConfig(c: PartyConfig): PartyDefinition {
+  return {
+    id: c.id,
+    name: c.name,
+    shortName: c.shortName,
+    scope: c.scope,
+    homeStateId: c.homeStateId,
+    contestsFederalElections: c.contestsFederalElections,
+    ideology: { ...c.ideology },
+    manifesto: { priorities: [...c.manifesto.priorities], fiscalStance: c.manifesto.fiscalStance },
+    factions: c.factions.map((f) => ({ ...f, ideology: { ...f.ideology }, satisfaction: 60 })),
+    members: c.members,
+    cash: c.cash,
+  };
+}
+
+// --- Player-founded parties ---------------------------------------------------
+
+export const NewPartySchema = z
+  .object({
+    id: z.string().regex(/^[a-z][a-z0-9-]{1,15}$/),
+    name: z.string().min(3).max(60),
+    shortName: z.string().min(2).max(8),
+    scope: z.enum(["national", "regional"]),
+    homeStateId: z.string().nullable(),
+    ideology: IdeologySchema,
+    priorities: z.array(PolicyAreaSchema).min(1).max(5),
+    fiscalStance: z.number().min(-1).max(1),
+  })
+  .refine((p) => (p.scope === "regional") === (p.homeStateId !== null), {
+    message: "a regional party needs a home state; a national party must not have one",
+  });
+export type NewPartyInput = z.infer<typeof NewPartySchema>;
+
+/** Starting position of a newly founded party. */
+export const NEW_PARTY = { members: 2_500, cash: 750_000, initialSupport: 0.02 } as const;
+
+/**
+ * Found a new party in an existing world. It starts without seats, with a small
+ * share of vote intention taken proportionally from every other party.
+ * Mutates `game`.
+ */
+export function foundParty(game: GameState, input: NewPartyInput): Party {
+  const def = NewPartySchema.parse(input);
+  if (game.parties[def.id]) throw new Error(`Party id already in use: ${def.id}`);
+  if (def.homeStateId !== null && !game.states[def.homeStateId]) throw new Error(`Unknown state: ${def.homeStateId}`);
+
+  const { party, politicians } = buildParty(
+    game.seed,
+    {
+      id: def.id,
+      name: def.name,
+      shortName: def.shortName,
+      scope: def.scope,
+      homeStateId: def.homeStateId,
+      contestsFederalElections: def.scope === "national",
+      ideology: def.ideology,
+      manifesto: { priorities: def.priorities, fiscalStance: def.fiscalStance },
+      factions: [{ id: `${def.id}-founders`, name: "Founders", ideology: def.ideology, strength: 1, satisfaction: 70 }],
+      members: NEW_PARTY.members,
+      cash: NEW_PARTY.cash,
+    },
+    sortedKeys(game.states),
+  );
+
+  for (const other of Object.values(game.parties)) {
+    party.relations[other.id] = 0;
+    other.relations[party.id] = 0;
+  }
+  game.parties[party.id] = party;
+  for (const p of politicians) game.politicians[p.id] = p;
+
+  for (const state of statesOf(game)) {
+    state.assembly.seats[party.id] = 0;
+    if (!contestsState(party, state.id)) continue;
+    state.support = withNewParty(state.support, party.id);
+    state.baselineSupport = withNewParty(state.baselineSupport, party.id);
+  }
+  game.federal.parliament.seats[party.id] = 0;
+  return party;
+}
+
+function withNewParty(shares: Readonly<Record<PartyId, number>>, id: PartyId): Record<PartyId, number> {
+  const out: Record<PartyId, number> = {};
+  for (const p of sortedKeys(shares)) out[p] = must(shares, p) * (1 - NEW_PARTY.initialSupport);
+  out[id] = NEW_PARTY.initialSupport;
+  return normalize(out);
+}
