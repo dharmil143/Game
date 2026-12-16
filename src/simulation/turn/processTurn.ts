@@ -20,6 +20,8 @@
  *     reacts to them at once (modules/events/).
  *     Federal-state business follows the crises: programme offers, answers
  *     and conditions, state challenges, and relations (modules/federal-state/).
+ *     The world moves first (foreign economies, politics, disputes and
+ *     diplomacy, modules/international/), so Veridia trades with this quarter's world.
  * 10. Hold scheduled (or snap) elections; formation opens for the next quarter.
  *     A state election's swing has national consequences (elections/consequences.ts).
  * 11. Record history.
@@ -51,6 +53,7 @@ import { triggerEvents } from "../modules/events/triggers.js";
 import { processProgrammes } from "../modules/federal-state/programmes.js";
 import { processChallenges, updateRelations } from "../modules/federal-state/relations.js";
 import { processPartyPolitics, recordCareers } from "../modules/parties/internal.js";
+import { processWorld } from "../modules/international/phase.js";
 import { indicatorSnapshot, partiesOf } from "../selectors.js";
 import { createTurnContext, type TurnContext } from "./context.js";
 
@@ -69,6 +72,7 @@ export const PHASES: readonly Phase[] = [
   { name: "scrutiny", run: processScrutiny },
   { name: "crises", run: processCrises },
   { name: "intergovernmental", run: (ctx) => { processProgrammes(ctx); processChallenges(ctx); updateRelations(ctx); } },
+  { name: "world", run: processWorld },
   { name: "policyEffects", run: applyPolicyEffects },
   { name: "economy", run: updateEconomy },
   { name: "publicFinances", run: updatePublicFinances },

@@ -17,7 +17,8 @@ import { eventDefinition, RESPONSES } from "../../config/events.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import { hashString } from "../../core/rng.js";
 import { turnToDate } from "../../core/calendar.js";
-import { FEDERAL, type Crisis, type GameEvent, type GameState, type GovernmentEndReason, type JurisdictionId } from "../../model/types.js";
+import { getScenario } from "../../config/index.js";
+import { FEDERAL, VERIDIA, type AgreementKind, type Crisis, type GameEvent, type GameState, type GovernmentEndReason, type JurisdictionId } from "../../model/types.js";
 import { areaSalience, demographicsOf, governmentOf } from "../../selectors.js";
 import { findCrisis, severityLabel } from "./crises.js";
 
@@ -38,6 +39,8 @@ export interface NewsItem {
   crisisId: string | null;
   /** Front-page weight (higher first). */
   weight: number;
+  /** Foreign and international news. */
+  international?: true;
 }
 
 function variant<T>(options: readonly T[], ...keys: Array<string | number>): T {
@@ -178,6 +181,102 @@ function article(game: GameState, e: GameEvent, turn: number): Omit<NewsItem, "t
         summary: "The party has changed its leader.",
         jurisdictionId: null, crisisId: null, weight: 60,
       };
+    default:
+      return worldArticle(game, e);
+  }
+}
+
+// --- International news (Milestone 7) ----------------------------------------------------
+
+function nation(game: GameState, id: string): string {
+  return id === VERIDIA ? "Veridia" : (getScenario(game.scenarioId).world.countries.find((c) => c.id === id)?.name ?? id);
+}
+
+function groupName(game: GameState, countryId: string, groupId: string): string {
+  return getScenario(game.scenarioId).world.countries.find((c) => c.id === countryId)?.groups.find((g) => g.id === groupId)?.name ?? groupId;
+}
+
+const AGREEMENT_NAMES: Record<AgreementKind, string> = { trade: "trade agreement", partnership: "strategic partnership", treaty: "treaty", membership: "membership" };
+
+function agreementTitle(game: GameState, id: string): { title: string; involvesVeridia: boolean } {
+  const ag = game.world.agreements.find((x) => x.id === id);
+  if (!ag) return { title: "an agreement", involvesVeridia: false };
+  const involvesVeridia = ag.parties.includes(VERIDIA);
+  if (ag.organizationId) {
+    const org = getScenario(game.scenarioId).world.organizations.find((o) => o.id === ag.organizationId);
+    return { title: `${nation(game, ag.parties[0] ?? "")}'s membership of the ${org?.name ?? ag.organizationId}`, involvesVeridia };
+  }
+  return { title: `${ag.parties.map((p) => nation(game, p)).join("–")} ${AGREEMENT_NAMES[ag.kind]}`, involvesVeridia };
+}
+
+/** Foreign and international events; trivial moves (tariff steps, routine congresses, foreign renewals) are not news. */
+function worldArticle(game: GameState, e: GameEvent): Omit<NewsItem, "turn" | "date"> | null {
+  const base = { jurisdictionId: null, crisisId: null, international: true as const };
+  switch (e.kind) {
+    case "foreignPolitics": {
+      const country = nation(game, e.countryId);
+      const group = groupName(game, e.countryId, e.groupId);
+      switch (e.change) {
+        case "election":
+          return { ...base, headline: variant([`${country} votes: ${group} ${e.detail.startsWith("A change") || e.detail.startsWith("The opposition") ? "take power" : "stay in office"}`, `Election in ${country}: ${e.leader} to lead`], e.countryId, e.turn), summary: `${e.detail}.`, weight: 45 };
+        case "coup":
+          return { ...base, headline: `Coup in ${country}: ${group} seize power`, summary: `${e.detail}. ${e.leader} now leads the country.`, weight: 75 };
+        case "revolution":
+          return { ...base, headline: `Regime falls in ${country}`, summary: `${e.detail}. ${e.leader} heads the transition.`, weight: 75 };
+        case "coalitionCollapse":
+          return { ...base, headline: `${country}'s government collapses`, summary: `${e.detail}.`, weight: 35 };
+        case "unrest":
+          return { ...base, headline: variant([`Unrest grows in ${country}`, `Protests in ${country}`], e.countryId, e.turn), summary: `${e.detail}.`, weight: 35 };
+        case "leader":
+          return { ...base, headline: `${e.leader} takes power in ${country}`, summary: `${e.detail}.`, weight: 40 };
+        case "congress":
+          return e.detail.includes("reaffirms") ? null : { ...base, headline: `${country}'s ruling party changes course`, summary: `${e.detail}; ${e.leader} takes over.`, weight: 45 };
+      }
+      return null;
+    }
+    case "diplomacy": {
+      if (e.move === "tariff") return null;
+      const by = nation(game, e.by);
+      const target = nation(game, e.target);
+      const veridia = e.by === VERIDIA || e.target === VERIDIA;
+      const headline: Record<Exclude<typeof e.move, "tariff">, string> = {
+        sanctions: `${by} imposes sanctions on ${target}`,
+        liftSanctions: `${by} lifts sanctions on ${target}`,
+        recall: `${by} recalls its ambassador from ${target}`,
+        restore: `${by} returns its ambassador to ${target}`,
+        aid: `${by} sends aid to ${target}`,
+        talks: `${by} and ${target} hold talks`,
+      };
+      if (!veridia && (e.move === "talks" || e.move === "aid" || e.move === "restore")) return null;
+      return { ...base, headline: headline[e.move], summary: `${by} ${e.detail}.`, weight: veridia ? 65 : 30 };
+    }
+    case "agreementUpdate": {
+      const { title, involvesVeridia } = agreementTitle(game, e.agreementId);
+      if (!involvesVeridia && e.status !== "signed" && e.status !== "withdrawn") return null;
+      if (e.status === "renewed" && !involvesVeridia) return null;
+      const verbs: Record<typeof e.status, string> = {
+        proposed: "proposed", offered: "offered", signed: "signed", rejected: "rejected", ratificationFailed: "rejected by parliament",
+        renewed: "renewed", expired: "lapses", withdrawn: "abandoned", lapsed: "lapses unanswered",
+      };
+      return { ...base, headline: `${capitalise(title)} ${verbs[e.status]}`, summary: `${capitalise(e.detail)}.`, weight: involvesVeridia ? (e.status === "signed" || e.status === "ratificationFailed" ? 70 : 45) : 25 };
+    }
+    case "worldDevelopment": {
+      const names = e.countryIds.map((c) => nation(game, c)).join(" and ");
+      const veridia = e.countryIds.includes(VERIDIA);
+      const headlines: Record<typeof e.change, string> = {
+        disputeStarted: `${names} at odds`,
+        disputeEscalated: `Tensions rise between ${names}`,
+        disputeResolved: `${names} settle their dispute`,
+        conflictStarted: `Fighting between ${names}`,
+        conflictEnded: `Ceasefire between ${names}`,
+        healthEmergency: "Global health emergency declared",
+        healthEmergencyOver: "Global health emergency ends",
+        commoditySpike: `World ${e.refId} prices surge`,
+        commoditySlump: `World ${e.refId} prices slump`,
+      };
+      const weight = e.change === "conflictStarted" || e.change === "healthEmergency" ? 80 : veridia ? 60 : 35;
+      return { ...base, headline: headlines[e.change], summary: `${capitalise(names ? `${names}: ${e.detail}` : e.detail)}.`, weight };
+    }
     default:
       return null;
   }

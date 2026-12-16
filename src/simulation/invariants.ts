@@ -5,8 +5,10 @@
 import { canActOn, POWERS } from "./config/powers.js";
 import { roleMap } from "./modules/politicians/careers.js";
 import { must, sortedKeys, sum } from "./core/math.js";
-import { FEDERAL, SECTORS, SERVICES, type BudgetAccounts, type GameState, type Government, type JurisdictionId } from "./model/types.js";
+import { FEDERAL, SECTORS, SERVICES, VERIDIA, type BudgetAccounts, type GameState, type Government, type JurisdictionId } from "./model/types.js";
 import { PARAMS } from "./config/parameters.js";
+import { getScenario } from "./config/index.js";
+import { aidPaid, duesPaid } from "./modules/international/world.js";
 import { eventDefinition } from "./config/events.js";
 import { canFund, canLevy } from "./config/powers.js";
 import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, partiesOf, statesOf } from "./selectors.js";
@@ -98,7 +100,8 @@ function finite(...xs: number[]): boolean {
 function accountsBalance(a: BudgetAccounts, federal: boolean): boolean {
   const spending = sum(Object.values(a.spending).map((v) => v ?? 0));
   const revenue = sum(Object.values(a.revenue).map((v) => v ?? 0));
-  const expected = federal ? spending + a.transfers + a.interest - revenue : spending + a.interest - revenue - a.transfers;
+  if (!federal && a.abroad !== 0) return false;
+  const expected = federal ? spending + a.transfers + a.abroad + a.interest - revenue : spending + a.interest - revenue - a.transfers;
   return Math.abs(expected - a.deficit) <= 1e-6 * Math.max(1, Math.abs(spending));
 }
 
@@ -250,6 +253,59 @@ function checkPartyOrganisation(game: GameState, out: string[]): void {
   }
 }
 
+/** The world: relations and trust in range, trade weights summing to 1, valid governments, agreements and sanctions, payments abroad counted once. */
+function checkWorld(game: GameState, out: string[]): void {
+  const w = game.world;
+  const config = getScenario(game.scenarioId);
+  const ids = [VERIDIA, ...sortedKeys(w.countries)];
+  const pairs = (ids.length * (ids.length - 1)) / 2;
+  if (Object.keys(w.relations).length !== pairs) out.push(`world: ${Object.keys(w.relations).length} relations for ${pairs} pairs`);
+  for (const [k, r] of Object.entries(w.relations)) {
+    if (!(r.relations >= -100 && r.relations <= 100) || !(r.trust >= 0 && r.trust <= 100)) out.push(`world: relation ${k} out of range`);
+  }
+  for (const key of ["exportWeight", "importWeight"] as const) {
+    const total = sum(Object.values(w.trade).map((l) => l[key]));
+    if (Math.abs(total - 1) > 1e-6) out.push(`world: trade ${key}s sum to ${total}`);
+  }
+  for (const [k, l] of Object.entries(w.trade)) if (!(l.exportAccess > 0 && l.importAccess > 0 && l.exportWeight >= 0 && l.importWeight >= 0)) out.push(`world: invalid trade link ${k}`);
+  for (const [k, p] of Object.entries(w.commodities)) if (!(p > 0 && Number.isFinite(p))) out.push(`world: invalid ${k} price`);
+  for (const c of Object.values(w.countries)) {
+    const cfg = config.world.countries.find((x) => x.id === c.id);
+    const e = c.economy;
+    if (![e.gdp, e.growth, e.inflation, e.unemployment].every(Number.isFinite) || e.gdp <= 0) out.push(`${c.id}: invalid economy`);
+    if (!(c.stability >= 0 && c.stability <= 100)) out.push(`${c.id}: stability out of range`);
+    if (Math.abs(sum(Object.values(c.groupShares)) - 1) > 1e-6) out.push(`${c.id}: group shares do not sum to 1`);
+    if (c.rulingGroupIds.length === 0 || c.rulingGroupIds.some((g) => !cfg?.groups.some((x) => x.id === g))) out.push(`${c.id}: invalid ruling groups`);
+    if (!(c.tariff >= 0 && c.tariff <= PARAMS.world.maxTariff + 1e-9)) out.push(`${c.id}: tariff out of range`);
+  }
+  const live = new Set<string>();
+  for (const s of w.sanctions) {
+    if (s.by === s.target || !ids.includes(s.by) || !ids.includes(s.target)) out.push(`world: invalid sanction ${s.by}>${s.target}`);
+    if (s.endTurn !== null) continue;
+    const key = `${s.by}>${s.target}`;
+    if (live.has(key)) out.push(`world: duplicate sanction ${key}`);
+    live.add(key);
+  }
+  const active = new Set<string>();
+  for (const a of w.agreements) {
+    if (a.parties.some((p) => !ids.includes(p))) out.push(`world: agreement ${a.id} names an unknown country`);
+    if (a.status !== "active") continue;
+    if (a.startTurn === null || (a.endTurn !== null && a.endTurn < game.turn)) out.push(`world: agreement ${a.id} is active outside its term`);
+    const key = `${a.kind}:${a.organizationId ?? ""}:${[...a.parties].sort().join("|")}`;
+    if (active.has(key)) out.push(`world: duplicate agreement ${key}`);
+    active.add(key);
+  }
+  for (const [org, members] of Object.entries(w.organizations)) {
+    if (new Set(members).size !== members.length || members.some((m) => !ids.includes(m))) out.push(`world: invalid members of ${org}`);
+  }
+  for (const d of w.disputes) if (!(d.intensity >= 0 && d.intensity <= 1)) out.push(`world: dispute ${d.id} intensity out of range`);
+  for (const c of w.conflicts) if (!(c.intensity >= 0 && c.intensity <= 1)) out.push(`world: conflict ${c.id} intensity out of range`);
+  if (game.turn > 0) {
+    const expected = aidPaid(game, VERIDIA) + duesPaid(game, config);
+    if (Math.abs(game.federal.budget.accounts.abroad - expected) > 1e-6 * Math.max(1, expected)) out.push("federal: payments abroad not counted exactly once");
+  }
+}
+
 export function checkInvariants(game: GameState): string[] {
   const out: string[] = [];
   if (!game.parties[game.playerPartyId]) out.push(`player party ${game.playerPartyId} does not exist`);
@@ -263,6 +319,7 @@ export function checkInvariants(game: GameState): string[] {
   checkCrises(game, out);
   checkFederalism(game, out);
   checkPartyOrganisation(game, out);
+  checkWorld(game, out);
   game.history.forEach((h, i) => {
     if (h.turn !== i) out.push(`history entry ${i} is for turn ${h.turn}`);
   });

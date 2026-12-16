@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PARAMS } from "../../config/parameters.js";
 import { DepartmentSchema, PolicyAreaSchema } from "../../config/schema.js";
-import { CRISIS_MOVES, FEDERAL_TAXES, INITIATIVE_KINDS, OFFICIAL_POSTS, RESPONSE_IDS, SELECTION_APPROACHES, STATE_TAXES } from "../../model/types.js";
+import { AGREEMENT_KINDS, CRISIS_MOVES, FEDERAL_TAXES, INITIATIVE_KINDS, OFFICIAL_POSTS, RESPONSE_IDS, SELECTION_APPROACHES, STATE_TAXES } from "../../model/types.js";
 
 const budgetChange = z.number().min(-PARAMS.actions.maxBudgetChange).max(PARAMS.actions.maxBudgetChange);
 const taxChange = z.number().min(-PARAMS.actions.maxTaxChange).max(PARAMS.actions.maxTaxChange);
@@ -27,6 +27,7 @@ const WhipTargetSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("bill"), billId: z.string() }),
   z.object({ kind: z.literal("motion"), motionId: z.string() }),
   z.object({ kind: z.literal("investiture"), jurisdictionId }),
+  z.object({ kind: z.literal("agreement"), agreementId: z.string() }),
 ]);
 
 /** Runtime shape of an action. Mirrors the `Action` type in model/types.ts. */
@@ -65,4 +66,11 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("proposeProgramme"), partyId, department: DepartmentSchema, grant: z.number().positive().max(5) }),
   z.object({ type: z.literal("answerProgramme"), partyId, programmeId: z.string(), stateId: z.string().min(1), accept: z.boolean() }),
   z.object({ type: z.literal("challengeFederal"), partyId, stateId: z.string().min(1), policyId: z.string().nullable() }),
+  z.object({ type: z.literal("proposeAgreement"), partyId, kind: z.enum(AGREEMENT_KINDS), counterpartId: z.string().min(1), depth: z.number().min(0).max(1) }),
+  z.object({ type: z.literal("answerAgreement"), partyId, agreementId: z.string(), accept: z.boolean() }),
+  z.object({ type: z.literal("withdrawAgreement"), partyId, agreementId: z.string() }),
+  z.object({ type: z.literal("sanctions"), partyId, countryId: z.string().min(1), impose: z.boolean() }),
+  z.object({ type: z.literal("ambassador"), partyId, countryId: z.string().min(1), recall: z.boolean() }),
+  z.object({ type: z.literal("diplomaticTalks"), partyId, countryId: z.string().min(1) }),
+  z.object({ type: z.literal("humanitarianAid"), partyId, countryId: z.string().min(1), amount: money }),
 ]);

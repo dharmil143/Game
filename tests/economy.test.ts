@@ -90,7 +90,7 @@ describe("public finances", () => {
 
   it("balances the accounts and moves debt by exactly the deficit", () => {
     const fa = after.federal.budget.accounts;
-    expect(fa.deficit).toBeCloseTo(total(fa.spending) + fa.transfers + fa.interest - total(fa.revenue), 3);
+    expect(fa.deficit).toBeCloseTo(total(fa.spending) + fa.transfers + fa.abroad + fa.interest - total(fa.revenue), 3);
     expect(after.federal.budget.debt - before.federal.budget.debt).toBeCloseTo(fa.deficit, 0);
     for (const s of statesOf(after)) {
       const a = s.budget.accounts;
@@ -104,7 +104,7 @@ describe("public finances", () => {
     const received = sumOf(statesOf(after).map((s) => s.budget.accounts.transfers));
     expect(received).toBeCloseTo(paid, 0);
     const fed = after.federal.budget.accounts;
-    const gross = total(fed.spending) + fed.interest + fed.transfers + sumOf(statesOf(after).map((s) => total(s.budget.accounts.spending) + s.budget.accounts.interest));
+    const gross = total(fed.spending) + fed.interest + fed.transfers + fed.abroad + sumOf(statesOf(after).map((s) => total(s.budget.accounts.spending) + s.budget.accounts.interest));
     expect(consolidatedSpending(after)).toBeCloseTo(gross - paid, 0);
   });
 

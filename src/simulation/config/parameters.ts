@@ -548,6 +548,153 @@ export const PARAMS = {
     /** Campaign spending limit in a state over four quarters, $ per resident. */
     campaignLimitPerResident: 2,
   },
+  /** International relations and the world economy (modules/international/). */
+  world: {
+    // Foreign economies
+    /** Global cycle c' = ρ·c + ε (pp of growth shared by every economy). */
+    cyclePersistence: 0.75,
+    cycleShockSd: 0.6,
+    /** g' = g* + persistence·(g − g*) + c + commodity, sanction, conflict, health and stability effects + ε. */
+    growthPersistence: 0.6,
+    countryShockSd: 0.7,
+    /** Growth pp per 40 stability points from 60. */
+    stabilityGrowth: 0.8,
+    /** Growth pp per % change in the energy price × net energy exports / GDP. */
+    energyIncome: 0.4,
+    /** Growth pp lost while sanctioned, × sanctioner's weight gdp_s / (gdp_s + 4·gdp_t). */
+    sanctionDrag: 2.0,
+    /** Growth pp lost by countries at war, × intensity. */
+    conflictDrag: 5,
+    /** Growth pp lost everywhere during a health emergency, × severity. */
+    healthDrag: 3,
+    inflationAnchoring: 0.15,
+    inflationGap: 0.25,
+    /** Foreign inflation pp per % change in the energy price. */
+    energyInflation: 0.04,
+    okun: 0.4,
+    unemploymentReversion: 0.1,
+    // Commodities: ln p' = ln p + reversion·(ln target − ln p) + cycle·c/100 + ε
+    commodityReversion: 0.1,
+    commodityCycle: 0.8,
+    commodityShockSd: { energy: 0.06, food: 0.035, metals: 0.05 },
+    /** Supply premium on the energy target, × conflict intensity (if an energy exporter fights) or per sanctioned exporter, × its net exports share / 0.35. */
+    conflictEnergy: 0.35,
+    sanctionEnergy: 0.15,
+    /** Food premium while a conflict involves a large agricultural exporter (× intensity). */
+    conflictFood: 0.12,
+    /** A 4-quarter change beyond this (log) is reported as a spike or slump. */
+    commodityNews: 0.2,
+    // Veridia's trade
+    /** Foreign demand of a partner: world trend + elasticity × (g − g*). */
+    importDemandElasticity: 1.5,
+    /** Access moves this share of the way to its target each quarter (agreements and sanctions phase in). */
+    accessAdjustment: 0.3,
+    /** Access = exp(−tariffAccess × effective tariff) × (1 − sanction cut) × (1 + agreement) × (1 − conflict loss). */
+    tariffAccess: 3,
+    sanctionCut: 0.6,
+    agreementAccess: 0.03,
+    blocAccess: 0.02,
+    conflictAccess: 0.3,
+    /** Veridian inflation pp per unit of lost import access, × import weight (dearer substitutes). */
+    importCost: 3,
+    /** Veridian inflation pp per % change in energy and food prices. */
+    energyIntensity: 0.03,
+    foodIntensity: 0.015,
+    /** Veridian sector growth pp per % change in its commodity price. */
+    energySector: 0.25,
+    agricultureSector: 0.15,
+    // Foreign politics
+    supportReversion: 0.06,
+    supportGrowth: 0.012,
+    supportInflation: 0.004,
+    supportUnemployment: 0.006,
+    incumbentFatigue: 0.002,
+    electionNoise: 0.03,
+    foreignSeats: 100,
+    stabilityReversion: 0.06,
+    stabilityBase: {
+      parliamentaryDemocracy: 72, presidentialRepublic: 64, constitutionalMonarchy: 78,
+      absoluteMonarchy: 66, authoritarianRepublic: 58, oneParty: 72,
+    },
+    /** Stability points per pp of growth below potential, per pp of inflation above 8, × conflict intensity, per sanction (× weight), per aid. */
+    stabilityGrowth2: 1.2,
+    stabilityInflation: 0.5,
+    stabilityConflict: 12,
+    stabilitySanctions: 6,
+    stabilityAid: 2,
+    /** Below this stability, unrest; democracies' coalitions may collapse, autocracies may fall. */
+    unrestStability: 40,
+    coalitionCollapse: 0.06,
+    breakdownStability: 28,
+    /** Quarterly chance of a coup or revolution: breakdownHazard × (breakdown − stability)/breakdown. */
+    breakdownHazard: 0.25,
+    /** Share of breakdowns that end in democratisation rather than a takeover. */
+    democratisation: 0.35,
+    successionHazard: 0.01,
+    managedShare: 0.75,
+    // Relations: r' = r + reversion·(base − r) + shocks;  trust' = trust + trustReversion·(50 + r/2 − trust)
+    relationsReversion: 0.08,
+    trustReversion: 0.04,
+    alignmentWeight: 30,
+    regimeAffinity: 12,
+    tradeRelations: 15,
+    agreementRelations: { trade: 5, partnership: 10, treaty: 6, membership: 4 },
+    /** Relations lost per partner (partnership or security pact) the other side is hostile to, × that hostility/100. */
+    blocTension: 25,
+    sharedOrganisation: 6,
+    disputeRelations: 40,
+    conflictRelations: 90,
+    sanctionRelations: 35,
+    recallRelations: 15,
+    rivalry: 15,
+    // Diplomatic acts
+    sanctionShock: 20,
+    sanctionTrust: 10,
+    recallShock: 10,
+    /** Talks: relations gain spread over talksQuarters, × trust/50; and dispute intensity cut. */
+    talksGain: 10,
+    talksQuarters: 3,
+    talksDispute: 0.06,
+    talksCooldown: 4,
+    /** Aid: relations and stability gain × min(1, annual / (aidScale × recipient GDP)). */
+    aidRelations: 10,
+    aidScale: 0.002,
+    aidQuarters: 4,
+    aidMaxShareOfGdp: 0.005,
+    brokenTrust: 25,
+    keptTrust: 0.05,
+    rejectedRelations: 3,
+    agreementQuarters: { trade: 40, partnership: 20, treaty: 40, membership: 0 },
+    /** Treaties: a partner accepts when value ≥ 0 (see diplomacy.ts). */
+    securitySpending: 0.015,
+    // NPC foreign policy (same rules for every country, Veridia's NPC governments included)
+    npcActionChance: 0.3,
+    npcTradeRelations: 20,
+    npcPartnershipRelations: 45,
+    npcSanctionRelations: -45,
+    /** Relations below which a country sanctions one at war with its partners or security allies. */
+    npcAllySanctionRelations: -15,
+    npcLiftRelations: -25,
+    npcRecallRelations: -60,
+    npcRestoreRelations: -35,
+    npcAidStability: 35,
+    npcAidShare: 0.0005,
+    retaliation: 0.7,
+    tariffStep: 0.02,
+    maxTariff: 0.3,
+    /** Protectionist governments raise tariffs at most this far above their opening level. */
+    tariffCreep: 0.08,
+    /** Quarters before a turned-down agreement may be proposed again. */
+    proposalCooldown: 8,
+    // Disputes and conflicts
+    disputeOnset: 0.015,
+    disputeDrift: 0.03,
+    conflictIntensity: 0.75,
+    conflictHazard: 0.12,
+    conflictDecay: 0.07,
+    healthHazard: 0.006,
+    healthDecay: 0.12,
+  },
   actions: {
     maxActionsPerParty: 4,
     /** Largest change in a budget ratio per action, pp of GDP. */

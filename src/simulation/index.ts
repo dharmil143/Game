@@ -69,3 +69,16 @@ export { checkInvariants } from "./invariants.js";
 export { serializeGame, deserializeGame } from "./persistence/save.js";
 export { turnToDate } from "./core/calendar.js";
 export { streamFor } from "./core/rng.js";
+export {
+  pairKey, relationOf, foreignIds, allCountryIds, countryConfig, countryName, isDemocratic, profileOf, strategicAlignment, disagreement,
+  sameNeighbourhood, tradeIntensity, activeAgreements, agreementBetween, pendingBetween, sanctioning, sanctionsBetween, recalled, membersOf as organisationMembers,
+  isMember as isOrganisationMember, sharedOrganisations, inTradeBloc, activeDispute, activeConflict, atWar, nationalExports, nationalImports, tradeFlows,
+  customsPreference, aidPaid, duesPaid, foreignAffairsPerformance, aidRoom, type CountryProfile, type TradeFlow,
+} from "./modules/international/world.js";
+export {
+  relationsBase as foreignRelationsBase, assessAgreement, agreementVerdicts, agreementAccepted, ratificationStance, ratificationVote,
+  draftAgreement, actProblem, foreignPolicyChoice, actOf, actionOf, type AgreementDraft, type AgreementAssessment, type ForeignAct,
+} from "./modules/international/diplomacy.js";
+export { commodityPremium, worldImpulse, importAccessGrowth, worldInflation } from "./modules/international/economy.js";
+export { termOf } from "./modules/international/politics.js";
+export { foreignActionProblem, foreignDecisions } from "./modules/international/actions.js";

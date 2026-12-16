@@ -4,16 +4,17 @@ A turn-based political strategy and governance simulation. You lead a political
 party in a fictional federal parliamentary democracy. You don't control the
 country. One turn is one quarter.
 
-Milestones 1 to 3: the simulation engine, parliamentary and coalition gameplay,
+Milestones 1 to 7: the simulation engine, parliamentary and coalition gameplay,
 an economy with sectors, budgets, public services and delayed policy
-consequences, and a CLI. There is no web interface yet.
+consequences, crises and news, federalism and state politics, party internals,
+international relations with a simulated world, and a CLI. There is no web interface yet.
 
 ## Run it
 
 ```bash
 npm install
 npm run play                              # interactive: choose or found a party and play
-npm run scenario                          # scripted playthrough: form a government, pass and fund a health act, watch it phase in, fall, go into opposition, handle crises
+npm run scenario                          # scripted playthrough: form a government, pass and fund a health act, watch it phase in, fall, go into opposition, handle crises, conduct foreign policy
 npm run scenario -- --seed veridia        # same decisions, different world: other outcomes
 npm run simulate                          # opening position + one quarter, saved to saves/
 npm run simulate -- --turns 12 --autopilot --party cu --seed my-seed
@@ -68,6 +69,18 @@ government offer states a joint programme (a conditional grant). A state
 government can join or decline it, or challenge federal funding or a federal
 policy, with the predicted impact shown first.
 
+**Foreign affairs** is open to the party leading the federal government (states
+have no foreign powers): propose trade agreements, strategic partnerships,
+treaties or membership of an organisation (each partner's verdict and parliament's
+predicted ratification are shown first), answer offers from abroad, open talks,
+pledge humanitarian aid, impose or lift sanctions, recall or restore ambassadors,
+and withdraw from agreements. Agreements are answered and ratified the following
+quarter. In opposition, question the government on foreign affairs and whip
+against agreements when they come to a vote. **The world** shows an overview of
+every country, country profiles, foreign governments, the international economy
+and commodity prices, Veridia's trade by partner, diplomatic relations, treaties
+and organisations, geopolitical events and international news.
+
 The **Crises, news and public attention** item lists running crises (where,
 status, severity, duration, attention, handling, responses), each crisis in full,
 the news, a political report and resolved events. **Respond to a crisis or take
@@ -88,6 +101,6 @@ the country.
 ## Where things are
 
 - `src/simulation/`: standalone engine, no UI, database or network dependencies. Import from `src/simulation/index.ts`.
-- `scripts/`: CLI (`play.ts`, `scenario.ts`, `simulate.ts`, `render.ts`, `render-economy.ts`, `render-events.ts`).
+- `scripts/`: CLI (`play.ts`, `scenario.ts`, `simulate.ts`, `render.ts`, `render-economy.ts`, `render-events.ts`, `render-states.ts`, `render-party.ts`, `render-world.ts`).
 - `tests/`: Vitest suites.
 - `docs/ARCHITECTURE.md`: design, turn pipeline, parliamentary rules, equations and decisions.

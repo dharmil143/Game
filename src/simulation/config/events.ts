@@ -43,6 +43,13 @@ export type Metric =
   | "worldGrowth" // growth of foreign demand, %
   | "energyStress" // national energy sector contraction, pp
   | "external" // constant 1: external shocks
+  // International (Milestone 7, modules/international/)
+  | "energyPrice" // world energy price index above 100, points
+  | "tradeRestriction" // export-weighted market access lost (×100) + 10 per sanction imposed on Veridia this quarter
+  | "regionalConflict" // strongest conflict involving Veridia, a neighbour or a major trading partner (0..1)
+  | "worldHealth" // severity of an international health emergency (0..1)
+  | "refugeePressure" // worst neighbour: war intensity + max(0, 35 − stability)/35
+  | "diplomaticTension" // hostile acts against Veridia this quarter (sanctions 1, recalled ambassador 0.6, abandoned agreement 0.5, escalated dispute 1)
   // State
   | "strikeRisk" // unemployment above natural / 2 + inflation above 4 / 2
   | "serviceQuality" // quality of `service`
@@ -371,30 +378,32 @@ export const EVENT_DEFINITIONS: readonly EventDefinition[] = [
   },
   {
     id: "commodity-shock", category: "international", title: "Commodity price shock", scope: "national", area: "energy",
-    description: "World oil and food prices have jumped.",
-    trigger: t("external", 0, 1, [0.012, 0.012]), severity: { base: 0.3, perPressure: 0.2 }, escalation: 0, decay: 0.08,
+    description: "World energy prices have jumped.",
+    // Prices themselves feed inflation and sectors through the world economy; this is the confidence and political fallout.
+    trigger: t("energyPrice", 25, 70, [0.5, 0.9]), severity: { base: 0.3, perPressure: 0.3 }, escalation: 0.04, decay: 0.08,
     cooldown: 12, maxQuarters: 8, newsworthiness: 0.9, blame: 0.2,
-    impacts: { targets: { inflation: 1.2, consumption: -0.4 }, sectors: { energy: 2, manufacturing: -1 } }, department: null,
+    impacts: { targets: { consumption: -0.2 }, sectors: { manufacturing: -0.5 } }, department: null,
     responses: { publicAssistance: 0.5, regulation: 0.4 },
     implications: "Energy regions gain; consumers and manufacturers lose.",
     resolution: "Prices settle.",
   },
   {
     id: "trade-disruption", category: "international", title: "Trade disruption", scope: "national", area: "interstateCommerce",
-    description: "A major trading partner has imposed new restrictions on imports from Veridia.",
-    trigger: t("external", 0, 1, [0.01, 0.01]), severity: { base: 0.3, perPressure: 0.2 }, escalation: 0, decay: 0.08,
-    cooldown: 12, maxQuarters: 8, newsworthiness: 0.9, blame: 0.2,
-    impacts: { targets: { exports: -5 }, sectors: { manufacturing: -2, agriculture: -1.5 } }, department: "industry",
+    description: "Trading partners have restricted imports from Veridia.",
+    // Lost market access already cuts exports (international/economy.ts); this is the confidence effect.
+    trigger: t("tradeRestriction", 3, 15, [0.5, 0.9]), severity: { base: 0.3, perPressure: 0.3 }, escalation: 0.04, decay: 0.08,
+    cooldown: 12, maxQuarters: 8, newsworthiness: 0.9, blame: 0.3,
+    impacts: { targets: { investment: -0.4 }, sectors: { manufacturing: -0.5, agriculture: -0.5 } }, department: "industry",
     responses: { emergencyFunding: 0.4, regulation: 0.3, emergencyLegislation: 0.2 },
     implications: "Exporting regions and their workers want support.",
     resolution: "Trade flows recover.",
   },
   {
     id: "regional-conflict", category: "international", title: "Regional conflict", scope: "national", area: "defense",
-    description: "Fighting has broken out in a neighbouring region, disrupting trade routes.",
-    trigger: t("external", 0, 1, [0.006, 0.006]), severity: { base: 0.35, perPressure: 0.2 }, escalation: 0, decay: 0.06,
+    description: "Fighting has broken out nearby, disrupting trade routes and unsettling markets.",
+    trigger: t("regionalConflict", 0.1, 0.8, [0.6, 0.95]), severity: { base: 0.35, perPressure: 0.3 }, escalation: 0.05, decay: 0.06,
     cooldown: 16, maxQuarters: 10, newsworthiness: 1.1, blame: 0.1,
-    impacts: { targets: { exports: -2, inflation: 0.5, investment: -0.5 } }, department: "defence",
+    impacts: { targets: { inflation: 0.2, investment: -0.5 } }, department: "defence",
     responses: { emergencyFunding: 0.6, coordination: 0.2 },
     implications: "Security dominates the agenda; a steady hand is rewarded.",
     resolution: "The conflict de-escalates.",
@@ -402,12 +411,32 @@ export const EVENT_DEFINITIONS: readonly EventDefinition[] = [
   {
     id: "health-emergency", category: "international", title: "International health emergency", scope: "national", area: "healthcare",
     description: "A new infectious disease is spreading across borders.",
-    trigger: t("external", 0, 1, [0.005, 0.005]), severity: { base: 0.4, perPressure: 0.3 }, escalation: 0, decay: 0.07,
+    trigger: t("worldHealth", 0.1, 0.8, [0.5, 0.95]), severity: { base: 0.4, perPressure: 0.3 }, escalation: 0, decay: 0.07,
     cooldown: 20, maxQuarters: 10, newsworthiness: 1.3, blame: 0.3,
     impacts: { services: { health: -6 }, targets: { consumption: -1.5 }, sectors: { services: -2 } }, department: "health",
     responses: { emergencyFunding: 0.8, emergencyLegislation: 0.6, coordination: 0.6, regulation: 0.4 },
     implications: "Everyone is affected; retirees most. Federal and state governments must act together.",
     resolution: "The outbreak is contained.",
+  },
+  {
+    id: "refugee-influx", category: "international", title: "Refugee arrivals", scope: "national", area: "immigration",
+    description: "People fleeing turmoil in a neighbouring country are arriving at the border.",
+    trigger: t("refugeePressure", 0.3, 1.2, [0.4, 0.85]), severity: { base: 0.3, perPressure: 0.3 }, escalation: 0.05, decay: 0.07,
+    cooldown: 12, maxQuarters: 8, newsworthiness: 1.0, blame: 0.3,
+    impacts: { services: { housing: -4, health: -2 } }, department: "housing",
+    responses: { emergencyFunding: 0.6, publicAssistance: 0.4, coordination: 0.5 },
+    implications: "Humanitarian duty against pressure on housing and services; nationalist voters want the border closed.",
+    resolution: "Arrivals slow as the neighbour stabilises.",
+  },
+  {
+    id: "diplomatic-incident", category: "international", title: "Diplomatic incident", scope: "national", area: "foreignAffairs",
+    description: "A foreign government has turned on Veridia: sanctions, a recalled ambassador or an abandoned agreement.",
+    trigger: t("diplomaticTension", 0.5, 2, [0.7, 0.95]), severity: { base: 0.3, perPressure: 0.3 }, escalation: 0, decay: 0.1,
+    cooldown: 6, maxQuarters: 6, newsworthiness: 0.9, blame: 0.4,
+    impacts: { targets: { investment: -0.2 } }, department: null,
+    responses: {},
+    implications: "The government is judged on its handling of foreign affairs; the opposition will ask who lost the relationship.",
+    resolution: "The row fades from the headlines.",
   },
 ];
 

@@ -4,7 +4,7 @@
  *
  * Central bank (independent, federal):
  *   target = r* + π + 0.5(π − π*) + 0.5(u* − u);   i' = ρ·i + (1 − ρ)·target
- * World demand:  w' = w̄ + φ_w(w − w̄) + ε_w
+ * World demand:  w = trade-weighted growth of foreign demand, set by the world phase (international/economy.ts)
  *
  * Per state, with real rate gap ρ = (i' − π) − r*, output gap gap = Y/Y* − 1,
  * and impulses from enacted policies (policies/effects.ts) and running crises (events/crises.ts):
@@ -23,7 +23,7 @@
  *        − mpc_t·Δ(household taxes) + mpc_w·Δ(income support)       (level effects of decisions)
  *   I' = I·(1 + [base + a·(g − p) − i_r·ρ + investment policy/i + mix + ε_I]/400) − i_t·Δ(corporate tax)
  *   X' = X·(1 + [w + x_p·(p − g*) − x_π·(π − π*) + export policy/x + mix]/400)
- *   M' = M·(1 + [p + m_d·(domestic demand growth − p) + m_π·(π − π*)]/400)·(1 − e_t·Δcustoms rate)
+ *   M' = M·(1 + [p + m_d·(domestic demand growth − p) + m_π·(π − π*) + 400·Σ m_c·Δln importAccess_c]/400)·(1 − e_t·Δcustoms rate)
  *   G' = government purchases from the budgets (fiscal.ts): set by decisions, not behaviour
  *   Y' = (C' + I' + X' − M')·(1 + π/400) + G'
  * where `mix` pulls each share slowly towards the opening composition. The
@@ -33,7 +33,8 @@
  * Unemployment (Okun on growth against potential, reversion, policy):
  *   u' = u − okun·(g − p)/4 + λ_u(u_nat − u) − employment policy/4
  * Inflation (anchored expectations + Phillips curve + demand pull + tariffs):
- *   π' = π + κ(π* + inflation policy − π) + β(u* − u) + γ·national gap + pass-through·Δcustoms·import share + ε_π
+ *   π' = π + κ(π* + inflation policy − π) + β(u* − u) + γ·national gap + pass-through·Δcustoms·import share
+ *        + world prices and dearer imports (international/economy.ts) + ε_π
  *
  * Sectors (shares of state GDP, renormalised so they always sum to 1):
  *   g_k = g + β_k(g − p) + trend_k − r_k·ρ + e_k(g_X − g) + Δ(linked department spending)/share_k + sector policy + ε_k
@@ -49,6 +50,7 @@ import type { TurnContext } from "../../turn/context.js";
 import { policyImpulse, type PolicyImpulse } from "../policies/effects.js";
 import { crisisImpulse, withCrises } from "../events/crises.js";
 import { fiscalChange, governmentPurchases, plannedGdp, plannedNationalGdp } from "./fiscal.js";
+import { importAccessGrowth, worldImpulse, worldInflation } from "../international/economy.js";
 
 const E = PARAMS.economy;
 const D = PARAMS.demand;
@@ -136,7 +138,7 @@ function updateState(ctx: TurnContext, prevState: State, state: State, rateGap: 
   const y = eco.gdp;
   const d = eco.demand;
   // Enacted policies and running crises (events/crises.ts) move the same channels.
-  const impulse = withCrises(policyImpulse(next, state.id, ctx.turn), crisisImpulse(next, state.id, ctx.turn));
+  const impulse = withCrises(withCrises(policyImpulse(next, state.id, ctx.turn), crisisImpulse(next, state.id, ctx.turn)), worldImpulse(prev, next));
   const p = potentialGrowth(config, prevState, meanStructural, impulse);
   const fiscal = fiscalChange(prev, next, state.id);
 
@@ -152,7 +154,7 @@ function updateState(ctx: TurnContext, prevState: State, state: State, rateGap: 
   const gX = next.economy.worldGrowth + D.exportProductivity * (p - E.trendGrowth) - D.exportPrices * (pi - E.inflationTarget) +
     impulse.targets.exports / d.exports + mix(d.exports, openingExportShare(config, state.id));
   const domestic = (gC * d.consumption + gI * d.investment) / (d.consumption + d.investment);
-  const gM = p + D.importDemand * (domestic - p) + D.importPrices * (pi - E.inflationTarget);
+  const gM = p + D.importDemand * (domestic - p) + D.importPrices * (pi - E.inflationTarget) + importAccessGrowth(prev, next);
 
   // Private components in last quarter's prices, with the level effects of this quarter's decisions.
   const C = Math.max(0.2 * y, d.consumption * y * (1 + gC / 400) - D.mpcTax * fiscal.household * y + D.mpcWelfare * fiscal.welfare * y);
@@ -233,8 +235,7 @@ export function updateEconomy(ctx: TurnContext): void {
   const uPrev = nationalUnemployment(prev);
   next.economy.policyRate =
     E.rateSmoothing * prev.economy.policyRate + (1 - E.rateSmoothing) * targetPolicyRate(prev.economy.inflation, uPrev);
-  next.economy.worldGrowth =
-    D.worldTrend + D.worldPersistence * (prev.economy.worldGrowth - D.worldTrend) + ctx.rng("economy", "world").normal(0, D.worldShockSd);
+  // Foreign demand growth (economy.worldGrowth) was set by the world phase (international/economy.ts).
   const rateGap = next.economy.policyRate - prev.economy.inflation - E.neutralRealRate;
 
   const weights = gdpWeights(prev);
@@ -252,7 +253,7 @@ export function updateEconomy(ctx: TurnContext): void {
   const customs = next.federal.budget.taxRates.customs - prev.federal.budget.taxRates.customs;
   next.economy.inflation = clamp(
     pi + E.inflationAnchoring * (E.inflationTarget + inflationPolicy - pi) + E.phillips * (E.nairu - uPrev) +
-      E.gapInflation * nationalOutputGap(prev) * 100 + E.tariffPassThrough * customs * 100 * importShare +
+      E.gapInflation * nationalOutputGap(prev) * 100 + E.tariffPassThrough * customs * 100 * importShare + worldInflation(prev, next) +
       ctx.rng("economy", "inflation").normal(0, E.inflationShockSd),
     -5,
     40,

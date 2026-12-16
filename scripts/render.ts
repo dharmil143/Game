@@ -1,5 +1,9 @@
 /** Plain-text rendering of a game state for the CLI. No simulation logic here: only selectors and engine read-outs. */
 import {
+  countryName,
+  getScenario,
+  VERIDIA,
+  type CountryId,
   membersOf,
   approvalOf,
   assessTerms,
@@ -42,7 +46,7 @@ import {
 export const pct = (v: number, d = 1) => `${v.toFixed(d)}%`;
 export const money = (v: number): string =>
   v < 0 ? `−${money(-v)}`
-    : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v).toLocaleString("en-US")}`;
+    : v >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v).toLocaleString("en-US")}`;
 const millions = (v: number) => `${(v / 1e6).toFixed(2)}M`;
 export const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 
@@ -319,7 +323,7 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
     case "renegotiate": return `proposed revised ${place(g, a.terms.jurisdictionId)} coalition terms`;
     case "introduceBill": return `introduced ${a.templateId} in ${place(g, a.jurisdictionId)}`;
     case "proposeAmendment": return `proposed to ${a.kind} ${g.bills[a.billId]?.title ?? a.billId}`;
-    case "setWhip": return `whipped ${a.choice} on ${a.target.kind === "bill" ? g.bills[a.target.billId]?.title ?? a.target.billId : a.target.kind === "motion" ? `motion ${a.target.motionId}` : `the ${place(g, a.target.jurisdictionId)} investiture`}`;
+    case "setWhip": return `whipped ${a.choice} on ${a.target.kind === "bill" ? g.bills[a.target.billId]?.title ?? a.target.billId : a.target.kind === "motion" ? `motion ${a.target.motionId}` : a.target.kind === "agreement" ? agreementLabel(g, a.target.agreementId) : `the ${place(g, a.target.jurisdictionId)} investiture`}`;
     case "tableMotion": return `tabled ${a.kind === "inquiry" || a.kind === "opposition" ? "an" : "a"} ${a.kind} motion in ${place(g, a.jurisdictionId)}${a.area ? ` on ${a.area}` : ""}`;
     case "askQuestion": return `asked questions on ${a.area} in ${place(g, a.jurisdictionId)}`;
     case "scrutinizeSpending": return `scrutinised ${place(g, a.jurisdictionId)} spending`;
@@ -340,8 +344,34 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
     case "challengeFederal": return a.policyId
       ? `refused to implement ${g.bills[a.policyId]?.title ?? a.policyId} in ${place(g, a.stateId)}`
       : `challenged the federal government over ${place(g, a.stateId)}'s funding`;
+    case "proposeAgreement": return a.kind === "membership"
+      ? `applied to join the ${organisationName(g, a.counterpartId)}`
+      : `proposed a ${a.kind} agreement to ${nation(g, a.counterpartId)}${a.kind === "trade" ? ` (${Math.round(a.depth * 100)}% tariff cut)` : ""}`;
+    case "answerAgreement": return `${a.accept ? "accepted" : "declined"} the ${agreementLabel(g, a.agreementId)}`;
+    case "withdrawAgreement": return `withdrew from the ${agreementLabel(g, a.agreementId)}`;
+    case "sanctions": return `${a.impose ? "imposed sanctions on" : "lifted sanctions on"} ${nation(g, a.countryId)}`;
+    case "ambassador": return a.recall ? `recalled the ambassador from ${nation(g, a.countryId)}` : `sent the ambassador back to ${nation(g, a.countryId)}`;
+    case "diplomaticTalks": return `opened talks with ${nation(g, a.countryId)}`;
+    case "humanitarianAid": return `pledged ${money(a.amount)} a year in humanitarian aid to ${nation(g, a.countryId)}`;
   }
 }
+
+/** A country's name (Veridia included). */
+export const nation = (g: GameState, id: CountryId) => countryName(getScenario(g.scenarioId), id);
+
+export function organisationName(g: GameState, id: string): string {
+  return getScenario(g.scenarioId).world.organizations.find((o) => o.id === id)?.name ?? id;
+}
+
+/** "trade agreement between Veridia and Calderra", "Veridia's membership of the …". */
+export function agreementLabel(g: GameState, id: string): string {
+  const ag = g.world.agreements.find((a) => a.id === id);
+  if (!ag) return id.startsWith("member-") ? `${organisationName(g, id.slice(7))} membership` : id;
+  if (ag.kind === "membership") return `${nation(g, ag.parties[0]!)} membership of the ${organisationName(g, ag.organizationId ?? "")}`;
+  return `${{ trade: "trade agreement", partnership: "strategic partnership", treaty: "treaty", membership: "membership" }[ag.kind]} between ${ag.parties.map((p) => nation(g, p)).join(" and ")}`;
+}
+
+const MOVE_ICON: Record<string, string> = { sanctions: "⛔", liftSanctions: "🔓", recall: "🧳", restore: "🤝", aid: "🛟", talks: "💬", tariff: "🧾" };
 
 export function programmeName(g: GameState, id: string): string {
   const p = g.programmes.find((x) => x.id === id);
@@ -414,12 +444,18 @@ export function describeEvent(g: GameState, e: GameEvent): string {
       : `⛔ ${place(g, e.stateId)} cut its own spending below the ${programmeName(g, e.programmeId)} conditions: the grant is suspended`;
     case "programmeEnded": return `🤝 The ${programmeName(g, e.programmeId)} has ended`;
     case "federalChallenge": return `⚔  ${short(g, e.partyId)} (${place(g, e.stateId)}) ${e.policyId ? `refuses to implement ${g.bills[e.policyId]?.title ?? e.policyId}` : "takes on the federal government over funding"} — ${e.credible ? "a case that resonates" : "voters are unconvinced"} (impact ${signed(e.impact)})`;
+    case "foreignPolitics": return `🌐 ${nation(g, e.countryId)}: ${e.detail}${e.change === "election" || e.change === "coup" || e.change === "revolution" || e.change === "leader" ? ` — ${e.leader} leads` : ""}`;
+    case "diplomacy": return e.move === "tariff" ? `${MOVE_ICON.tariff} ${nation(g, e.by)} ${e.detail}` : `${MOVE_ICON[e.move]} ${nation(g, e.by)} → ${nation(g, e.target)}: ${e.detail}`;
+    case "agreementUpdate": return `📜 ${agreementLabel(g, e.agreementId)}: ${e.status === "ratificationFailed" ? "ratification failed" : e.status} — ${e.detail}`;
+    case "ratificationVote": return `🗳  Ratification of the ${agreementLabel(g, e.agreementId)}: ${voteLine(g, e.result)}`;
+    case "worldDevelopment": return `🌍 ${e.countryIds.length ? `${e.countryIds.map((c) => nation(g, c)).join("–")}: ` : ""}${e.detail}`;
     case "stateElectionVerdict": return `${e.swing >= 0 ? "📈" : "📉"} ${short(g, e.partyId)} ${signed(e.swing, 1)} points in ${place(g, e.stateId)}: ${e.detail}`;
   }
 }
 
 const jurisdictionOf = (g: GameState, e: GameEvent): JurisdictionId | null => {
   if ("jurisdictionId" in e) return e.jurisdictionId;
+  if (e.kind === "ratificationVote") return "federal";
   if ("billId" in e) return g.bills[e.billId]?.jurisdictionId ?? null;
   if ("motionId" in e) return g.motions[e.motionId]?.jurisdictionId ?? null;
   if ("crisisId" in e) return findCrisis(g, e.crisisId)?.jurisdictionId ?? null;
@@ -445,13 +481,22 @@ export function renderTurnReport(g: GameState): string {
     byParty.set(o.action.partyId, list);
   }
   const federal = record.events.filter((e) => jurisdictionOf(g, e) === "federal" || involvesPlayer(g, e));
-  const elsewhere = record.events.filter((e) => !federal.includes(e) && e.kind !== "parliamentaryActivity" && e.kind !== "amendmentVote");
+  const abroad = record.events.filter((e) => isWorldEvent(e) && notable(e));
+  const elsewhere = record.events.filter((e) => !federal.includes(e) && !isWorldEvent(e) && e.kind !== "parliamentaryActivity" && e.kind !== "amendmentVote");
   return section(`What happened in ${record.date}`) +
     `\nYour actions:\n${mine.length ? mine.map((o) => outcomeLine(g, o)).join("\n") : "  (none)"}` +
     `\nOther parties:\n${[...byParty].map(([p, list]) => `  ${short(g, p)}: ${list.join("; ")}`).join("\n") || "  (none)"}` +
     `\nFederal parliament and your party:\n${federal.map((e) => `  ${describeEvent(g, e)}`).join("\n") || "  (quiet quarter)"}` +
-    (elsewhere.length ? `\nIn the states:\n${elsewhere.map((e) => `  ${describeEvent(g, e)}`).join("\n")}` : "");
+    (elsewhere.length ? `\nIn the states:\n${elsewhere.map((e) => `  ${describeEvent(g, e)}`).join("\n")}` : "") +
+    (abroad.length ? `\nAbroad:\n${abroad.map((e) => `  ${describeEvent(g, e)}`).join("\n")}` : "");
 }
+
+const isWorldEvent = (e: GameEvent) => e.kind === "foreignPolitics" || e.kind === "diplomacy" || e.kind === "agreementUpdate" || e.kind === "worldDevelopment";
+/** Routine talks, tariffs and renewals between other countries stay off the turn report (the world screens list them). */
+const notable = (e: GameEvent) =>
+  e.kind === "diplomacy" ? e.by === VERIDIA || e.target === VERIDIA || (e.move !== "talks" && e.move !== "tariff")
+    : e.kind === "agreementUpdate" ? e.status !== "renewed" || e.agreementId.includes(VERIDIA)
+      : true;
 
 export function renderOverview(g: GameState, before?: IndicatorSnapshot): string {
   const formations = jurisdictionIds(g).filter((j) => formationOf(g, j)).map((j) => renderFormation(g, j));

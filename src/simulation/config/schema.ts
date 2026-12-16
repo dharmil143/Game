@@ -6,7 +6,7 @@
  * broken configuration fails at start-up instead of producing a wrong world.
  */
 import { z } from "zod";
-import { DEPARTMENTS, FACTION_TYPES, POLICY_AREAS, SECTORS, SERVICES } from "../model/types.js";
+import { DEPARTMENTS, FACTION_TYPES, GOVERNMENT_TYPES, ORGANIZATION_KINDS, POLICY_AREAS, SECTORS, SERVICES, STRATEGIC_INTERESTS } from "../model/types.js";
 import { sum } from "../core/math.js";
 
 const unit = z.number().min(-1).max(1);
@@ -156,6 +156,66 @@ export const CountryConfigSchema = z.object({
 
 export const RelationSchema = z.object({ a: id, b: id, value: z.number().min(-100).max(100) });
 
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
+const PoliticalGroupSchema = z.object({
+  id, name: z.string(), ideology: IdeologySchema, openness: unit, hawkishness: fraction, share: fraction,
+});
+
+export const ForeignCountryConfigSchema = z.object({
+  id, name: z.string(), region: z.string(), neighbour: z.boolean(),
+  population: z.number().positive(), gdp: z.number().positive(),
+  potentialGrowth: z.number(), growth: z.number(), inflation: z.number(), inflationTarget: z.number(),
+  unemployment: z.number().min(0), naturalUnemployment: z.number().min(0),
+  governmentType: z.enum(GOVERNMENT_TYPES),
+  /** Quarters between elections (or party congresses); null: none. */
+  termQuarters: z.number().int().positive().nullable(),
+  nextElectionTurn: z.number().int().positive().nullable(),
+  stability: z.number().min(0).max(100), military: z.number().min(0).max(100),
+  tariff: fraction, energyBalance: z.number().min(-1).max(1),
+  groups: z.array(PoliticalGroupSchema).min(1),
+  rulingGroupIds: z.array(id).min(1),
+  leader: z.string(),
+  sectors: z.array(SectorSchema).min(1),
+  interests: z.array(z.enum(STRATEGIC_INTERESTS)).min(1),
+  trade: z.object({ exportShare: fraction, importShare: fraction }),
+  names: z.object({ given: z.array(z.string()).min(1), family: z.array(z.string()).min(1) }),
+});
+
+export const WorldConfigSchema = z
+  .object({
+    veridia: z.object({ military: z.number().min(0).max(100), region: z.string() }),
+    countries: z.array(ForeignCountryConfigSchema).min(1),
+    relations: z.array(z.object({ a: id, b: id, relations: z.number().min(-100).max(100), trust: z.number().min(0).max(100) })),
+    organizations: z.array(z.object({
+      id, name: z.string(), kind: z.enum(ORGANIZATION_KINDS), members: z.array(id), duesShareOfGdp: fraction, description: z.string(),
+    })),
+    disputes: z.array(z.object({ countries: z.tuple([id, id]), issue: z.string(), intensity: fraction })),
+  })
+  .superRefine((w, ctx) => {
+    const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+    const ids = new Set(["veridia", ...w.countries.map((c) => c.id)]);
+    if (ids.size !== w.countries.length + 1) issue("country ids must be unique and not 'veridia'");
+    const exportShare = sum(w.countries.map((c) => c.trade.exportShare));
+    const importShare = sum(w.countries.map((c) => c.trade.importShare));
+    if (exportShare >= 1 || importShare >= 1) issue("trade shares must leave room for the rest of the world");
+    for (const c of w.countries) {
+      if (!near(sum(c.groups.map((g) => g.share)), 1)) issue(`${c.id}: group shares must sum to 1`);
+      const groups = new Set(c.groups.map((g) => g.id));
+      for (const g of c.rulingGroupIds) if (!groups.has(g)) issue(`${c.id}: unknown ruling group ${g}`);
+      if ((c.termQuarters === null) !== (c.nextElectionTurn === null)) issue(`${c.id}: term and next election go together`);
+    }
+    const pairs = new Set<string>();
+    for (const r of w.relations) {
+      if (!ids.has(r.a) || !ids.has(r.b) || r.a === r.b) issue(`relation ${r.a}/${r.b} is invalid`);
+      const key = [r.a, r.b].sort().join("|");
+      if (pairs.has(key)) issue(`relation ${key} given twice`);
+      pairs.add(key);
+    }
+    for (const o of w.organizations) for (const m of o.members) if (!ids.has(m)) issue(`${o.id}: unknown member ${m}`);
+    for (const d of w.disputes) for (const c of d.countries) if (!ids.has(c)) issue(`dispute: unknown country ${c}`);
+  });
+
 export const ScenarioSchema = z
   .object({
     country: CountryConfigSchema,
@@ -163,13 +223,13 @@ export const ScenarioSchema = z
     states: z.array(StateConfigSchema).min(1),
     parties: z.array(PartyConfigSchema).min(2),
     relations: z.array(RelationSchema),
+    world: WorldConfigSchema,
   })
   .superRefine((s, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: "custom", message });
     const stateIds = new Set(s.states.map((st) => st.id));
     const groupIds = new Set(s.groups.map((g) => g.id));
     const partyIds = new Set(s.parties.map((p) => p.id));
-    const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
     if (stateIds.size !== s.states.length) issue("state ids must be unique");
     if (partyIds.size !== s.parties.length) issue("party ids must be unique");
@@ -213,6 +273,8 @@ export type ScenarioConfig = z.infer<typeof ScenarioSchema>;
 export type PartyConfig = z.infer<typeof PartyConfigSchema>;
 export type StateConfig = z.infer<typeof StateConfigSchema>;
 export type DemographicGroup = z.infer<typeof DemographicGroupSchema>;
+export type WorldConfig = z.infer<typeof WorldConfigSchema>;
+export type ForeignCountryConfig = z.infer<typeof ForeignCountryConfigSchema>;
 
 export function validateScenario(input: unknown): ScenarioConfig {
   return ScenarioSchema.parse(input);

@@ -35,7 +35,7 @@ function run(seed: string) {
     }
     // Consolidated spending counts transfers once: never more than the gross outlays of both levels.
     const fed = game.federal.budget.accounts;
-    const gross = total(fed.spending) + fed.interest + fed.transfers + statesOf(game).reduce((s, st) => s + total(st.budget.accounts.spending) + st.budget.accounts.interest, 0);
+    const gross = total(fed.spending) + fed.interest + fed.transfers + fed.abroad + statesOf(game).reduce((s, st) => s + total(st.budget.accounts.spending) + st.budget.accounts.interest, 0);
     if (consolidatedSpending(game) > gross - fed.transfers + 1) problems.push(`q${t}: transfers counted twice`);
     samples.push({
       turn: t,

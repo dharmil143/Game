@@ -4,7 +4,7 @@
  * Interactive CLI. You lead one party. Each quarter you may queue up to
  * PARAMS.actions.maxActionsPerParty federal and party actions, plus
  * PARAMS.states.maxStateActions in each state (answering coalition offers and
- * programme invitations and whipping your MPs are free), then advance the quarter and read what
+ * programme invitations and foreign offers and whipping your MPs are free), then advance the quarter and read what
  * happened. The party menu explains your party's internal politics (leadership,
  * factions, candidates, members, money) and offers the actions open to you,
  * each with its predicted cost and consequences; you lead the party, but its
@@ -99,6 +99,35 @@ import {
   renderStateEconomy,
 } from "./render-economy.js";
 import { crisisLabel, renderCrisis, renderCrises, renderEventHistory, renderNews, renderPoliticalReport } from "./render-events.js";
+import {
+  pendingForVeridia,
+  relationLabel,
+  renderCountryProfile,
+  renderForeignGovernments,
+  renderGeopolitics,
+  renderInternationalEconomy,
+  renderInternationalNews,
+  renderRelations,
+  renderTrade,
+  renderTreaties,
+  renderWorldOverview,
+} from "./render-world.js";
+import {
+  AGREEMENT_KINDS,
+  agreementAccepted,
+  agreementVerdicts,
+  aidRoom,
+  draftAgreement,
+  foreignActionProblem,
+  foreignIds,
+  nationalGdp,
+  ratificationVote,
+  relationOf,
+  VERIDIA,
+  type AgreementDraft,
+  type AgreementKind,
+} from "../src/simulation/index.js";
+import { agreementLabel, nation, organisationName } from "./render.js";
 import { renderBranches, renderElectionCalendar, renderFederalRelations, renderStateDetail, renderStatesOverview } from "./render-states.js";
 import {
   renderCandidates,
@@ -414,6 +443,7 @@ async function whipMenu(g: GameState, j: JurisdictionId): Promise<Action | null>
       .map((b) => ({ label: `Bill: ${billLine(g, b)}`, value: { label: b.title, target: { kind: "bill" as const, billId: b.id } } })),
     ...Object.values(g.motions).filter((m) => m.jurisdictionId === j && m.status === "tabled")
       .map((m) => ({ label: `Motion: ${m.kind}${m.area ? ` on ${m.area}` : ""} (${short(g, m.partyId)})`, value: { label: m.kind, target: { kind: "motion" as const, motionId: m.id } } })),
+    ...(j === "federal" ? pendingForVeridia(g).filter((a) => a.status === "proposed").map((a) => ({ label: `Ratification: ${agreementLabel(g, a.id)}`, value: { label: a.id, target: { kind: "agreement" as const, agreementId: a.id } } })) : []),
     ...(formationOf(g, j) ? [{ label: "The investiture vote on any new government", value: { label: "investiture", target: { kind: "investiture" as const, jurisdictionId: j } } }] : []),
     { label: "Back", value: null },
   ];
@@ -627,7 +657,7 @@ async function statesMenu(g: GameState): Promise<void> {
 function queueSummary(g: GameState, queued: Action[]): string {
   const counts = new Map<string, number>();
   for (const a of queued) {
-    if (a.type === "respondToOffer" || a.type === "setWhip" || a.type === "answerProgramme") continue;
+    if (a.type === "respondToOffer" || a.type === "setWhip" || a.type === "answerProgramme" || a.type === "answerAgreement") continue;
     const j = actionJurisdiction(g, a);
     counts.set(j, (counts.get(j) ?? 0) + 1);
   }
@@ -941,6 +971,146 @@ async function inspect(g: GameState): Promise<void> {
   );
 }
 
+// --- Foreign affairs ---------------------------------------------------------------------------
+
+async function worldMenu(g: GameState): Promise<void> {
+  const what = await choose("Show", [
+    { label: "World overview", value: "overview" },
+    { label: "A country's profile", value: "country" },
+    { label: "Foreign governments", value: "governments" },
+    { label: "International economy and commodity prices", value: "economy" },
+    { label: "Veridia's trade by partner", value: "trade" },
+    { label: "Diplomatic relations", value: "relations" },
+    { label: "Treaties, agreements and organisations", value: "treaties" },
+    { label: "Geopolitical events: disputes, conflicts, emergencies", value: "events" },
+    { label: "International news", value: "news" },
+    back,
+  ]);
+  if (what === "overview") console.log(renderWorldOverview(g));
+  else if (what === "country") console.log(renderCountryProfile(g, await choose("Country", foreignIds(g).map((id) => ({ label: nation(g, id), value: id })))));
+  else if (what === "governments") console.log(renderForeignGovernments(g));
+  else if (what === "economy") console.log(renderInternationalEconomy(g));
+  else if (what === "trade") console.log(renderTrade(g));
+  else if (what === "relations") console.log(renderRelations(g));
+  else if (what === "treaties") console.log(renderTreaties(g, true));
+  else if (what === "events") console.log(renderGeopolitics(g));
+  else if (what === "news") console.log(renderInternationalNews(g));
+}
+
+/** The partners' verdicts and parliament's predicted vote on a draft, from the engine's own functions. */
+function draftVerdict(g: GameState, draft: AgreementDraft): string {
+  const config = getScenario(g.scenarioId);
+  const verdicts = agreementVerdicts(g, config, draft);
+  const vote = ratificationVote(g, config, draftAgreement(g, draft, g.turn + 1, "proposed"));
+  const lines = verdicts.map((v) => `    ${nation(g, v.countryId)}: ${v.accepts ? "would accept" : "would refuse"} (value ${v.value.toFixed(2)} vs ${v.needed.toFixed(2)} needed)${v.reasons.length ? ` — ${v.reasons.join("; ")}` : ""}${v.counterDepth ? `; would take a ${Math.round(v.counterDepth * 100)}% cut` : ""}`);
+  return `  ${agreementAccepted(verdicts, draft.kind) ? "Partners likely to agree" : "Partners likely to refuse"}:
+${lines.join("\n")}
+  Predicted ratification: ${vote.passed ? "PASSES" : "FAILS"} ${vote.yes}–${vote.no} (${vote.abstain} abstain). The answer and the vote come next quarter.`;
+}
+
+
+/** Foreign affairs: the federal government's lead party acts; everyone else watches (and scrutinises from the legislature menu). */
+async function foreignAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const config = getScenario(g.scenarioId);
+  const lead = foreignActionProblem(g, { type: "diplomaticTalks", partyId: me, countryId: foreignIds(g)[0]! });
+  if (lead?.startsWith("only") || lead?.startsWith("a caretaker")) {
+    console.log(`  ${lead[0]!.toUpperCase()}${lead.slice(1)}. In opposition, question the government on foreignAffairs, scrutinise it, or whip against agreements when they come to a vote.`);
+    return null;
+  }
+  const ok = (a: Action) => foreignActionProblem(g, a) === null;
+  const kind = await choose("Foreign affairs", [
+    ...(pendingForVeridia(g).some((a) => a.status === "offered") ? [{ label: "Answer an offer from abroad (free)", value: "answer" }] : []),
+    { label: "Propose an agreement, treaty or membership", value: "propose" },
+    { label: "Open diplomatic talks", value: "talks" },
+    { label: "Humanitarian aid", value: "aid" },
+    { label: "Sanctions (impose or lift)", value: "sanctions" },
+    { label: "Ambassadors (recall or restore)", value: "ambassador" },
+    { label: "Withdraw from an agreement or organisation", value: "withdraw" },
+    back,
+  ]);
+  if (kind === BACK) return null;
+  const country = async (filter: (id: string) => boolean, extra: (id: string) => string = () => "") => {
+    const ids = foreignIds(g).filter(filter);
+    if (ids.length === 0) { console.log("  No country qualifies."); return null; }
+    return choose<string | null>("Country", [...ids.map((id) => ({ label: `${nation(g, id)} — relations ${relationLabel(relationOf(g, VERIDIA, id).relations)}${extra(id)}`, value: id })), { label: "Back", value: null }]);
+  };
+  switch (kind) {
+    case "answer": {
+      const offer = await choose<string | null>("Offer", [...pendingForVeridia(g).filter((a) => a.status === "offered").map((a) => ({ label: `${agreementLabel(g, a.id)}${a.kind === "trade" ? ` (${Math.round(a.terms.tariffCut * 100)}% tariff cut)` : ""}`, value: a.id })), { label: "Back", value: null }]);
+      if (!offer) return null;
+      const ag = g.world.agreements.find((a) => a.id === offer)!;
+      const vote = ratificationVote(g, config, ag);
+      console.log(`  Accepting puts it to parliament next quarter: predicted ${vote.passed ? "PASSES" : "FAILS"} ${vote.yes}–${vote.no}.`);
+      const accept = await choose("Answer", [{ label: "Accept", value: true }, { label: "Decline", value: false }]);
+      return { type: "answerAgreement", partyId: me, agreementId: offer, accept };
+    }
+    case "propose": {
+      const k = await choose<AgreementKind>("Kind", AGREEMENT_KINDS.map((x) => ({ label: { trade: "Trade agreement (tariff cuts both ways)", partnership: "Strategic partnership", treaty: "Treaty (settles a dispute, or general cooperation)", membership: "Join an international organisation" }[x], value: x })));
+      let counterpartId: string | null;
+      if (k === "membership") {
+        const orgs = config.world.organizations.filter((o) => ok({ type: "proposeAgreement", partyId: me, kind: k, counterpartId: o.id, depth: 0 }));
+        if (orgs.length === 0) { console.log("  There is no organisation Veridia can apply to."); return null; }
+        counterpartId = await choose<string | null>("Organisation", [...orgs.map((o) => ({ label: `${organisationName(g, o.id)} (${o.kind}; dues ${(o.duesShareOfGdp * 100).toFixed(2)}% of GDP a year = ${money(o.duesShareOfGdp * nationalGdp(g))})`, value: o.id })), { label: "Back", value: null }]);
+      } else counterpartId = await country((id) => ok({ type: "proposeAgreement", partyId: me, kind: k, counterpartId: id, depth: 0.5 }));
+      if (!counterpartId) return null;
+      let depth = 0;
+      if (k === "trade") {
+        for (const d of [0.25, 0.5, 0.75, 1]) console.log(`
+  ${Math.round(d * 100)}% tariff cut:
+${draftVerdict(g, { kind: k, proposer: VERIDIA, counterpartId, depth: d })}`);
+        depth = await choose("Tariff cut", [0.25, 0.5, 0.75, 1].map((d) => ({ label: `${Math.round(d * 100)}%`, value: d })));
+      } else console.log(draftVerdict(g, { kind: k, proposer: VERIDIA, counterpartId, depth: 0 }));
+      const go = await choose("Propose it?", [{ label: "Yes", value: true }, { label: "No", value: false }]);
+      return go ? { type: "proposeAgreement", partyId: me, kind: k, counterpartId, depth } : null;
+    }
+    case "talks": {
+      const id = await country((x) => ok({ type: "diplomaticTalks", partyId: me, countryId: x }), (x) => ` · trust ${relationOf(g, VERIDIA, x).trust.toFixed(0)}`);
+      if (id) console.log("  Talks improve relations gradually over the next quarters, more with trusting and less hawkish partners, and can ease a dispute.");
+      return id ? { type: "diplomaticTalks", partyId: me, countryId: id } : null;
+    }
+    case "aid": {
+      const room = aidRoom(g, VERIDIA, nationalGdp(g));
+      const id = await country((x) => ok({ type: "humanitarianAid", partyId: me, countryId: x, amount: 1e6 }), (x) => ` · stability ${Math.round(g.world.countries[x]!.stability)}`);
+      if (!id) return null;
+      const amounts = [0.1, 0.25, 0.5].map((f) => Math.round((f * room) / 1e6) * 1e6).filter((v) => v > 0);
+      if (amounts.length === 0) { console.log("  The aid budget is fully pledged."); return null; }
+      const amount = await choose("Aid a year (for a year, paid from the federal budget outside G)", amounts.map((v) => ({ label: money(v), value: v })));
+      return { type: "humanitarianAid", partyId: me, countryId: id, amount };
+    }
+    case "sanctions": {
+      const id = await country((x) => ok({ type: "sanctions", partyId: me, countryId: x, impose: true }) || ok({ type: "sanctions", partyId: me, countryId: x, impose: false }));
+      if (!id) return null;
+      const impose = ok({ type: "sanctions", partyId: me, countryId: id, impose: true });
+      console.log(impose
+        ? `  Sanctions cut trade with ${nation(g, id)} (exports and imports both), hit relations and trust, and invite retaliation; their economy suffers in proportion to Veridia's weight.`
+        : `  Lifting sanctions restores trade access gradually and eases relations.`);
+      const go = await choose(impose ? "Impose sanctions?" : "Lift sanctions?", [{ label: "Yes", value: true }, { label: "No", value: false }]);
+      return go ? { type: "sanctions", partyId: me, countryId: id, impose } : null;
+    }
+    case "ambassador": {
+      const id = await country((x) => ok({ type: "ambassador", partyId: me, countryId: x, recall: true }) || ok({ type: "ambassador", partyId: me, countryId: x, recall: false }));
+      if (!id) return null;
+      const recall = ok({ type: "ambassador", partyId: me, countryId: id, recall: true });
+      console.log(recall ? "  Recalling the ambassador signals displeasure: relations fall and talks and new agreements stop until restored." : "  Restoring the ambassador reopens talks.");
+      return { type: "ambassador", partyId: me, countryId: id, recall };
+    }
+    case "withdraw": {
+      const mine = g.world.agreements.filter((a) => a.status === "active" && a.parties.includes(VERIDIA));
+      const orgs = config.world.organizations.filter((o) => ok({ type: "withdrawAgreement", partyId: me, agreementId: `member-${o.id}` }));
+      const options = [
+        ...mine.filter((a) => ok({ type: "withdrawAgreement", partyId: me, agreementId: a.id })).map((a) => ({ label: agreementLabel(g, a.id), value: a.id as string | null })),
+        ...orgs.map((o) => ({ label: `Leave the ${o.name}`, value: `member-${o.id}` as string | null })),
+      ];
+      if (options.length === 0) { console.log("  Nothing to withdraw from."); return null; }
+      const id = await choose("Withdraw from", [...options, { label: "Back", value: null }]);
+      if (id) console.log("  Withdrawing breaks a commitment: relations and trust with the partners fall, and trade terms end.");
+      return id ? { type: "withdrawAgreement", partyId: me, agreementId: id } : null;
+    }
+  }
+  return null;
+}
+
 function save(g: GameState): void {
   mkdirSync("saves", { recursive: true });
   const file = `saves/veridia-${g.seed}-t${g.turn}.json`;
@@ -964,7 +1134,7 @@ async function main(): Promise<void> {
     const queued: Action[] = [];
     console.log(renderPosition(game));
     for (;;) {
-      const free = queued.filter((a) => a.type === "respondToOffer" || a.type === "setWhip" || a.type === "answerProgramme").length;
+      const free = queued.filter((a) => a.type === "respondToOffer" || a.type === "setWhip" || a.type === "answerProgramme" || a.type === "answerAgreement").length;
       console.log(`\n${short(game, game.playerPartyId)} · ${game.turn === 0 ? "opening" : `turn ${game.turn}`} · queued: ${queueSummary(game, queued)}${free ? ` (+${free} free)` : ""}`);
       const fedState = federalStateOptions(game);
       const seated = seatedIn(game);
@@ -975,6 +1145,8 @@ async function main(): Promise<void> {
         { label: `Your party: leadership, factions, candidates, members, money${partyAlert(game)}`, value: "party" },
         { label: "Crises, news and public attention", value: "crises" },
         { label: "Economy, budgets, services and policies", value: "economy" },
+        { label: `Foreign affairs: act abroad (federal government)${pendingForVeridia(game).some((a) => a.status === "offered") ? " ⚑ offer awaiting an answer" : ""}`, value: "foreign" },
+        { label: "The world: countries, trade, relations, treaties, events, news", value: "world" },
         { label: "Inspect a legislature, government or bill", value: "inspect" },
         { label: "States: politics, elections, governments and federal relations", value: "states" },
         { label: "Show your party", value: "me" },
@@ -1007,7 +1179,14 @@ async function main(): Promise<void> {
           queued.push(a);
           checkQueue(game, [a]);
         }
-      } else if (cmd === "crises") await crisesMenu(game);
+      } else if (cmd === "foreign") {
+        const a = await foreignAction(game);
+        if (a) {
+          queued.push(a);
+          checkQueue(game, [a]);
+        }
+      } else if (cmd === "world") await worldMenu(game);
+      else if (cmd === "crises") await crisesMenu(game);
       else if (cmd === "economy") await economyMenu(game);
       else if (cmd === "inspect") await inspect(game);
       else if (cmd === "states") await statesMenu(game);
