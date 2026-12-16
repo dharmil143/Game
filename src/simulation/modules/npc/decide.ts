@@ -36,6 +36,7 @@
  * each belongs to (actions/validate.ts `actionJurisdiction`), so each state
  * branch has its own capacity alongside the national party.
  */
+import { foreignDecisions } from "../international/actions.js";
 import { BILL_TEMPLATES } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
 import { canFund, canActOn } from "../../config/powers.js";
@@ -375,8 +376,11 @@ export function decideForParty(
   coalitionActions(game, party, humans, plan);
   formationActions(game, party, plan);
   const internal = internalDecisions(game, party);
+  const foreign = foreignDecisions(game, party.id);
+  plan.free.push(...foreign.free);
   plan.counted.push(
     ...crisisDecisions(game, config, party),
+    ...foreign.counted,
     ...intergovernmentalDecisions(game, config, party),
     ...governmentActions(game, party, config),
     ...internal.partyWide,

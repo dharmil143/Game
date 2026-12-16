@@ -605,8 +605,10 @@ export interface BudgetAccounts {
   spending: Partial<Record<DepartmentId, number>>;
   /** Federal: equalisation paid to the states. State: equalisation received. */
   transfers: number;
+  /** Federal: payments abroad (humanitarian aid, dues to international organisations). Never purchases. State: 0. */
+  abroad: number;
   interest: number;
-  /** Positive = deficit. Federal: spending + transfers + interest − revenue. State: spending + interest − revenue − transfer. */
+  /** Positive = deficit. Federal: spending + transfers + abroad + interest − revenue. State: spending + interest − revenue − transfer. */
   deficit: number;
 }
 
@@ -823,7 +825,15 @@ export type Action =
    * (policyId null) or over a federal policy in a shared area, which it then
    * declines to implement in the state.
    */
-  | { type: "challengeFederal"; partyId: PartyId; stateId: StateId; policyId: string | null };
+  | { type: "challengeFederal"; partyId: PartyId; stateId: StateId; policyId: string | null }
+  // Foreign affairs (Milestone 7): the federal government only.
+  | { type: "proposeAgreement"; partyId: PartyId; kind: AgreementKind; counterpartId: string; depth: number }
+  | { type: "answerAgreement"; partyId: PartyId; agreementId: string; accept: boolean }
+  | { type: "withdrawAgreement"; partyId: PartyId; agreementId: string }
+  | { type: "sanctions"; partyId: PartyId; countryId: CountryId; impose: boolean }
+  | { type: "ambassador"; partyId: PartyId; countryId: CountryId; recall: boolean }
+  | { type: "diplomaticTalks"; partyId: PartyId; countryId: CountryId }
+  | { type: "humanitarianAid"; partyId: PartyId; countryId: CountryId; amount: number };
 
 export type ActionType = Action["type"];
 export type FactionConcession = "priority" | "consult";
@@ -832,7 +842,8 @@ export type FactionConcession = "priority" | "consult";
 export type WhipTarget =
   | { kind: "bill"; billId: string }
   | { kind: "motion"; motionId: string }
-  | { kind: "investiture"; jurisdictionId: JurisdictionId };
+  | { kind: "investiture"; jurisdictionId: JurisdictionId }
+  | { kind: "agreement"; agreementId: string };
 
 export type ActionOutcome =
   | { status: "applied"; action: Action }
@@ -904,7 +915,12 @@ export type GameEvent =
   | { kind: "programmeCompliance"; turn: number; programmeId: string; stateId: StateId; complying: boolean }
   | { kind: "programmeEnded"; turn: number; programmeId: string }
   | { kind: "federalChallenge"; turn: number; stateId: StateId; partyId: PartyId; policyId: string | null; credible: boolean; impact: number }
-  | { kind: "stateElectionVerdict"; turn: number; stateId: StateId; partyId: PartyId; swing: number; detail: string };
+  | { kind: "stateElectionVerdict"; turn: number; stateId: StateId; partyId: PartyId; swing: number; detail: string }
+  | { kind: "foreignPolitics"; turn: number; countryId: CountryId; change: ForeignChange; groupId: string; leader: string; detail: string; shares?: Record<string, number> }
+  | { kind: "diplomacy"; turn: number; by: CountryId; target: CountryId; move: DiplomaticMove; detail: string }
+  | { kind: "agreementUpdate"; turn: number; agreementId: string; status: AgreementChange; detail: string }
+  | { kind: "ratificationVote"; turn: number; agreementId: string; result: VoteResult }
+  | { kind: "worldDevelopment"; turn: number; change: WorldChange; countryIds: CountryId[]; refId: string; detail: string };
 
 /** Headline figures recorded every turn, so history survives without full snapshots. */
 export interface IndicatorSnapshot {
@@ -946,7 +962,7 @@ export interface PartyLedger {
   organising: number;
 }
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;
@@ -973,5 +989,186 @@ export interface GameState {
   crises: Crisis[];
   /** Federal joint programmes (conditional grants to states), running and ended. */
   programmes: FederalProgramme[];
+  /** Foreign countries, diplomacy and the world economy (Milestone 7). */
+  world: World;
   history: TurnRecord[];
+}
+
+// --- International relations (Milestone 7) ------------------------------------------
+
+export const VERIDIA = "veridia";
+export type CountryId = string;
+
+export const GOVERNMENT_TYPES = [
+  "parliamentaryDemocracy", "presidentialRepublic", "constitutionalMonarchy",
+  "absoluteMonarchy", "authoritarianRepublic", "oneParty",
+] as const;
+export type GovernmentType = (typeof GOVERNMENT_TYPES)[number];
+
+export const STRATEGIC_INTERESTS = [
+  "openTrade", "protectedIndustry", "energyExports", "energySecurity", "regionalSecurity",
+  "regionalInfluence", "globalInfluence", "humanRights", "territory",
+] as const;
+export type StrategicInterest = (typeof STRATEGIC_INTERESTS)[number];
+
+export const ORGANIZATION_KINDS = ["tradeBloc", "global", "security"] as const;
+export type OrganizationKind = (typeof ORGANIZATION_KINDS)[number];
+
+export const COMMODITIES = ["energy", "food", "metals"] as const;
+export type CommodityId = (typeof COMMODITIES)[number];
+
+/** trade: tariff cuts both ways; partnership: strategic partnership; treaty: settles a dispute (permanent) or general cooperation; membership: joins an organisation. */
+export const AGREEMENT_KINDS = ["trade", "partnership", "treaty", "membership"] as const;
+export type AgreementKind = (typeof AGREEMENT_KINDS)[number];
+
+export type ForeignChange = "election" | "leader" | "coup" | "revolution" | "coalitionCollapse" | "unrest" | "congress";
+export type DiplomaticMove = "sanctions" | "liftSanctions" | "recall" | "restore" | "aid" | "talks" | "tariff";
+export type AgreementChange = "proposed" | "offered" | "signed" | "rejected" | "ratificationFailed" | "renewed" | "expired" | "withdrawn" | "lapsed";
+export type WorldChange =
+  | "disputeStarted" | "disputeEscalated" | "disputeResolved"
+  | "conflictStarted" | "conflictEnded"
+  | "healthEmergency" | "healthEmergencyOver"
+  | "commoditySpike" | "commoditySlump";
+
+export interface ForeignEconomy {
+  population: number;
+  /** Nominal GDP, $ per year. */
+  gdp: number;
+  /** Real growth of the last quarter, annualised %. */
+  growth: number;
+  inflation: number;
+  unemployment: number;
+}
+
+export interface ForeignCountry {
+  id: CountryId;
+  governmentType: GovernmentType;
+  /** Groups in government, the leading one first. */
+  rulingGroupIds: string[];
+  leader: string;
+  leaderSince: number;
+  /** Next election (democracies, presidential and managed votes) or party congress; null: none. */
+  nextElectionTurn: number | null;
+  /** Standing of each political group with the public (sums to 1). */
+  groupShares: Record<string, number>;
+  /** Political stability, 0–100. */
+  stability: number;
+  /** Abstract military strength, 0–100. */
+  military: number;
+  /** General tariff on imports, fraction. */
+  tariff: number;
+  economy: ForeignEconomy;
+}
+
+export interface BilateralRelation {
+  /** −100 (hostile) .. 100 (close). */
+  relations: number;
+  /** 0–100: confidence the other keeps its word. */
+  trust: number;
+}
+
+/** Veridia's trade with one partner (or the rest of the world). Flows are derived from national exports and imports. */
+export interface TradeLink {
+  /** Share of Veridian exports bought by the partner (all links sum to 1). */
+  exportWeight: number;
+  importWeight: number;
+  /** Market access for Veridian goods in the partner, and for the partner's goods in Veridia (1 = normal). Adjust gradually. */
+  exportAccess: number;
+  importAccess: number;
+}
+
+export interface AgreementTermsIntl {
+  /** Trade: share of tariffs removed on both sides (0..1). */
+  tariffCut: number;
+  /** Null: permanent (a dispute settlement). */
+  durationQuarters: number | null;
+  renewable: boolean;
+  /** Treaty: the dispute it settles. */
+  disputeId: string | null;
+}
+
+export interface InternationalAgreement {
+  id: string;
+  kind: AgreementKind;
+  /** Participating countries; for a membership, the applicant. */
+  parties: CountryId[];
+  organizationId: string | null;
+  proposer: CountryId;
+  proposedTurn: number;
+  status: "proposed" | "offered" | "active" | "rejected" | "expired" | "withdrawn";
+  startTurn: number | null;
+  /** Last quarter in force; null while proposed or if permanent. */
+  endTurn: number | null;
+  endedTurn: number | null;
+  terms: AgreementTermsIntl;
+  detail: string;
+}
+
+export interface Sanction {
+  by: CountryId;
+  target: CountryId;
+  startTurn: number;
+  endTurn: number | null;
+}
+
+export interface AmbassadorRecall {
+  by: CountryId;
+  target: CountryId;
+  turn: number;
+  endTurn: number | null;
+}
+
+export interface AidPledge {
+  donor: CountryId;
+  recipient: CountryId;
+  /** $ per year while it runs. */
+  annual: number;
+  startTurn: number;
+  /** Last quarter paid. */
+  endTurn: number;
+}
+
+export interface Dispute {
+  id: string;
+  countryIds: [CountryId, CountryId];
+  issue: string;
+  startTurn: number;
+  /** 0..1. */
+  intensity: number;
+  resolvedTurn: number | null;
+}
+
+export interface Conflict {
+  id: string;
+  countryIds: [CountryId, CountryId];
+  disputeId: string | null;
+  startTurn: number;
+  /** 0..1. */
+  intensity: number;
+  endedTurn: number | null;
+}
+
+export interface World {
+  countries: Record<CountryId, ForeignCountry>;
+  /** Keyed by the two country ids, sorted, joined by "|" (Veridia included). */
+  relations: Record<string, BilateralRelation>;
+  /** Veridia's trade links by partner, plus "rest". */
+  trade: Record<string, TradeLink>;
+  /** Real commodity price indices, 100 at the start. */
+  commodities: Record<CommodityId, number>;
+  /** Global business cycle: deviation of world growth from trend, pp. */
+  cycle: number;
+  /** Import demand growth of the rest of the world, annual %. */
+  restGrowth: number;
+  /** Members of each international organisation. */
+  organizations: Record<string, CountryId[]>;
+  agreements: InternationalAgreement[];
+  sanctions: Sanction[];
+  recalls: AmbassadorRecall[];
+  aid: AidPledge[];
+  disputes: Dispute[];
+  conflicts: Conflict[];
+  healthEmergency: { startTurn: number; severity: number; endedTurn: number | null } | null;
+  /** Quarters of diplomatic talks still to bear fruit: "a|b" → remaining gain in relations. */
+  talks: Record<string, number>;
 }

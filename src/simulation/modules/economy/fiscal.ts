@@ -22,13 +22,19 @@
  * the states by population, welfare by need.
  *
  * Accounts (quarterly $):
- *   federal deficit = Σ spending + equalisation transfers + interest − Σ revenue
+ *   federal deficit = Σ spending + equalisation transfers + payments abroad + interest − Σ revenue
+ * Payments abroad (humanitarian aid, dues to international organisations) are
+ * transfers out of the country: an outlay, never government purchases.
+ * The customs base excludes imports from trade-agreement and bloc partners
+ * (in proportion to the preference).
  *   state deficit   = Σ spending + interest − Σ revenue − transfer received
  * Equalisation transfers appear once as a federal outlay and once as state
  * income; they are never counted as purchases, so consolidated spending and
  * GDP do not double-count them.
  */
 import { targetedGrants } from "../federal-state/grants.js";
+import { getScenario } from "../../config/index.js";
+import { aidPaid, customsPreference, duesPaid } from "../international/world.js";
 import { PARAMS } from "../../config/parameters.js";
 import { canFund, canLevy, departmentsFor, taxesFor } from "../../config/powers.js";
 import { clamp, must, sum } from "../../core/math.js";
@@ -43,6 +49,7 @@ import {
   type State,
   type StateBudget,
   type TaxId,
+  VERIDIA,
 } from "../../model/types.js";
 import { levelOf, nationalUnemployment, populationWeights, statesIn, statesOf } from "../../selectors.js";
 
@@ -76,7 +83,9 @@ export function stateTaxBase(state: State, tax: TaxId): number {
 
 /** Annual base of a tax in a jurisdiction (federal bases sum over the states). */
 export function taxBase(game: GameState, j: JurisdictionId, tax: TaxId): number {
-  return sum(statesIn(game, j).map((s) => stateTaxBase(s, tax)));
+  const base = sum(statesIn(game, j).map((s) => stateTaxBase(s, tax)));
+  // Imports from trade-agreement and bloc partners enter duty-free (international/world.ts).
+  return tax === "customs" ? base * (1 - customsPreference(game, getScenario(game.scenarioId))) : base;
 }
 
 export function budgetOf(game: GameState, j: JurisdictionId): FederalBudget | StateBudget {
@@ -240,7 +249,9 @@ export function federalAccounts(base: GameState, game: GameState): BudgetAccount
   // Equalisation plus targeted grants (emergency assistance, programme grants).
   const transfers = (fb.transferRatio * sum(statesOf(game).map((s) => s.economy.gdp)) + sum(Object.values(targetedGrants(game)))) / 4;
   const interest = (fb.debt * fb.effectiveInterestRate) / 400;
-  return { revenue, spending, transfers, interest, deficit: total(spending) + transfers + interest - total(revenue) };
+  // Aid and dues paid abroad: outlays of the federation, never purchases (not in G).
+  const abroad = aidPaid(game, VERIDIA) + duesPaid(game, getScenario(game.scenarioId));
+  return { revenue, spending, transfers, abroad, interest, deficit: total(spending) + transfers + abroad + interest - total(revenue) };
 }
 
 export function stateAccounts(base: GameState, game: GameState, stateId: string, transfer: number, interestRate: number): BudgetAccounts {
@@ -248,7 +259,7 @@ export function stateAccounts(base: GameState, game: GameState, stateId: string,
   const spending = quarterly(stateOutlays(must(base.states, stateId, "state"), base.economy.inflation, state.budget));
   const revenue = quarterly(revenueByTax(game, stateId));
   const interest = (state.budget.debt * interestRate) / 400;
-  return { revenue, spending, transfers: transfer, interest, deficit: total(spending) + interest - total(revenue) - transfer };
+  return { revenue, spending, transfers: transfer, abroad: 0, interest, deficit: total(spending) + interest - total(revenue) - transfer };
 }
 
 function quarterly<K extends string>(annual: Partial<Record<K, number>>): Partial<Record<K, number>> {
@@ -268,7 +279,7 @@ export function total(record: Partial<Record<string, number>>): number {
 export function consolidatedSpending(game: GameState): number {
   const fed = game.federal.budget.accounts;
   const states = statesOf(game).map((s) => total(s.budget.accounts.spending) + s.budget.accounts.interest);
-  return total(fed.spending) + fed.interest + fed.transfers + sum(states) - sum(statesOf(game).map((s) => s.budget.accounts.transfers));
+  return total(fed.spending) + fed.interest + fed.transfers + fed.abroad + sum(states) - sum(statesOf(game).map((s) => s.budget.accounts.transfers));
 }
 
 // --- Policy fiscal effects ------------------------------------------------------------

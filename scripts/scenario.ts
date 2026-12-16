@@ -1,5 +1,5 @@
 /**
- * npm run scenario -- [--seed <text>]   (default seed "beta")
+ * npm run scenario -- [--seed <text>]   (default seed "alpha")
  *
  * A scripted, end-to-end playthrough as the Social Democratic Party. Every
  * decision is submitted as a player action through processTurn — the same
@@ -15,7 +15,10 @@
  *        how the governments responded, the opposition's stands and the news,
  *   VII. the states: their own governments, elections and polls, the SDP's
  *        positions and branches, and a federal health programme the SDP
- *        offered in government (which states joined, and whether they kept to its terms).
+ *        offered in government (which states joined, and whether they kept to its terms),
+ *   VIII. Veridia in the world: the SDP's foreign policy while it leads the
+ *        federal government (from the same `foreignDecisions` rules NPC
+ *        governments follow), relations, treaties and international news.
  * Crises are never scripted: they emerge from the simulation. Each quarter the
  * SDP's crisis decisions (responses in government, stands in opposition) come
  * from the same function NPC parties use, submitted as player actions.
@@ -71,8 +74,10 @@ import {
 import { renderBudget, renderGroupResponses, renderPolicies } from "./render-economy.js";
 import { renderCrisis, renderEventHistory, renderNews, renderPoliticalReport } from "./render-events.js";
 import { renderBranches, renderElectionCalendar, renderFederalRelations, renderStatesOverview } from "./render-states.js";
+import { renderGeopolitics, renderInternationalNews, renderRelations, renderTreaties } from "./render-world.js";
+import { foreignDecisions, turnToDate, VERIDIA } from "../src/simulation/index.js";
 
-const { values } = parseArgs({ options: { seed: { type: "string", default: "beta" } } });
+const { values } = parseArgs({ options: { seed: { type: "string", default: "alpha" } } });
 const ME = "sdp";
 let game: GameState = initializeWorld({ seed: values.seed, player: { kind: "existing", partyId: ME } });
 
@@ -88,6 +93,11 @@ function isFederal(g: GameState, e: GameEvent): boolean {
 
 const CRISIS_EVENTS = new Set(["crisisStarted", "crisisResolved", "crisisResponse", "crisisOpposition", "ministerResigned"]);
 const isCrisisAction = (a: Action) => a.type === "respondToCrisis" || a.type === "crisisOpposition";
+const FOREIGN = new Set(["proposeAgreement", "answerAgreement", "withdrawAgreement", "sanctions", "ambassador", "diplomaticTalks", "humanitarianAid"]);
+/** Veridia's own diplomacy, agreements and ratification votes. */
+const involvesVeridia = (g: GameState, e: GameEvent) =>
+  (e.kind === "diplomacy" && (e.by === VERIDIA || e.target === VERIDIA)) || e.kind === "ratificationVote" ||
+  (e.kind === "agreementUpdate" && (g.world.agreements.find((a) => a.id === e.agreementId)?.parties.includes(VERIDIA) ?? false));
 
 /**
  * Advance one quarter with the player's actions, plus the SDP's crisis decisions unless the
@@ -95,11 +105,12 @@ const isCrisisAction = (a: Action) => a.type === "respondToCrisis" || a.type ===
  */
 function advance(actions: Action[], opts: { quiet?: boolean } = {}): GameEvent[] {
   const crisis = actions.some(isCrisisAction) ? [] : crisisDecisions(game, getScenario(game.scenarioId), game.parties[ME]!);
-  const r = processTurn(game, [...actions, ...crisis]);
+  const foreign = actions.some((a) => FOREIGN.has(a.type)) ? [] : (({ free, counted }) => [...free, ...counted])(foreignDecisions(game, ME));
+  const r = processTurn(game, [...actions, ...crisis, ...foreign]);
   game = r.state;
   const problems = checkInvariants(game);
   if (problems.length) throw new Error(`Invariant violated in ${date(game)}:\n- ${problems.join("\n- ")}`);
-  const federal = r.record.events.filter((e) => isFederal(game, e) && !(e.kind === "billVote" && game.bills[e.billId]?.kind === "budget" && e.result.passed));
+  const federal = r.record.events.filter((e) => (isFederal(game, e) || involvesVeridia(game, e)) && !(e.kind === "billVote" && game.bills[e.billId]?.kind === "budget" && e.result.passed));
   if (!opts.quiet) {
     say(`\n▸ ${r.record.date}`);
     for (const o of r.record.actions.filter((x) => x.action.partyId === ME)) {
@@ -312,6 +323,19 @@ say(renderFederalRelations(game));
 const verdicts = game.history.flatMap((r) => r.events).filter((e) => e.kind === "stateElectionVerdict" && e.partyId === ME);
 say(`\nWhat state elections did to the SDP nationally (${verdicts.length} notable swings):`);
 for (const e of verdicts.slice(-6)) say(`  ${describeEvent(game, e)}`);
+
+// ─── VIII. Veridia in the world ─────────────────────────────────────────────────
+say(section("VIII. Veridia in the world"));
+say("Foreign affairs are federal: whichever party leads the federal government conducts them, under the same rules as every" +
+  "\nforeign government. Parliament ratifies agreements; the opposition questions the government on foreign affairs.");
+const mine = game.history.flatMap((r) => r.events).filter((e) =>
+  (e.kind === "diplomacy" && e.by === VERIDIA && e.move !== "talks") || (e.kind === "agreementUpdate" && e.status !== "proposed" && involvesVeridia(game, e)));
+say(`\nVeridia's agreements and diplomatic acts (routine talks aside): ${mine.length}`);
+for (const e of mine.slice(-8)) say(`  ${turnToDate(e.turn, game.startYear).label} ${describeEvent(game, e)}`);
+say(renderRelations(game));
+say(renderTreaties(game));
+say(renderGeopolitics(game));
+say(renderInternationalNews(game, 8));
 
 say(`\nCredibility: ${Object.values(game.parties).map((p) => `${p.shortName} ${Math.round(p.credibility)}`).join(", ")}`);
 say(`All invariants held for ${game.turn} quarters.`);

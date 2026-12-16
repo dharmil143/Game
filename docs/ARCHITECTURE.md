@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 6. Saves from earlier milestones are refused, not migrated.
+`SCHEMA_VERSION` is 7. Saves from earlier milestones are refused, not migrated.
 
 ## Layout
 
@@ -73,6 +73,10 @@ src/simulation/
     services/      public services: capacity, quality, satisfaction
     events/        emergent events and crises: triggers, lifecycle and responses (crises.ts),
                    emergency grants, news and media (derived), NPC crisis decisions
+    international/ foreign countries and the world (Milestone 7): shared queries and profiles (world.ts),
+                   world economy and trade (economy.ts), foreign politics (politics.ts), disputes,
+                   conflicts and emergencies (geopolitics.ts), relations, agreements and acts
+                   (diplomacy.ts), Veridia's validation and NPC foreign policy (actions.ts), the phase
     actions/       action schema, validation, application
     npc/           NPC decision-making
   turn/          turn context and pipeline (PHASES)
@@ -101,20 +105,23 @@ src/simulation/
       running crisis moves on (severity, handling, attention, resolution).
    8. `intergovernmental`: programme answers, offers, conditions and expiry;
       challenges and resistance; federal-state relations.
-   9. `policyEffects`: enacted policies whose implementation quarter has come.
-   10. `economy`, `publicFinances`, `demographics`, `publicServices`.
-   11. `events`: new events emerge from this quarter's conditions.
-   12. `partyPolitics`: leaders' visits land, politicians retire, leadership contests
+   9. `world`: the world economy and Veridia's trade links (setting foreign demand
+      growth), foreign politics, disputes and conflicts, then diplomacy (Veridia's
+      acts, pending agreements and ratification, expiry, foreign decisions, relations).
+   10. `policyEffects`: enacted policies whose implementation quarter has come.
+   11. `economy`, `publicFinances`, `demographics`, `publicServices`.
+   12. `events`: new events emerge from this quarter's conditions.
+   13. `partyPolitics`: leaders' visits land, politicians retire, leadership contests
        are decided (opened last quarter), resignations and challenges take effect,
        disunity costs support and approval.
-   13. `approval`, `voteIntention`, `partyOrganizations` (state branches first, then
+   14. `approval`, `voteIntention`, `partyOrganizations` (state branches first, then
        national finances, factions, careers, credibility, relations).
-   14. `coalitionSatisfaction`: partner and support party satisfaction.
-   15. `elections`: any election due this quarter (a state branch renews its
+   15. `coalitionSatisfaction`: partner and support party satisfaction.
+   16. `elections`: any election due this quarter (a state branch renews its
        manifesto first; parties without chosen candidates get a local slate, and
        slate quality shifts support slightly). Its result ends the sitting government (caretaker) and
        starts coalition talks; a state result has national consequences.
-   16. `careers`: incompatible offices are separated, vacant posts filled, and every
+   17. `careers`: incompatible offices are separated, vacant posts filled, and every
        change of role written as a `careerChange` event.
 5. Append a `TurnRecord` (every action and its outcome, events, headline indicators).
 
@@ -474,6 +481,51 @@ party; the player only chooses where an NPC would follow its playbook
   `campaignLimitPerResident` per resident over four quarters. Party money never
   touches government budgets.
 
+## International relations and the world (Milestone 7)
+
+Equations are in the headers of `international/economy.ts`, `politics.ts`,
+`geopolitics.ts` and `diplomacy.ts`; coefficients in `PARAMS.world`; countries,
+relations, organisations and disputes in `config/world.ts`.
+
+- **Countries.** Seven foreign countries (three neighbours, regional powers, two
+  global powers), one per government type and more. Each has political groups with
+  ideology, trade openness and hawkishness; the ruling groups set its outlook.
+  `profileOf` gives every country, Veridia included, the same view; Veridia's
+  outlook is its federal government's ideological centre.
+- **Foreign politics** follows the system: elections in democracies, managed votes,
+  party congresses, royal succession, unrest, coalition collapses, coups and
+  revolutions when stability breaks down. Changes of ruling group change policy.
+- **World economy.** A shared cycle, commodity prices with supply premiums
+  (wars and sanctions on exporters), foreign growth, inflation and unemployment.
+  Veridia's X and M stay in its own demand model; the world sets foreign demand
+  growth and splits the totals by partner, so GDP = C + I + G + X − M is untouched
+  and trade is counted once. Market access moves gradually with tariffs, agreements,
+  blocs, sanctions and wars. Energy and food prices feed inflation and sectors.
+  Aid and organisation dues are federal `accounts.abroad` (never G); customs revenue
+  falls with tariff-free imports.
+- **Diplomacy.** Relations and trust between every pair revert to a base set by
+  alignment, shared organisations, agreements, rivalry, sanctions, recalls and
+  disputes, and move with acts and talks. Every government chooses at most one act a
+  quarter with `foreignPolicyChoice`, under the same rules: retaliate, lift, restore,
+  recall, sanction, talk, give aid, propose agreements, withdraw, change tariffs.
+- **Agreements** (trade, strategic partnership, treaty, membership) are judged by
+  `assessAgreement`. Veridia's proposals are staged: proposed in *t*, the partner's
+  verdict and a ratification vote (`conductVote` with `ratificationStance`, whips
+  allowed) in *t + 1*. Foreign offers to Veridia wait a quarter for an answer.
+  Agreements run for a term and are renewed only if both sides still want them;
+  treaties that settle a dispute are permanent; any party may withdraw at a cost.
+- **Foreign affairs are federal.** Only the party leading an active federal
+  government acts (`foreignActionProblem`); states never can. An NPC lead uses
+  `foreignDecisions`, the same rules as foreign governments, and proposes only what
+  parliament would ratify. The opposition questions the government on
+  `foreignAffairs` (performance from `foreignAffairsPerformance`) and whips against
+  agreements.
+- **Events.** Commodity shocks, trade disruption, regional conflict, health
+  emergencies, refugee inflows and diplomatic incidents are crises triggered by
+  world state; their direct economic effects come through the world economy, so
+  the crisis impacts are only the confidence and political fallout. International
+  news is derived from history like all news.
+
 ## Key decisions (and alternatives considered)
 
 1. **Electoral system: proportional representation, D'Hondt.**
@@ -556,6 +608,7 @@ Each module's header comment gives its equations, and every coefficient is in
 
 Individual citizens (demographic groups are used instead), changes in group
 composition, financial markets and bond yields beyond a debt premium, exchange
-rates, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies, party splits and mergers,
+rates and capital flows, military operations and alliances beyond relations, foreign domestic detail beyond
+political groups, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies, party splits and mergers,
 courts, the upper house, and AI-generated text. No LLM is involved
 in any numerical outcome.

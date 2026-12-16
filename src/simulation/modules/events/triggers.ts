@@ -15,12 +15,14 @@
  * The same metrics feed the lifecycle (crises.ts): while the conditions that
  * caused a crisis persist, it escalates.
  */
+import { atWar } from "../international/world.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import { EVENT_DEFINITIONS, type EventDefinition, type Trigger } from "../../config/events.js";
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys, sum } from "../../core/math.js";
 import {
   FEDERAL,
+  VERIDIA,
   type Crisis,
   type GameEvent,
   type GameState,
@@ -122,6 +124,40 @@ export function readMetric(game: GameState, config: ScenarioConfig, events: read
     }
     case "external":
       return { value: 1 };
+    case "energyPrice":
+      return { value: game.world.commodities.energy - 100 };
+    case "tradeRestriction": {
+      const lost = sum(Object.values(game.world.trade).map((l) => l.exportWeight * Math.max(0, 1 - l.exportAccess)));
+      const fresh = events.filter((e) => e.kind === "diplomacy" && e.move === "sanctions" && e.target === VERIDIA).length;
+      return { value: 100 * lost + 10 * fresh };
+    }
+    case "regionalConflict": {
+      const close = (id: string) => id === VERIDIA || config.world.countries.find((c) => c.id === id)?.neighbour || (game.world.trade[id]?.exportWeight ?? 0) >= 0.1;
+      return { value: Math.max(0, ...game.world.conflicts.filter((c) => c.endedTurn === null && c.countryIds.some(close)).map((c) => c.intensity)) };
+    }
+    case "worldHealth": {
+      const h = game.world.healthEmergency;
+      return { value: h && h.endedTurn === null ? h.severity : 0 };
+    }
+    case "refugeePressure":
+      return {
+        value: Math.max(0, ...config.world.countries.filter((c) => c.neighbour).map((c) => {
+          const country = game.world.countries[c.id];
+          return country ? atWar(game, c.id) + Math.max(0, 35 - country.stability) / 35 : 0;
+        })),
+      };
+    case "diplomaticTension": {
+      let value = 0;
+      for (const e of events) {
+        if (e.kind === "diplomacy" && e.target === VERIDIA) value += e.move === "sanctions" ? 1 : e.move === "recall" ? 0.6 : 0;
+        if (e.kind === "agreementUpdate" && e.status === "withdrawn" && !e.detail.startsWith("Veridia")) {
+          const ag = game.world.agreements.find((x) => x.id === e.agreementId);
+          if (ag?.parties.includes(VERIDIA)) value += 0.5;
+        }
+        if (e.kind === "worldDevelopment" && e.change === "disputeEscalated" && e.countryIds.includes(VERIDIA)) value += 1;
+      }
+      return { value };
+    }
     case "strikeRisk":
       return state
         ? { value: Math.max(0, state.economy.unemployment - state.economy.naturalUnemployment) / 2 + Math.max(0, game.economy.inflation - 4) / 2 }

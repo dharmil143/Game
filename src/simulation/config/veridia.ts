@@ -4,6 +4,7 @@
  * support, initial state governments) are produced by `initializeWorld`.
  */
 import type { ScenarioConfig } from "./schema.js";
+import { WORLD } from "./world.js";
 
 const groups: ScenarioConfig["groups"] = [
   {
@@ -347,4 +348,5 @@ export const VERIDIA: ScenarioConfig = {
   states,
   parties,
   relations,
+  world: WORLD,
 };

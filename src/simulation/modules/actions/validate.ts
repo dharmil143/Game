@@ -31,6 +31,7 @@ import { appointProblem, organizeCost, organizeProblem } from "../parties/organi
 import { must } from "../../core/math.js";
 import {
   FEDERAL,
+  VERIDIA,
   type Action,
   type ActionOutcome,
   type ActionType,
@@ -41,6 +42,7 @@ import {
 import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, levelOf } from "../../selectors.js";
 import { ministerPool, validateTerms } from "../coalition/agreement.js";
 import { ActionSchema } from "./schema.js";
+import { foreignActionProblem } from "../international/actions.js";
 
 interface PartyBudget {
   /** Counted actions so far, by jurisdiction. */
@@ -95,6 +97,14 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "proposeProgramme":
     case "respondToOffer":
     case "setWhip":
+    // Foreign affairs are a federal power (config/powers.ts).
+    case "proposeAgreement":
+    case "answerAgreement":
+    case "withdrawAgreement":
+    case "sanctions":
+    case "ambassador":
+    case "diplomaticTalks":
+    case "humanitarianAid":
       return FEDERAL;
   }
 }
@@ -116,7 +126,7 @@ function spend(budget: PartyBudget, stateId: string | null, amount: number): Che
 
 type Check = string | null;
 
-const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme"]);
+const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement"]);
 
 function jurisdictionExists(game: GameState, j: JurisdictionId): Check {
   return j === FEDERAL || game.states[j] ? null : `unknown jurisdiction ${j}`;
@@ -223,6 +233,10 @@ function checkWhip(game: GameState, a: Extract<Action, { type: "setWhip" }>): Ch
   if (t.kind === "motion") {
     const motion = game.motions[t.motionId];
     return motion?.status === "tabled" ? hasSeats(game, a.partyId, motion.jurisdictionId) : "no such motion awaiting a vote";
+  }
+  if (t.kind === "agreement") {
+    const ag = game.world.agreements.find((x) => x.id === t.agreementId);
+    return ag && (ag.status === "proposed" || ag.status === "offered") && ag.parties.includes(VERIDIA) ? hasSeats(game, a.partyId, FEDERAL) : "no such agreement awaiting ratification";
   }
   const problem = jurisdictionExists(game, t.jurisdictionId);
   if (problem) return problem;
@@ -370,6 +384,15 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       return answerProblem(game, a.partyId, a.programmeId, a.stateId, a.accept) ?? once(budget, `answer:${a.programmeId}:${a.stateId}`, "answering this programme");
     case "challengeFederal":
       return challengeProblem(game, a.partyId, a.stateId, a.policyId) ?? once(budget, `challenge:${a.stateId}`, "challenging the federation");
+    case "answerAgreement":
+      return foreignActionProblem(game, a) ?? once(budget, `answer:${a.agreementId}`, "answering this offer");
+    case "proposeAgreement":
+    case "withdrawAgreement":
+    case "sanctions":
+    case "ambassador":
+    case "diplomaticTalks":
+    case "humanitarianAid":
+      return foreignActionProblem(game, a) ?? once(budget, `foreign:${"countryId" in a ? a.countryId : "counterpartId" in a ? a.counterpartId : a.agreementId}`, "acting towards this country");
   }
 }
 

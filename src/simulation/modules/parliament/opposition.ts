@@ -10,6 +10,7 @@
  *   performance(area) ∈ [−1, 1]
  *     indicator areas: mean (index − 50)/25 over the jurisdiction's states + 2 × last quarter's change
  *     economic areas:  (growth − trend)/2 − (unemployment − natural rate)/3
+ *     foreign affairs: Veridia's diplomatic record (international/world.ts foreignAffairsPerformance)
  *     other areas:     (approval − 45)/30
  *   weight      = 0.5 + 3 × salience(area)
  *   skill(x)    = (competence + charisma)/2
@@ -22,6 +23,7 @@
  * credibility and support; if I < 0 the party loses credibility and the
  * government gains a little approval.
  */
+import { foreignAffairsPerformance } from "../international/world.js";
 import { PARAMS } from "../../config/parameters.js";
 import { portfolioForArea } from "../../config/powers.js";
 import { clamp, must } from "../../core/math.js";
@@ -51,6 +53,7 @@ const O = PARAMS.opposition;
 const ECONOMIC_AREAS: ReadonlySet<PolicyArea> = new Set(["nationalTaxation", "economicDevelopment", "laborStandards", "interstateCommerce"]);
 
 export function areaPerformance(game: GameState, prev: GameState, j: JurisdictionId, area: PolicyArea): number {
+  if (area === "foreignAffairs" && j === "federal") return foreignAffairsPerformance(game);
   const service = AREA_TO_SERVICE[area];
   const states = statesIn(game, j);
   if (service) {

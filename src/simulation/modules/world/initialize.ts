@@ -23,6 +23,7 @@
  *   are then formed by the same coalition engine used during play.
  * - The federal parliament is seated from the configured result.
  */
+import { initialWorld } from "../international/initialize.js";
 import { getScenario } from "../../config/index.js";
 import { PARAMS } from "../../config/parameters.js";
 import type { DemographicGroup, ScenarioConfig, StateConfig } from "../../config/schema.js";
@@ -139,7 +140,7 @@ function buildStates(config: ScenarioConfig, parties: readonly Party[]): Record<
 }
 
 function emptyAccounts(): BudgetAccounts {
-  return { revenue: {}, spending: {}, transfers: 0, interest: 0, deficit: 0 };
+  return { revenue: {}, spending: {}, transfers: 0, abroad: 0, interest: 0, deficit: 0 };
 }
 
 /** Employment shares follow output shares divided by each sector's output per worker. */
@@ -326,6 +327,7 @@ export function initializeWorld(options: InitOptions): GameState {
     governmentHistory: [],
     crises: [],
     programmes: [],
+    world: initialWorld(config),
     history: [],
   };
   calibrateEconomy(config, game);
