@@ -19,7 +19,7 @@ import type { DemographicGroup } from "../../config/schema.js";
 import { clamp, must } from "../../core/math.js";
 import type { GameState, Ideology, Party, PartyId, PolicyArea } from "../../model/types.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
-import { brandOf, predictedGain } from "../opinion/appeal.js";
+import { appealBaseline, brandOf, predictedGain, type AppealBaseline } from "../opinion/appeal.js";
 import { factionInfluence, priorityMatch } from "./factions.js";
 
 const X = PARAMS.positioning;
@@ -109,14 +109,20 @@ export interface PositionOutcome {
   priorities: PolicyArea[];
 }
 
-export function positionOutcome(game: GameState, groups: readonly DemographicGroup[], partyId: PartyId, move: PositionMove): PositionOutcome {
+export function positionOutcome(
+  game: GameState,
+  groups: readonly DemographicGroup[],
+  partyId: PartyId,
+  move: PositionMove,
+  base: AppealBaseline = appealBaseline(game, groups),
+): PositionOutcome {
   const party = must(game.parties, partyId);
   const ideology = move.kind === "reposition" ? movedIdeology(party.ideology, move.axis, move.direction) : party.ideology;
   const priorities = move.kind === "emphasise" ? emphasisedPriorities(party.manifesto.priorities, move.area) : [...party.manifesto.priorities];
   // Voters see the new line only gradually; the eventual effect is what is compared.
   const perceived = move.kind === "reposition" ? ideology : party.perceived;
   return {
-    gain: predictedGain(game, groups, partyId, { ideology: perceived, priorities, brand: brandOf(party) }),
+    gain: predictedGain(game, groups, partyId, { ideology: perceived, priorities, brand: brandOf(party) }, base),
     strain: move.kind === "reposition" ? lineStrain(game, party, ideology) - lineStrain(game, party, party.ideology) : priorityStrain(game, party, priorities),
     credibility: -flipCost(game, partyId, move),
     ideology,

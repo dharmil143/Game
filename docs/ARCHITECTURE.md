@@ -536,11 +536,15 @@ Voters respond to where parties stand, not only to how governments perform.
 
 - **Appeal (`opinion/appeal.ts`).** Each demographic group g has an ideology and issue priorities. Its utility for party p is
   `u_gp = −λ·distance(ideology_g, perceived_p) + κ·issueMatch_gp`. Issue match counts the areas in the party's brand (derived from
-  faction priorities) fully and areas it has only put in its manifesto at `borrowedIssue` (0.6). State policy shares are
+  faction priorities) fully and areas it has only put in its manifesto at `borrowedIssue` (0.6). A party's issues in a state are its
+  national manifesto plus its branch's state priorities (`issuesIn`), since state support is the normal vote behind both federal and
+  state elections. State policy shares are
   `policy_p(s) = Σ_g demographics_g(s) · softmax_p(u_g)`.
 - **Anchors.** `State.policyAnchor` holds the opening policy shares, so the opening distribution carries no shift. Afterwards
   `shift_p = effect · ln(policy_p / anchor_p)`, clamped to ±`maxShift`. `updateStateSupport` reverts towards `ln(baseline) + shift`,
   and the baseline drifts towards `current · exp(−shift)`, so a repositioning moves votes permanently but gradually.
+  When a party is founded, `anchorsWithNewParty` extends the anchors so the newcomer starts with no shift and every existing
+  party keeps the shift it had built up (up to a common constant, which renormalisation cancels).
 - **Perception.** `Party.perceived` lags `Party.ideology` by `perceptionLag` per quarter (in `updateFactions`).
 - **Actions (`parties/positioning.ts`).** `reposition {axis, direction}` moves the line by `step`; `emphasise {area}` puts an area first
   in the manifesto (at most four). One move per `cooldown` quarters, read from history. Reversing a recent move within `flipWindow`

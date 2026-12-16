@@ -11,8 +11,12 @@
  * Voters see a party's position late: `Party.perceived` follows `Party.ideology`
  * by `perceptionLag` a quarter (parties/factions.ts), so a repositioning is believed slowly.
  *
+ * A party's issues in a state are its national manifesto plus its branch's state
+ * priorities (`issuesIn`).
+ *
  * Only the change matters. Each state stores the policy shares of the opening
- * position (`State.policyAnchor`; recomputed when a party is founded) and vote
+ * position (`State.policyAnchor`; extended when a party is founded so that the
+ * shifts already built up are kept, see `anchorsWithNewParty`) and vote
  * intention's normal vote moves by
  *   shift_p = effect · ln(policy_p / anchor_p)
  * (opinion/update.ts). Nothing moves while every party keeps its position, and
@@ -23,8 +27,9 @@
  */
 import { PARAMS } from "../../config/parameters.js";
 import type { DemographicGroup } from "../../config/schema.js";
-import { clamp, must, sortedKeys, sum } from "../../core/math.js";
-import type { GameState, Ideology, Party, PartyId, PolicyArea } from "../../model/types.js";
+import { clamp, must, normalize, sortedKeys, sum } from "../../core/math.js";
+import type { GameState, Ideology, Party, PartyId, PolicyArea, StateId } from "../../model/types.js";
+import { prioritiesIn, statesOf } from "../../selectors.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
 
 const A = PARAMS.appeal;
@@ -73,26 +78,34 @@ export function policyShares(
     const z = sum(e);
     ids.forEach((p, i) => { out[p] = must(out, p) + (weight * e[i]!) / z; });
   }
-  const total = sum(Object.values(out));
+  const total = sum(ids.map((p) => must(out, p)));
   return Object.fromEntries(ids.map((p) => [p, must(out, p) / (total || 1)]));
 }
 
-/** What voters currently see of each party in a state: perceived position and manifesto. */
-export function perceivedPositions(parties: Readonly<Record<PartyId, Party>>, ids: readonly PartyId[]): Record<PartyId, Position> {
-  return Object.fromEntries(ids.map((p) => {
-    const party = must(parties, p);
-    return [p, { ideology: party.perceived, priorities: party.manifesto.priorities, brand: brandOf(party) }];
+/**
+ * The issues a party campaigns on in a state: its national manifesto plus its branch's state priorities
+ * (`prioritiesIn`). A state's support is the normal vote behind both its federal and its state
+ * elections, so voters there hear both.
+ */
+export function issuesIn(game: GameState, partyId: PartyId, stateId: StateId, national: readonly PolicyArea[] = must(game.parties, partyId).manifesto.priorities): PolicyArea[] {
+  return [...new Set([...national, ...prioritiesIn(game, partyId, stateId)])];
+}
+
+/** How voters in a state see each party contesting it: perceived position, issues and brand. */
+export function positionsIn(game: GameState, stateId: StateId): Record<PartyId, Position> {
+  return Object.fromEntries(sortedKeys(must(game.states, stateId).support).map((p) => {
+    const party = must(game.parties, p);
+    return [p, { ideology: party.perceived, priorities: issuesIn(game, p, stateId), brand: brandOf(party) }];
   }));
 }
 
 /** Policy shares in a state now, among the parties contesting it. */
-export function currentPolicyShares(game: GameState, groups: readonly DemographicGroup[], stateId: string): Record<PartyId, number> {
-  const state = must(game.states, stateId);
-  return policyShares(state.demographics, groups, perceivedPositions(game.parties, sortedKeys(state.support)));
+export function currentPolicyShares(game: GameState, groups: readonly DemographicGroup[], stateId: StateId): Record<PartyId, number> {
+  return policyShares(must(game.states, stateId).demographics, groups, positionsIn(game, stateId));
 }
 
 /** Log-odds shift in a state's normal vote from how voters see the parties now against the opening position. */
-export function appealShift(game: GameState, groups: readonly DemographicGroup[], stateId: string): Record<PartyId, number> {
+export function appealShift(game: GameState, groups: readonly DemographicGroup[], stateId: StateId): Record<PartyId, number> {
   const state = must(game.states, stateId);
   const now = currentPolicyShares(game, groups, stateId);
   return Object.fromEntries(sortedKeys(now).map((p) => {
@@ -101,23 +114,68 @@ export function appealShift(game: GameState, groups: readonly DemographicGroup[]
   }));
 }
 
+/** Every state's current positions and policy shares: the "before" side of `predictedGain`, shared across the moves compared. */
+export interface AppealBaseline {
+  positions: Record<StateId, Record<PartyId, Position>>;
+  shares: Record<StateId, Record<PartyId, number>>;
+}
+
+export function appealBaseline(game: GameState, groups: readonly DemographicGroup[]): AppealBaseline {
+  const positions: AppealBaseline["positions"] = {};
+  const shares: AppealBaseline["shares"] = {};
+  for (const state of statesOf(game)) {
+    positions[state.id] = positionsIn(game, state.id);
+    shares[state.id] = policyShares(state.demographics, groups, positions[state.id]!);
+  }
+  return { positions, shares };
+}
+
 /**
  * Eventual change in a party's national vote (points of share) if voters saw it at `moved`
- * instead: in each state support × (policy_after / policy_before)^effect − support, weighted by population.
+ * (perceived position and national manifesto) instead: in each state
+ * support × (policy_after / policy_before)^effect − support, weighted by population.
  * What NPCs and the CLI use to weigh a repositioning; shares elsewhere are renormalised by the
  * vote model, so this is a good guide rather than exact arithmetic.
  */
-export function predictedGain(game: GameState, groups: readonly DemographicGroup[], partyId: PartyId, moved: Position): number {
+export function predictedGain(
+  game: GameState,
+  groups: readonly DemographicGroup[],
+  partyId: PartyId,
+  moved: Position,
+  base: AppealBaseline = appealBaseline(game, groups),
+): number {
   let population = 0;
   let gain = 0;
-  for (const state of Object.values(game.states)) {
+  for (const state of statesOf(game)) {
     const support = state.support[partyId];
     if (!support) continue;
-    const before = perceivedPositions(game.parties, sortedKeys(state.support));
-    const after = { ...before, [partyId]: moved };
-    const ratio = must(policyShares(state.demographics, groups, after), partyId) / Math.max(1e-9, must(policyShares(state.demographics, groups, before), partyId));
+    const before = must(base.positions, state.id);
+    const after = { ...before, [partyId]: { ...moved, priorities: issuesIn(game, partyId, state.id, moved.priorities) } };
+    const ratio = must(policyShares(state.demographics, groups, after), partyId) / Math.max(1e-9, must(must(base.shares, state.id), partyId));
     gain += state.economy.population * support * (ratio ** A.effect - 1);
     population += state.economy.population;
   }
   return population > 0 ? (100 * gain) / population : 0;
+}
+
+/**
+ * Anchors after a party is founded. The newcomer starts with no shift; every existing party keeps the
+ * shift it had built up against the field without the newcomer:
+ *   anchor'_p ∝ anchor_p · now_p / without_p      anchor'_new ∝ now_new
+ * normalised to 1. Normalising adds the same constant to every shift, which the vote model's
+ * renormalisation cancels.
+ */
+export function anchorsWithNewParty(game: GameState, groups: readonly DemographicGroup[], stateId: StateId, newPartyId: PartyId): Record<PartyId, number> {
+  const state = must(game.states, stateId);
+  const now = currentPolicyShares(game, groups, stateId);
+  const others = Object.fromEntries(Object.entries(positionsIn(game, stateId)).filter(([p]) => p !== newPartyId));
+  const without = policyShares(state.demographics, groups, others);
+  // The old parties' anchors as they stood before the newcomer took a slice of every share.
+  const old = normalize(Object.fromEntries(sortedKeys(without).map((p) => [p, state.policyAnchor[p] ?? 0])));
+  const raw: Record<PartyId, number> = {};
+  for (const p of sortedKeys(now)) {
+    const anchor = old[p];
+    raw[p] = p === newPartyId || !anchor ? must(now, p) : anchor * must(now, p) / must(without, p);
+  }
+  return normalize(raw);
 }

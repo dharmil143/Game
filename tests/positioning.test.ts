@@ -4,9 +4,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  appealShift, candidateMoves, checkInvariants, deserializeGame, flipCost, getScenario, positionOutcome, positionProblem, PARAMS, processTurn,
+  appealShift, candidateMoves, checkInvariants, currentPolicyShares, issuesIn, deserializeGame, flipCost, getScenario, positionOutcome, positionProblem, PARAMS, processTurn,
   serializeGame, statesOf, validateActions, type GameState,
 } from "../src/simulation/index.js";
+import { foundParty } from "../src/simulation/modules/parties/createParty.js";
 import { newGame, canonical } from "./helpers.js";
 
 const groups = getScenario(newGame("pos-0").scenarioId).groups;
@@ -36,7 +37,54 @@ describe("appeal anchors", () => {
   });
 });
 
+describe("appeal when a party is founded and in states", () => {
+  it("keeps the shifts other parties built up when a new party is founded", () => {
+    let g = newGame("pos-10", { kind: "existing", partyId: "sdp" });
+    g = processTurn(g, [{ type: "reposition", partyId: "sdp", axis: "economic", direction: 1 }]).state;
+    for (let i = 0; i < 6; i++) g = processTurn(g, []).state;
+    const before = Object.fromEntries(statesOf(g).map((s) => [s.id, appealShift(g, groups, s.id)]));
+    const founded = structuredClone(g);
+    foundParty(founded, {
+      id: "civic", name: "Civic Renewal", shortName: "CIV", scope: "national", homeStateId: null,
+      ideology: { economic: 0.05, social: -0.1 }, priorities: ["education", "economicDevelopment"], fiscalStance: 0,
+    });
+    expect(checkInvariants(founded)).toEqual([]);
+    for (const s of statesOf(founded)) {
+      const after = appealShift(founded, groups, s.id);
+      const old = before[s.id]!;
+      // Shifts may move by one common constant (cancelled by the vote model's normalisation); their differences must not.
+      expect(after.civic).toBeDefined();
+      const offset = after.civic!;
+      expect(Math.abs(old.sdp! - old.cu!)).toBeGreaterThan(1e-4);
+      for (const p of Object.keys(old)) expect(after[p]! - offset).toBeCloseTo(old[p]!, 9);
+    }
+  });
+
+  it("hears a party's state branch as well as its national manifesto", () => {
+    const g = newGame("pos-11");
+    const state = statesOf(g)[0]!;
+    const branch = g.parties.green!.branches[state.id]!;
+    expect(issuesIn(g, "green", state.id)).toEqual(expect.arrayContaining(branch.priorities));
+    const before = currentPolicyShares(g, groups, state.id).green!;
+    const changed = structuredClone(g);
+    const unserved = Object.keys(groups.find((x) => x.id === Object.keys(state.demographics)[0])?.priorities ?? {});
+    changed.parties.green!.branches[state.id]!.priorities = [];
+    changed.parties.green!.manifesto.priorities = changed.parties.green!.manifesto.priorities.filter((a) => !unserved.includes(a));
+    expect(currentPolicyShares(changed, groups, state.id).green).not.toBeCloseTo(before, 6);
+  });
+});
+
 describe("positioning actions", () => {
+  it("allows one positioning move per party per quarter", () => {
+    const g = newGame("pos-12", { kind: "existing", partyId: "sdp" });
+    const outcomes = validateActions(g, [
+      { type: "reposition", partyId: "sdp", axis: "economic", direction: 1 },
+      { type: "emphasise", partyId: "sdp", area: "defense" },
+      { type: "reposition", partyId: "sdp", axis: "social", direction: 1 },
+    ]);
+    expect(outcomes.map((o) => o.status)).toEqual(["applied", "rejected", "rejected"]);
+  });
+
   it("moves the line by one step and costs nothing the first time", () => {
     const g = newGame("pos-4", { kind: "existing", partyId: "sdp" });
     const before = g.parties.sdp!.ideology.economic;

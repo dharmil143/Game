@@ -10,7 +10,7 @@ import { contestsState, statesOf } from "../../selectors.js";
 import { generatePartyPoliticians } from "../politicians/generate.js";
 import { getScenario } from "../../config/index.js";
 import { initialBranches } from "./branches.js";
-import { currentPolicyShares } from "../opinion/appeal.js";
+import { anchorsWithNewParty } from "../opinion/appeal.js";
 
 type PartyDefinition = Omit<Party, "leaderId" | "deputyLeaderId" | "stateLeaderIds" | "relations">;
 
@@ -129,10 +129,12 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
     state.policyAnchor = withNewParty(state.policyAnchor, party.id);
     state.federalLean = Object.fromEntries(sortedKeys({ ...state.federalLean, [party.id]: 0 }).map((p) => [p, state.federalLean[p] ?? 0]));
   }
-  // The new party's position is the reference for every party from now on.
-  for (const state of statesOf(game)) state.policyAnchor = currentPolicyShares(game, getScenario(game.scenarioId).groups, state.id);
   game.federal.parliament.seats[party.id] = 0;
   party.branches = initialBranches(game, getScenario(game.scenarioId), party, NEW_PARTY.members);
+  // The newcomer starts from its own position; the others keep the appeal shift they had built up.
+  for (const state of statesOf(game)) {
+    if (contestsState(party, state.id)) state.policyAnchor = anchorsWithNewParty(game, getScenario(game.scenarioId).groups, state.id, party.id);
+  }
   return party;
 }
 

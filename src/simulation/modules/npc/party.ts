@@ -25,6 +25,7 @@ import { getScenario } from "../../config/index.js";
 import { streamFor } from "../../core/rng.js";
 import { contestsState, statesOf } from "../../selectors.js";
 import { candidateMoves, positionOutcome, positionValue, type PositionMove } from "../parties/positioning.js";
+import { appealBaseline } from "../opinion/appeal.js";
 import { selectionProblem, slateOutcome } from "../parties/candidates.js";
 import { concessionProblem, consultedRecently, factionInfluence, leadershipApproval, partyUnity, wantedPriority } from "../parties/factions.js";
 import { contestShares, resignProblem } from "../parties/leadership.js";
@@ -107,9 +108,12 @@ function organisingDecision(game: GameState, party: Party): Action | null {
 function positioningDecision(game: GameState, party: Party): Action | null {
   const groups = getScenario(game.scenarioId).groups;
   if (streamFor(game.seed, game.turn + 1, "position", party.id).next() >= PARAMS.positioning.npcChance) return null;
+  const moves = candidateMoves(game, groups, party.id);
+  if (!moves.length) return null;
+  const base = appealBaseline(game, groups);
   let best: { move: PositionMove; value: number; gain: number } | null = null;
-  for (const move of candidateMoves(game, groups, party.id)) {
-    const o = positionOutcome(game, groups, party.id, move);
+  for (const move of moves) {
+    const o = positionOutcome(game, groups, party.id, move, base);
     if (o.gain < PARAMS.positioning.npcMinGain) continue;
     const value = positionValue(o);
     if (value > 0 && (!best || value > best.value + 1e-9)) best = { move, value, gain: o.gain };
