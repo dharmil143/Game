@@ -6,8 +6,10 @@ import { must, normalize, sortedKeys, sum } from "./core/math.js";
 import type { DemographicGroup } from "./config/schema.js";
 import {
   FEDERAL,
+  type Formation,
   type GameState,
   type Government,
+  type Ideology,
   type IndicatorSnapshot,
   type JurisdictionId,
   type Legislature,
@@ -34,6 +36,95 @@ export function legislatureOf(game: GameState, jurisdictionId: JurisdictionId): 
   return jurisdictionId === FEDERAL
     ? game.federal.parliament
     : must(game.states, jurisdictionId, "state").assembly;
+}
+
+export function formationOf(game: GameState, jurisdictionId: JurisdictionId): Formation | null {
+  return jurisdictionId === FEDERAL ? game.federal.formation : must(game.states, jurisdictionId, "state").formation;
+}
+
+export function setFormation(game: GameState, jurisdictionId: JurisdictionId, formation: Formation | null): void {
+  if (jurisdictionId === FEDERAL) game.federal.formation = formation;
+  else must(game.states, jurisdictionId, "state").formation = formation;
+}
+
+export function setGovernment(game: GameState, jurisdictionId: JurisdictionId, government: Government | null): void {
+  if (jurisdictionId === FEDERAL) game.federal.government = government;
+  else must(game.states, jurisdictionId, "state").government = government;
+}
+
+export function approvalOf(game: GameState, jurisdictionId: JurisdictionId): number {
+  return jurisdictionId === FEDERAL ? game.federal.approval : must(game.states, jurisdictionId, "state").approval;
+}
+
+export function nextElectionOf(game: GameState, jurisdictionId: JurisdictionId): number {
+  return jurisdictionId === FEDERAL ? game.federal.nextElectionTurn : must(game.states, jurisdictionId, "state").nextElectionTurn;
+}
+
+export function levelOf(jurisdictionId: JurisdictionId): "federal" | "state" {
+  return jurisdictionId === FEDERAL ? "federal" : "state";
+}
+
+/** States whose people a jurisdiction governs: all of them federally, otherwise just the one. */
+export function statesIn(game: GameState, jurisdictionId: JurisdictionId): State[] {
+  return jurisdictionId === FEDERAL ? statesOf(game) : [must(game.states, jurisdictionId, "state")];
+}
+
+/** Demographic mix of a jurisdiction. */
+export function demographicsOf(game: GameState, jurisdictionId: JurisdictionId): Record<string, number> {
+  return jurisdictionId === FEDERAL ? nationalDemographics(game) : { ...must(game.states, jurisdictionId).demographics };
+}
+
+/** A party's vote intention in a jurisdiction (national for federal, state otherwise). */
+export function supportIn(game: GameState, partyId: PartyId, jurisdictionId: JurisdictionId): number {
+  return jurisdictionId === FEDERAL
+    ? (nationalSupport(game)[partyId] ?? 0)
+    : (must(game.states, jurisdictionId).support[partyId] ?? 0);
+}
+
+/** Vote share at the most recent election in a jurisdiction (0 if it has not stood). */
+export function lastElectionShare(game: GameState, partyId: PartyId, jurisdictionId: JurisdictionId): number {
+  for (let i = game.elections.length - 1; i >= 0; i--) {
+    const e = game.elections[i];
+    if (e?.jurisdictionId === jurisdictionId) return e.votes[partyId] ?? 0;
+  }
+  return 0;
+}
+
+/** Population of a jurisdiction. */
+export function populationOf(game: GameState, jurisdictionId: JurisdictionId): number {
+  return sum(statesIn(game, jurisdictionId).map((s) => s.economy.population));
+}
+
+/** GDP of a jurisdiction. */
+export function gdpOf(game: GameState, jurisdictionId: JurisdictionId): number {
+  return sum(statesIn(game, jurisdictionId).map((s) => s.economy.gdp));
+}
+
+/** Seats a set of parties holds in a jurisdiction. */
+export function seatsOf(game: GameState, jurisdictionId: JurisdictionId, partyIds: readonly PartyId[]): number {
+  const seats = legislatureOf(game, jurisdictionId).seats;
+  return sum(partyIds.map((p) => seats[p] ?? 0));
+}
+
+/** Seat-weighted ideological centre of a group of parties. */
+export function ideologicalCentre(game: GameState, jurisdictionId: JurisdictionId, partyIds: readonly PartyId[]): Ideology {
+  const seats = legislatureOf(game, jurisdictionId).seats;
+  let total = 0;
+  let economic = 0;
+  let social = 0;
+  for (const p of partyIds) {
+    const w = Math.max(seats[p] ?? 0, 1);
+    const ideology = must(game.parties, p, "party").ideology;
+    total += w;
+    economic += w * ideology.economic;
+    social += w * ideology.social;
+  }
+  return total > 0 ? { economic: economic / total, social: social / total } : { economic: 0, social: 0 };
+}
+
+/** Mutual relation: the lower of the two parties' attitudes towards each other. */
+export function mutualRelation(game: GameState, a: PartyId, b: PartyId): number {
+  return Math.min(game.parties[a]?.relations[b] ?? 0, game.parties[b]?.relations[a] ?? 0);
 }
 
 export function governmentOf(game: GameState, jurisdictionId: JurisdictionId): Government | null {
@@ -146,13 +237,14 @@ export function economicSensitivity(
 export type PartyStatus =
   | "governing"
   | "coalitionPartner"
+  | "supportParty"
   | "officialOpposition"
   | "opposition"
   | "unrepresented";
 
-/** Largest party in the legislature that is not in government (ties by id). */
+/** Largest party in the legislature that neither governs nor supports the government (ties by id). */
 export function officialOpposition(legislature: Legislature, government: Government | null): PartyId | null {
-  const inGov = new Set(government?.partyIds ?? []);
+  const inGov = new Set([...(government?.partyIds ?? []), ...(government?.supportPartyIds ?? [])]);
   const candidates = sortedKeys(legislature.seats)
     .filter((p) => !inGov.has(p) && must(legislature.seats, p) > 0)
     .sort((a, b) => must(legislature.seats, b) - must(legislature.seats, a));
@@ -164,6 +256,7 @@ export function partyStatus(game: GameState, partyId: PartyId, jurisdictionId: J
   const gov = governmentOf(game, jurisdictionId);
   if (gov?.leadPartyId === partyId) return "governing";
   if (gov?.partyIds.includes(partyId)) return "coalitionPartner";
+  if (gov?.supportPartyIds.includes(partyId)) return "supportParty";
   const leg = legislatureOf(game, jurisdictionId);
   if ((leg.seats[partyId] ?? 0) === 0) return "unrepresented";
   return officialOpposition(leg, gov) === partyId ? "officialOpposition" : "opposition";

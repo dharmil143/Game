@@ -45,10 +45,10 @@ describe("coalition formation", () => {
     expect(r).toMatchObject({ partyIds: ["a"], kind: "minority", seats: 90 });
   });
 
-  it("gives the opening federal government a parliamentary majority", () => {
+  it("gives the opening federal government a parliamentary majority (with its support parties)", () => {
     const game = newGame();
     const gov = game.federal.government!;
-    const seats = coalitionSeats(game.federal.parliament.seats, gov.partyIds);
+    const seats = coalitionSeats(game.federal.parliament.seats, [...gov.partyIds, ...gov.supportPartyIds]);
     expect(gov.kind).toBe("majority");
     expect(seats).toBeGreaterThanOrEqual(101);
     expect(gov.leadPartyId).toBe("sdp");

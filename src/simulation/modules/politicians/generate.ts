@@ -66,6 +66,7 @@ function makePolitician(
     competence: trait(rng),
     charisma: trait(rng),
     integrity: trait(rng),
+    ambition: trait(rng),
     factionId: pickFaction(rng, party.factions),
   };
 }

@@ -28,11 +28,12 @@ import {
   type State,
   type StateId,
 } from "../../model/types.js";
-import { indicatorSnapshot, statesOf } from "../../selectors.js";
+import { indicatorSnapshot, nationalSupport, statesOf } from "../../selectors.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
 import { calibrateStateSpendingRatio, stateInterestRate, targetPolicyRate } from "../economy/update.js";
 import { noNoise, runStateElection } from "../elections/election.js";
-import { formGovernmentIn, seatLegislature } from "../elections/applyResult.js";
+import { seatLegislature } from "../elections/applyResult.js";
+import { formGovernmentNow } from "../coalition/formation.js";
 import { transferShares } from "../federal-state/transfers.js";
 import { buildParty, definitionFromConfig, foundParty, type NewPartyInput } from "../parties/createParty.js";
 
@@ -104,6 +105,7 @@ function buildStates(config: ScenarioConfig, parties: readonly Party[]): Record<
         seats: emptySeats(parties),
       },
       government: null,
+      formation: null,
       nextElectionTurn: s.nextElectionTurn,
       support: {},
       baselineSupport: {},
@@ -239,6 +241,7 @@ export function initializeWorld(options: InitOptions): GameState {
         seats: federalSeats,
       },
       government: null,
+      formation: null,
       approval: c.federalApproval,
       nextElectionTurn: c.nextFederalElectionTurn,
       budget: {
@@ -249,16 +252,27 @@ export function initializeWorld(options: InitOptions): GameState {
     },
     states,
     elections: [],
+    bills: {},
+    motions: {},
+    policies: [],
+    governmentHistory: [],
     history: [],
   };
 
-  formGovernmentIn(game, FEDERAL, 0);
+  // The opening federal result is the configured seat table; record it as an election so
+  // parties' "last election share" is defined. State assemblies come from an opening election.
+  game.elections.push({
+    id: `${FEDERAL}-0`, turn: 0, jurisdictionId: FEDERAL,
+    votes: nationalSupport(game), seats: { ...federalSeats }, totalSeats: c.parliamentSeats,
+  });
   for (const state of statesOf(game)) {
     const opening = runStateElection(game, state, config, noNoise);
     seatLegislature(game, opening);
     game.elections.push(opening);
-    formGovernmentIn(game, state.id, 0);
   }
+  // Opening governments predate the player, so every party negotiates by NPC rules.
+  formGovernmentNow(game, FEDERAL, 0);
+  for (const state of statesOf(game)) formGovernmentNow(game, state.id, 0);
 
   game.playerPartyId =
     options.player.kind === "existing" ? options.player.partyId : foundParty(game, options.player.party).id;

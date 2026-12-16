@@ -46,8 +46,10 @@ export const PartyConfigSchema = z.object({
     fiscalStance: unit,
   }),
   factions: z.array(FactionConfigSchema).min(1),
+  /** Share of MPs who follow the whip when their faction disagrees (0..1). */
+  discipline: fraction,
   initialFederalSeats: z.number().int().nonnegative(),
-  /** National vote intention at game start (federal contestants sum to 1). */
+  /** National vote intention at game start, as a share of the national parties' vote (national parties sum to 1). */
   initialNationalSupport: fraction,
   /** Vote intention in the home state, for regional parties. */
   initialHomeStateSupport: fraction,
@@ -133,10 +135,8 @@ export const ScenarioSchema = z
     if (seats !== s.country.parliamentSeats) {
       issue(`initial federal seats total ${seats}, expected ${s.country.parliamentSeats}`);
     }
-    const federalSupport = sum(
-      s.parties.filter((p) => p.contestsFederalElections).map((p) => p.initialNationalSupport),
-    );
-    if (!near(federalSupport, 1)) issue(`national support of federal parties sums to ${federalSupport}`);
+    const nationalSupport = sum(s.parties.filter((p) => p.scope === "national").map((p) => p.initialNationalSupport));
+    if (!near(nationalSupport, 1)) issue(`national support of national parties sums to ${nationalSupport}`);
 
     for (const st of s.states) {
       if (!near(sum(Object.values(st.demographics)), 1)) issue(`${st.id}: demographics must sum to 1`);
@@ -150,6 +150,7 @@ export const ScenarioSchema = z
         issue(`${p.id}: regional party needs a valid home state`);
       }
       if (p.scope === "national" && p.homeStateId !== null) issue(`${p.id}: national party has a home state`);
+      if (p.scope === "regional" && p.initialNationalSupport !== 0) issue(`${p.id}: regional parties use initialHomeStateSupport`);
       if (p.initialFederalSeats > 0 && !p.contestsFederalElections) {
         issue(`${p.id}: holds federal seats but does not contest federal elections`);
       }

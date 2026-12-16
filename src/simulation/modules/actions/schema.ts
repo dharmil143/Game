@@ -4,17 +4,48 @@ import { PolicyAreaSchema } from "../../config/schema.js";
 
 const budgetChange = z.number().min(-PARAMS.actions.maxBudgetChange).max(PARAMS.actions.maxBudgetChange);
 const partyId = z.string().min(1);
+const jurisdictionId = z.string().min(1);
+const money = z.number().positive().max(1e9);
+
+export const AgreementTermsSchema = z.object({
+  jurisdictionId,
+  formateurId: partyId,
+  headPartyId: partyId,
+  governingPartyIds: z.array(partyId).min(1),
+  supportPartyIds: z.array(partyId),
+  portfolios: z.record(z.string(), partyId),
+  priorities: z.array(PolicyAreaSchema),
+  budget: z.object({ spendingChange: z.number(), taxChange: z.number() }),
+  supportConcessions: z.record(z.string(), PolicyAreaSchema),
+  durationQuarters: z.number().int(),
+});
+
+const WhipTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("bill"), billId: z.string() }),
+  z.object({ kind: z.literal("motion"), motionId: z.string() }),
+  z.object({ kind: z.literal("investiture"), jurisdictionId }),
+]);
 
 /** Runtime shape of an action. Mirrors the `Action` type in model/types.ts. */
 export const ActionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("setPriority"), partyId, jurisdictionId: z.string().min(1), area: PolicyAreaSchema }),
-  z.object({
-    type: z.literal("adjustBudget"),
-    partyId,
-    jurisdictionId: z.string().min(1),
-    spendingChange: budgetChange,
-    taxChange: budgetChange,
-  }),
-  z.object({ type: z.literal("campaign"), partyId, stateId: z.string().min(1), amount: z.number().positive().max(1e9) }),
+  z.object({ type: z.literal("setPriority"), partyId, jurisdictionId, area: PolicyAreaSchema }),
+  z.object({ type: z.literal("adjustBudget"), partyId, jurisdictionId, spendingChange: budgetChange, taxChange: budgetChange }),
+  z.object({ type: z.literal("campaign"), partyId, stateId: z.string().min(1), amount: money }),
   z.object({ type: z.literal("fundraise"), partyId }),
+  z.object({ type: z.literal("proposeGovernment"), partyId, terms: AgreementTermsSchema }),
+  z.object({ type: z.literal("respondToOffer"), partyId, agreementId: z.string(), accept: z.boolean() }),
+  z.object({ type: z.literal("withdrawFromGovernment"), partyId, jurisdictionId }),
+  z.object({ type: z.literal("renegotiate"), partyId, terms: AgreementTermsSchema }),
+  z.object({ type: z.literal("introduceBill"), partyId, jurisdictionId, templateId: z.string() }),
+  z.object({ type: z.literal("proposeAmendment"), partyId, billId: z.string(), kind: z.enum(["scaleDown", "expand", "delay"]) }),
+  z.object({ type: z.literal("setWhip"), partyId, target: WhipTargetSchema, choice: z.enum(["yes", "no", "abstain"]) }),
+  z.object({
+    type: z.literal("tableMotion"), partyId, jurisdictionId,
+    kind: z.enum(["noConfidence", "confidence", "opposition", "inquiry"]), area: PolicyAreaSchema.nullable(),
+  }),
+  z.object({ type: z.literal("askQuestion"), partyId, jurisdictionId, area: PolicyAreaSchema }),
+  z.object({ type: z.literal("scrutinizeSpending"), partyId, jurisdictionId }),
+  z.object({ type: z.literal("criticismCampaign"), partyId, jurisdictionId, area: PolicyAreaSchema, amount: money }),
+  z.object({ type: z.literal("appointShadowCabinet"), partyId, jurisdictionId, appointments: z.record(z.string(), z.string()).nullable() }),
+  z.object({ type: z.literal("changeLeader"), partyId, politicianId: z.string() }),
 ]);

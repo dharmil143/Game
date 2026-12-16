@@ -14,7 +14,8 @@
  *         + ε_nat
  * State growth:
  *   g_s = g_nat + (structural_s − GDP-weighted mean structural)
- *       + m_s·Δ(state spending ratio, pp) − m_t·Δ(state revenue ratio, pp) + ε_s
+ *       + m_s·Δ(state spending ratio, pp) − m_t·Δ(state revenue ratio, pp)
+ *       + growth effects of enacted policies in force + ε_s
  *   GDP_s' = GDP_s · (1 + g_s/400) · (1 + π/400)                (nominal)
  *   National GDP and growth are always derived from the states.
  *
@@ -63,7 +64,8 @@ function updateStateEconomy(ctx: TurnContext, prevState: State, state: State, co
     prevState.budget.revenueRatio, state.budget.revenueRatio,
   );
   const shock = ctx.rng("economy", state.id).normal(0, E.stateGrowthShockSd);
-  const g = commonGrowth + (structuralGrowth(ctx.config, state.id) - meanStructural) + impulse + shock;
+  const policy = ctx.effects.growthBonus[state.id] ?? 0;
+  const g = commonGrowth + (structuralGrowth(ctx.config, state.id) - meanStructural) + impulse + policy + shock;
 
   const eco = state.economy;
   eco.realGrowth = g;

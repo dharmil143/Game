@@ -53,11 +53,17 @@ describe("initial world", () => {
     expect(game.federal.parliament.majority).toBe(101);
   });
 
-  it("matches configured national support", () => {
+  it("matches configured national support among national parties", () => {
+    // Configured shares are shares of the national parties' vote. Regional parties take their home-state
+    // vote unevenly from the national parties, so the match is to within half a point.
     const support = nationalSupport(game);
-    for (const p of config.parties.filter((x) => x.contestsFederalElections)) {
-      expect(support[p.id]).toBeCloseTo(p.initialNationalSupport, 6);
-    }
+    const national = config.parties.filter((x) => x.scope === "national");
+    const total = national.reduce((s, p) => s + (support[p.id] ?? 0), 0);
+    for (const p of national) expect((support[p.id] ?? 0) / total).toBeCloseTo(p.initialNationalSupport, 2);
+  });
+
+  it("preserves the configured opening federal seat distribution exactly", () => {
+    for (const p of config.parties) expect(game.federal.parliament.seats[p.id]).toBe(p.initialFederalSeats);
   });
 
   it("gives every legislature a government", () => {

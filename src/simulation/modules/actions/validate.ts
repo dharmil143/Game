@@ -4,12 +4,24 @@
  *
  * Actions are considered in a canonical order (party id, then submission order
  * within the party), so the outcome never depends on who submitted first.
+ * Answering offers and issuing whip instructions are free; every other action
+ * counts towards the quarterly limit.
  */
+import { billTemplate } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
-import { canActOn } from "../../config/powers.js";
+import { canActOn, portfoliosFor } from "../../config/powers.js";
 import { must } from "../../core/math.js";
-import { FEDERAL, type Action, type ActionOutcome, type GameState, type PartyId } from "../../model/types.js";
-import { contestsState, governmentOf } from "../../selectors.js";
+import {
+  FEDERAL,
+  type Action,
+  type ActionOutcome,
+  type ActionType,
+  type GameState,
+  type JurisdictionId,
+  type PartyId,
+} from "../../model/types.js";
+import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, levelOf } from "../../selectors.js";
+import { ministerPool, validateTerms } from "../coalition/agreement.js";
 import { ActionSchema } from "./schema.js";
 
 interface PartyBudget {
@@ -20,10 +32,41 @@ interface PartyBudget {
 
 type Check = string | null;
 
-function leadsGovernment(game: GameState, partyId: PartyId, jurisdictionId: string): Check {
-  if (jurisdictionId !== FEDERAL && !game.states[jurisdictionId]) return `unknown jurisdiction ${jurisdictionId}`;
-  const gov = governmentOf(game, jurisdictionId);
-  if (gov?.leadPartyId !== partyId) return `only the party leading the ${jurisdictionId} government can do this`;
+const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip"]);
+
+function jurisdictionExists(game: GameState, j: JurisdictionId): Check {
+  return j === FEDERAL || game.states[j] ? null : `unknown jurisdiction ${j}`;
+}
+
+function hasSeats(game: GameState, partyId: PartyId, j: JurisdictionId): Check {
+  return (legislatureOf(game, j).seats[partyId] ?? 0) > 0 ? null : `${partyId} has no seats in the ${j} legislature`;
+}
+
+function leadsGovernment(game: GameState, partyId: PartyId, j: JurisdictionId): Check {
+  const gov = governmentOf(game, j);
+  if (gov?.leadPartyId !== partyId) return `only the party leading the ${j} government can do this`;
+  if (gov.status !== "active") return `the ${j} government is only a caretaker`;
+  return null;
+}
+
+/** Opposition business: needs seats, an active government, and not being in it. */
+function inOpposition(game: GameState, partyId: PartyId, j: JurisdictionId): Check {
+  const problem = jurisdictionExists(game, j) ?? hasSeats(game, partyId, j);
+  if (problem) return problem;
+  const gov = governmentOf(game, j);
+  if (!gov || gov.status !== "active") return `there is no active ${j} government to hold to account`;
+  if (gov.partyIds.includes(partyId)) return "governing parties cannot do this";
+  return null;
+}
+
+function areaAllowed(j: JurisdictionId, area: string): Check {
+  const level = levelOf(j);
+  return canActOn(level, area as Parameters<typeof canActOn>[1]) ? null : `${area} is not a ${level} power`;
+}
+
+function once(budget: PartyBudget, key: string, what: string): Check {
+  if (budget.used.has(key)) return `${what} already done this quarter`;
+  budget.used.add(key);
   return null;
 }
 
@@ -41,43 +84,152 @@ function checkBudgetRatios(game: GameState, a: Extract<Action, { type: "adjustBu
   return null;
 }
 
+function checkPendingOffer(game: GameState, a: Extract<Action, { type: "respondToOffer" }>): Check {
+  for (const j of jurisdictionIds(game)) {
+    const offer = formationOf(game, j)?.pendingOffers.find((o) => o.agreement.id === a.agreementId);
+    if (offer) return offer.awaiting.includes(a.partyId) ? null : "this offer was not made to your party";
+  }
+  return `no pending offer ${a.agreementId}`;
+}
+
+function checkBill(game: GameState, a: Extract<Action, { type: "introduceBill" }>): Check {
+  const t = billTemplate(a.templateId);
+  if (!t) return `unknown bill ${a.templateId}`;
+  const problem = jurisdictionExists(game, a.jurisdictionId) ?? hasSeats(game, a.partyId, a.jurisdictionId) ?? areaAllowed(a.jurisdictionId, t.area);
+  if (problem) return problem;
+  const gov = governmentOf(game, a.jurisdictionId);
+  if (gov?.partyIds.includes(a.partyId) && gov.leadPartyId !== a.partyId) return "junior partners legislate through the government, not on their own";
+  if (gov?.leadPartyId === a.partyId && gov.status !== "active") return "a caretaker government cannot introduce bills";
+  const pending = Object.values(game.bills).some((b) => b.status === "introduced" && b.jurisdictionId === a.jurisdictionId && b.templateId === a.templateId);
+  return pending ? "an identical bill is already before parliament" : null;
+}
+
+function checkAmendment(game: GameState, a: Extract<Action, { type: "proposeAmendment" }>): Check {
+  const bill = game.bills[a.billId];
+  if (!bill || bill.status !== "introduced") return "amendments need a bill awaiting its vote";
+  if (bill.kind === "budget") return "the budget cannot be amended";
+  return hasSeats(game, a.partyId, bill.jurisdictionId);
+}
+
+function checkWhip(game: GameState, a: Extract<Action, { type: "setWhip" }>): Check {
+  const t = a.target;
+  if (t.kind === "bill") {
+    const bill = game.bills[t.billId];
+    return bill?.status === "introduced" ? hasSeats(game, a.partyId, bill.jurisdictionId) : "no such bill awaiting a vote";
+  }
+  if (t.kind === "motion") {
+    const motion = game.motions[t.motionId];
+    return motion?.status === "tabled" ? hasSeats(game, a.partyId, motion.jurisdictionId) : "no such motion awaiting a vote";
+  }
+  const problem = jurisdictionExists(game, t.jurisdictionId);
+  if (problem) return problem;
+  return formationOf(game, t.jurisdictionId) ? hasSeats(game, a.partyId, t.jurisdictionId) : `${t.jurisdictionId} is not forming a government`;
+}
+
+function checkMotion(game: GameState, a: Extract<Action, { type: "tableMotion" }>): Check {
+  if (a.kind === "confidence") return leadsGovernment(game, a.partyId, a.jurisdictionId);
+  const problem = inOpposition(game, a.partyId, a.jurisdictionId);
+  if (problem) return problem;
+  if (a.kind === "noConfidence" && governmentOf(game, a.jurisdictionId)?.supportPartyIds.includes(a.partyId)) {
+    return "withdraw confidence and supply before moving no confidence";
+  }
+  if (a.kind === "opposition" || a.kind === "inquiry") return a.area ? areaAllowed(a.jurisdictionId, a.area) : "this motion needs a policy area";
+  return null;
+}
+
+function checkShadowCabinet(game: GameState, a: Extract<Action, { type: "appointShadowCabinet" }>): Check {
+  const problem = jurisdictionExists(game, a.jurisdictionId) ?? hasSeats(game, a.partyId, a.jurisdictionId);
+  if (problem) return problem;
+  if (governmentOf(game, a.jurisdictionId)?.partyIds.includes(a.partyId)) return "governing parties have ministers, not shadow ministers";
+  if (!a.appointments) return null;
+  const portfolios = portfoliosFor(levelOf(a.jurisdictionId));
+  const pool = new Set(ministerPool(game, a.partyId, a.jurisdictionId).map((p) => p.id));
+  const seen = new Set<string>();
+  for (const [portfolio, politicianId] of Object.entries(a.appointments)) {
+    if (!portfolios.includes(portfolio)) return `unknown portfolio ${portfolio}`;
+    if (!pool.has(politicianId)) return `${politicianId} cannot serve in this shadow cabinet`;
+    if (seen.has(politicianId)) return `${politicianId} is appointed twice`;
+    seen.add(politicianId);
+  }
+  return null;
+}
+
+function checkLeader(game: GameState, a: Extract<Action, { type: "changeLeader" }>): Check {
+  const party = must(game.parties, a.partyId);
+  const pol = game.politicians[a.politicianId];
+  if (!pol || pol.partyId !== a.partyId) return "the new leader must be a member of the party";
+  if (party.leaderId === a.politicianId) return "already the leader";
+  const expected = party.scope === "national" ? "federal" : "state";
+  if (pol.level !== expected) return `the leader must be a ${expected}-level politician`;
+  return null;
+}
+
 function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
   const party = game.parties[a.partyId];
   if (!party) return `unknown party ${a.partyId}`;
-  if (budget.count >= PARAMS.actions.maxActionsPerParty) {
+  if (!FREE_ACTIONS.has(a.type) && budget.count >= PARAMS.actions.maxActionsPerParty) {
     return `a party may take at most ${PARAMS.actions.maxActionsPerParty} actions per quarter`;
   }
   switch (a.type) {
     case "setPriority": {
-      const key = `priority:${a.jurisdictionId}`;
-      if (budget.used.has(key)) return "priority already set this quarter";
-      const lead = leadsGovernment(game, a.partyId, a.jurisdictionId);
-      if (lead) return lead;
-      const level = a.jurisdictionId === FEDERAL ? "federal" : "state";
-      if (!canActOn(level, a.area)) return `${a.area} is not a ${level} power`;
-      budget.used.add(key);
-      return null;
+      const lead = jurisdictionExists(game, a.jurisdictionId) ?? leadsGovernment(game, a.partyId, a.jurisdictionId);
+      return lead ?? areaAllowed(a.jurisdictionId, a.area) ?? once(budget, `priority:${a.jurisdictionId}`, "setting the priority");
     }
     case "adjustBudget": {
-      const key = `budget:${a.jurisdictionId}`;
-      if (budget.used.has(key)) return "budget already adjusted this quarter";
-      const problem = leadsGovernment(game, a.partyId, a.jurisdictionId) ?? checkBudgetRatios(game, a);
-      if (problem) return problem;
-      budget.used.add(key);
-      return null;
+      const problem = jurisdictionExists(game, a.jurisdictionId) ?? leadsGovernment(game, a.partyId, a.jurisdictionId) ?? checkBudgetRatios(game, a);
+      return problem ?? once(budget, `budget:${a.jurisdictionId}`, "adjusting the budget");
     }
-    case "campaign": {
-      if (!game.states[a.stateId]) return `unknown state ${a.stateId}`;
-      if (!contestsState(party, a.stateId)) return `${party.shortName} does not contest ${a.stateId}`;
+    case "campaign":
+    case "criticismCampaign": {
+      if (a.type === "campaign") {
+        if (!game.states[a.stateId]) return `unknown state ${a.stateId}`;
+        if (!contestsState(party, a.stateId)) return `${party.shortName} does not contest ${a.stateId}`;
+      } else {
+        const problem = inOpposition(game, a.partyId, a.jurisdictionId) ?? areaAllowed(a.jurisdictionId, a.area);
+        if (problem) return problem;
+      }
       if (a.amount > budget.cash) return `insufficient funds (available $${Math.floor(budget.cash)})`;
       budget.cash -= a.amount;
       return null;
     }
-    case "fundraise": {
-      if (budget.used.has("fundraise")) return "already fundraised this quarter";
-      budget.used.add("fundraise");
-      return null;
+    case "fundraise":
+      return once(budget, "fundraise", "fundraising");
+    case "proposeGovernment": {
+      if (a.terms.formateurId !== a.partyId) return "a party can only propose a government it leads the talks for";
+      return validateTerms(game, a.terms, "formation") ?? once(budget, `propose:${a.terms.jurisdictionId}`, "proposing a government");
     }
+    case "respondToOffer":
+      return checkPendingOffer(game, a) ?? once(budget, `respond:${a.agreementId}`, "answering this offer");
+    case "withdrawFromGovernment": {
+      const gov = governmentOf(game, a.jurisdictionId);
+      if (!gov || gov.status !== "active") return `there is no active ${a.jurisdictionId} government`;
+      if (gov.leadPartyId === a.partyId) return "the lead party cannot withdraw from its own government";
+      if (!gov.partyIds.includes(a.partyId) && !gov.supportPartyIds.includes(a.partyId)) return "not part of this government";
+      return once(budget, `withdraw:${a.jurisdictionId}`, "withdrawing");
+    }
+    case "renegotiate": {
+      if (a.terms.formateurId !== a.partyId) return "the lead party must lead a renegotiation";
+      const problem = leadsGovernment(game, a.partyId, a.terms.jurisdictionId) ?? validateTerms(game, a.terms, "renegotiation");
+      return problem ?? once(budget, `renegotiate:${a.terms.jurisdictionId}`, "renegotiating");
+    }
+    case "introduceBill":
+      return checkBill(game, a) ?? once(budget, `bill:${a.jurisdictionId}`, "introducing a bill");
+    case "proposeAmendment":
+      return checkAmendment(game, a) ?? once(budget, `amend:${a.billId}`, "amending this bill");
+    case "setWhip":
+      return checkWhip(game, a);
+    case "tableMotion":
+      return checkMotion(game, a) ?? once(budget, `motion:${a.jurisdictionId}`, "tabling a motion");
+    case "askQuestion": {
+      const problem = inOpposition(game, a.partyId, a.jurisdictionId) ?? areaAllowed(a.jurisdictionId, a.area);
+      return problem ?? once(budget, `question:${a.jurisdictionId}`, "asking a question");
+    }
+    case "scrutinizeSpending":
+      return inOpposition(game, a.partyId, a.jurisdictionId) ?? once(budget, `scrutiny:${a.jurisdictionId}`, "scrutinising spending");
+    case "appointShadowCabinet":
+      return checkShadowCabinet(game, a) ?? once(budget, `shadow:${a.jurisdictionId}`, "appointing a shadow cabinet");
+    case "changeLeader":
+      return checkLeader(game, a) ?? once(budget, "leader", "changing leader");
   }
 }
 
@@ -91,12 +243,12 @@ export function canonicalOrder(actions: readonly Action[]): Action[] {
 
 export function validateActions(game: GameState, submitted: readonly unknown[]): ActionOutcome[] {
   const budgets = new Map<PartyId, PartyBudget>();
-  const parsed: ActionOutcome[] = [];
+  const outcomes: ActionOutcome[] = [];
   const valid: Action[] = [];
   for (const raw of submitted) {
     const result = ActionSchema.safeParse(raw);
-    if (result.success) valid.push(result.data);
-    else parsed.push({ status: "rejected", action: raw as Action, reason: `invalid action: ${result.error.issues[0]?.message ?? "malformed"}` });
+    if (result.success) valid.push(result.data as Action);
+    else outcomes.push({ status: "rejected", action: raw as Action, reason: `invalid action: ${result.error.issues[0]?.message ?? "malformed"}` });
   }
 
   for (const action of canonicalOrder(valid)) {
@@ -107,13 +259,13 @@ export function validateActions(game: GameState, submitted: readonly unknown[]):
     }
     const problem = checkAction(game, action, budget);
     if (problem) {
-      parsed.push({ status: "rejected", action, reason: problem });
+      outcomes.push({ status: "rejected", action, reason: problem });
     } else {
-      budget.count += 1;
-      parsed.push({ status: "applied", action });
+      if (!FREE_ACTIONS.has(action.type)) budget.count += 1;
+      outcomes.push({ status: "applied", action });
     }
   }
-  return parsed;
+  return outcomes;
 }
 
 /** A player may only submit actions on behalf of their own party. */

@@ -96,6 +96,12 @@ export interface Party {
   cash: number;
   /** Attitude towards other parties, -100..100. Drives coalition formation. */
   relations: Record<PartyId, number>;
+  /** Public credibility, 0..100. Raised by effective scrutiny, lowered by broken promises and disunity. */
+  credibility: number;
+  /** Share of MPs who follow the whip even when their faction disagrees, 0..1. */
+  discipline: number;
+  /** Shadow ministers by jurisdiction, then portfolio. Only meaningful while in opposition. */
+  shadowCabinets: Record<JurisdictionId, Record<string, PoliticianId>>;
 }
 
 export interface Politician {
@@ -112,6 +118,8 @@ export interface Politician {
   charisma: number;
   /** 0..100 */
   integrity: number;
+  /** 0..100. How strongly the politician wants top office; drives coalition demands. */
+  ambition: number;
   factionId: string;
 }
 
@@ -133,18 +141,206 @@ export interface CabinetPost {
   partyId: PartyId;
 }
 
+/** Budget direction agreed for the term, percentage points of GDP. */
+export interface BudgetCommitment {
+  spendingChange: number;
+  taxChange: number;
+}
+
+/** The terms a formateur puts to potential partners. Everything else in an agreement is derived. */
+export interface AgreementTerms {
+  jurisdictionId: JurisdictionId;
+  /** Party that assembled the proposal. */
+  formateurId: PartyId;
+  /** Party that provides the head of government (its leader in that jurisdiction). Must be governing. */
+  headPartyId: PartyId;
+  /** Parties in cabinet, formateur included. */
+  governingPartyIds: PartyId[];
+  /** Parties outside cabinet that promise confidence and supply. */
+  supportPartyIds: PartyId[];
+  /** Every portfolio, assigned to a governing party. */
+  portfolios: Record<string, PartyId>;
+  /** Common government programme: 1–4 policy areas, in order. */
+  priorities: PolicyArea[];
+  budget: BudgetCommitment;
+  /** Policy concession granted to each support party in return for confidence and supply. */
+  supportConcessions: Record<PartyId, PolicyArea>;
+  /** How long the agreement runs, in quarters (at most until the next scheduled election). */
+  durationQuarters: number;
+}
+
+export interface CoalitionAgreement extends AgreementTerms {
+  id: string;
+  signedTurn: number;
+  /** Seats of every participating party when signed. */
+  seats: Record<PartyId, number>;
+}
+
 export interface Government {
+  id: string;
   jurisdictionId: JurisdictionId;
   /** Prime Minister (federal) or Chief Minister (state). */
   headId: PoliticianId;
   leadPartyId: PartyId;
-  /** All governing parties, lead party included. */
+  /** All governing parties, lead party first. */
   partyIds: PartyId[];
+  /** Parties providing confidence and supply from outside cabinet. */
+  supportPartyIds: PartyId[];
+  /** Whether governing and support parties together hold a majority. */
   kind: "majority" | "minority";
+  /** A caretaker government stays in office during formation but cannot legislate or change budgets. */
+  status: "active" | "caretaker";
   cabinet: CabinetPost[];
   formedTurn: number;
+  agreement: CoalitionAgreement;
   /** The government's current headline priority. */
   priority: PolicyArea | null;
+  /** Satisfaction of each junior partner and support party with the arrangement, 0..100. */
+  partnerSatisfaction: Record<PartyId, number>;
+}
+
+export type GovernmentEndReason =
+  | "election"
+  | "noConfidence"
+  | "lostConfidenceVote"
+  | "budgetDefeat"
+  | "replaced";
+
+/** Permanent record of a government, kept after it ends. */
+export interface GovernmentRecord {
+  governmentId: string;
+  jurisdictionId: JurisdictionId;
+  leadPartyId: PartyId;
+  partyIds: PartyId[];
+  supportPartyIds: PartyId[];
+  headId: PoliticianId;
+  agreementId: string;
+  formedTurn: number;
+  /** Turn it became caretaker or was replaced; null while active. */
+  endedTurn: number | null;
+  endReason: GovernmentEndReason | null;
+  /** Coalition changes during its life (withdrawals, renegotiations). */
+  changes: Array<{ turn: number; description: string }>;
+}
+
+/** Government formation in progress after an election or a collapse. */
+export interface Formation {
+  startedTurn: number;
+  /** Quarters spent forming so far. */
+  rounds: number;
+  /** Proposals waiting for a human party's answer; they lapse after one quarter. */
+  pendingOffers: PendingOffer[];
+  /**
+   * Human parties that turned down (or left unanswered) an offer from a
+   * formateur in these talks. That formateur does not court them again until the next talks.
+   */
+  rebuffs: Array<{ formateurId: PartyId; partyId: PartyId }>;
+}
+
+export interface PendingOffer {
+  agreement: CoalitionAgreement;
+  /** Human-controlled parties whose answer is awaited. */
+  awaiting: PartyId[];
+  madeTurn: number;
+}
+
+// --- Parliament ---------------------------------------------------------------
+
+export type BillStatus = "draft" | "introduced" | "debate" | "amendments" | "vote" | "enacted" | "rejected" | "lapsed";
+
+/** What a bill does once implemented. Figures are per quarter unless stated. */
+export interface BillEffects {
+  /** One-off change in the spending ratio at implementation, pp of GDP. */
+  spendingChange: number;
+  /** One-off change in the revenue ratio at implementation, pp of GDP. */
+  revenueChange: number;
+  indicator: keyof SocialIndicators | null;
+  /** Index points gained per quarter while in effect. */
+  indicatorGain: number;
+  /** Annualised growth contribution, pp, while in effect. */
+  growthEffect: number;
+  /** Quarters the indicator and growth effects last. */
+  durationQuarters: number;
+}
+
+export type AmendmentKind = "scaleDown" | "expand" | "delay";
+
+export interface Amendment {
+  partyId: PartyId;
+  kind: AmendmentKind;
+  passed: boolean | null;
+}
+
+export type VoteChoice = "yes" | "no" | "abstain";
+
+export interface PartyVote {
+  partyId: PartyId;
+  whip: VoteChoice;
+  yes: number;
+  no: number;
+  abstain: number;
+}
+
+export interface VoteResult {
+  turn: number;
+  yes: number;
+  no: number;
+  abstain: number;
+  passed: boolean;
+  byParty: PartyVote[];
+}
+
+export interface Bill {
+  id: string;
+  templateId: string;
+  title: string;
+  description: string;
+  jurisdictionId: JurisdictionId;
+  kind: "government" | "private" | "budget";
+  sponsorPartyId: PartyId;
+  /** Minister responsible (government bills) or the sponsoring member. */
+  responsibleId: PoliticianId;
+  area: PolicyArea;
+  /** Policy position of the bill, used for voting and public reaction. */
+  ideology: Ideology;
+  effects: BillEffects;
+  /** Annual fiscal impact on the budget balance, $ (positive = costs money). */
+  fiscalImpact: number;
+  benefits: string[];
+  disadvantages: string[];
+  implementationTurn: number;
+  status: BillStatus;
+  introducedTurn: number;
+  statusHistory: Array<{ turn: number; status: BillStatus; note?: string }>;
+  amendments: Amendment[];
+  vote: VoteResult | null;
+}
+
+/** An enacted bill whose effects are scheduled or running. */
+export interface EnactedPolicy {
+  billId: string;
+  jurisdictionId: JurisdictionId;
+  area: PolicyArea;
+  effects: BillEffects;
+  startTurn: number;
+}
+
+export type MotionKind = "noConfidence" | "confidence" | "opposition" | "inquiry";
+
+export interface Motion {
+  id: string;
+  kind: MotionKind;
+  jurisdictionId: JurisdictionId;
+  partyId: PartyId;
+  /** Policy area for opposition motions and inquiries. */
+  area: PolicyArea | null;
+  /** Government the motion concerns; it lapses if that government is gone. */
+  governmentId: string;
+  tabledTurn: number;
+  status: "tabled" | "passed" | "defeated" | "lapsed";
+  vote: VoteResult | null;
+  /** For inquiries: turn the report is due. */
+  reportTurn: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -221,6 +417,7 @@ export interface State {
   approval: number;
   assembly: Legislature;
   government: Government | null;
+  formation: Formation | null;
   nextElectionTurn: number;
   /** Current vote intention of every party contesting this state, summing to 1. */
   support: Record<PartyId, number>;
@@ -231,6 +428,7 @@ export interface State {
 export interface Federal {
   parliament: Legislature;
   government: Government | null;
+  formation: Formation | null;
   /** Approval of the federal government, %. */
   approval: number;
   nextElectionTurn: number;
@@ -253,7 +451,34 @@ export type Action =
       taxChange: number;
     }
   | { type: "campaign"; partyId: PartyId; stateId: StateId; amount: number }
-  | { type: "fundraise"; partyId: PartyId };
+  | { type: "fundraise"; partyId: PartyId }
+  // --- Government formation and coalition management
+  | { type: "proposeGovernment"; partyId: PartyId; terms: AgreementTerms }
+  | { type: "respondToOffer"; partyId: PartyId; agreementId: string; accept: boolean }
+  /** A junior partner leaves cabinet, or a support party ends confidence and supply. */
+  | { type: "withdrawFromGovernment"; partyId: PartyId; jurisdictionId: JurisdictionId }
+  /** The lead party proposes revised terms to its partners. */
+  | { type: "renegotiate"; partyId: PartyId; terms: AgreementTerms }
+  // --- Parliament
+  | { type: "introduceBill"; partyId: PartyId; jurisdictionId: JurisdictionId; templateId: string }
+  | { type: "proposeAmendment"; partyId: PartyId; billId: string; kind: AmendmentKind }
+  | { type: "setWhip"; partyId: PartyId; target: WhipTarget; choice: VoteChoice }
+  | { type: "tableMotion"; partyId: PartyId; jurisdictionId: JurisdictionId; kind: MotionKind; area: PolicyArea | null }
+  // --- Opposition and party leadership
+  | { type: "askQuestion"; partyId: PartyId; jurisdictionId: JurisdictionId; area: PolicyArea }
+  | { type: "scrutinizeSpending"; partyId: PartyId; jurisdictionId: JurisdictionId }
+  | { type: "criticismCampaign"; partyId: PartyId; jurisdictionId: JurisdictionId; area: PolicyArea; amount: number }
+  /** Appoint a shadow cabinet; null appointments means "best available for each portfolio". */
+  | { type: "appointShadowCabinet"; partyId: PartyId; jurisdictionId: JurisdictionId; appointments: Record<string, PoliticianId> | null }
+  | { type: "changeLeader"; partyId: PartyId; politicianId: PoliticianId };
+
+export type ActionType = Action["type"];
+
+/** What a whip instruction applies to: a bill, a motion, or any investiture vote in a jurisdiction this quarter. */
+export type WhipTarget =
+  | { kind: "bill"; billId: string }
+  | { kind: "motion"; motionId: string }
+  | { kind: "investiture"; jurisdictionId: JurisdictionId };
 
 export type ActionOutcome =
   | { status: "applied"; action: Action }
@@ -277,8 +502,35 @@ export type GameEvent =
       jurisdictionId: JurisdictionId;
       leadPartyId: PartyId;
       partyIds: PartyId[];
+      supportPartyIds: PartyId[];
       governmentKind: Government["kind"];
-    };
+    }
+  | { kind: "formationStarted"; turn: number; jurisdictionId: JurisdictionId; reason: string }
+  | { kind: "offerMade"; turn: number; jurisdictionId: JurisdictionId; agreementId: string; formateurId: PartyId; awaiting: PartyId[] }
+  | { kind: "offerDeclined"; turn: number; jurisdictionId: JurisdictionId; agreementId: string; partyId: PartyId; reason: string }
+  | { kind: "investitureVote"; turn: number; jurisdictionId: JurisdictionId; agreementId: string; formateurId: PartyId; result: VoteResult }
+  | { kind: "governmentFell"; turn: number; jurisdictionId: JurisdictionId; governmentId: string; reason: GovernmentEndReason }
+  | { kind: "coalitionWithdrawal"; turn: number; jurisdictionId: JurisdictionId; partyId: PartyId; role: "partner" | "support" }
+  | { kind: "renegotiation"; turn: number; jurisdictionId: JurisdictionId; partyId: PartyId; accepted: boolean; detail: string }
+  | { kind: "snapElectionCalled"; turn: number; jurisdictionId: JurisdictionId; electionTurn: number }
+  | { kind: "billIntroduced"; turn: number; billId: string }
+  | { kind: "amendmentVote"; turn: number; billId: string; partyId: PartyId; amendment: AmendmentKind; result: VoteResult }
+  | { kind: "billVote"; turn: number; billId: string; result: VoteResult }
+  | { kind: "motionTabled"; turn: number; motionId: string }
+  | { kind: "motionVote"; turn: number; motionId: string; result: VoteResult }
+  | { kind: "rebellion"; turn: number; partyId: PartyId; subject: string; rebels: number }
+  | {
+      kind: "parliamentaryActivity";
+      turn: number;
+      jurisdictionId: JurisdictionId;
+      partyId: PartyId;
+      activity: "question" | "scrutiny" | "criticism" | "debate" | "inquiryReport" | "motionCarried";
+      area: PolicyArea | null;
+      /** Positive: damaging to the government. Negative: backfired on the party. */
+      impact: number;
+      summary: string;
+    }
+  | { kind: "leaderChanged"; turn: number; partyId: PartyId; politicianId: PoliticianId };
 
 /** Headline figures recorded every turn, so history survives without full snapshots. */
 export interface IndicatorSnapshot {
@@ -301,7 +553,7 @@ export interface TurnRecord {
   indicators: IndicatorSnapshot;
 }
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;
@@ -318,5 +570,11 @@ export interface GameState {
   federal: Federal;
   states: Record<StateId, State>;
   elections: ElectionResult[];
+  bills: Record<string, Bill>;
+  motions: Record<string, Motion>;
+  /** Enacted bills with scheduled or running effects. */
+  policies: EnactedPolicy[];
+  /** Every government since the start, including the current ones. */
+  governmentHistory: GovernmentRecord[];
   history: TurnRecord[];
 }

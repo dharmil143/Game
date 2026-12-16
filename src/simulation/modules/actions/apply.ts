@@ -1,7 +1,9 @@
 import { PARAMS } from "../../config/parameters.js";
 import { must } from "../../core/math.js";
-import { FEDERAL, type Action } from "../../model/types.js";
-import { governmentOf } from "../../selectors.js";
+import { portfoliosFor } from "../../config/powers.js";
+import { FEDERAL, type Action, type GameState, type JurisdictionId, type PartyId, type PoliticianId } from "../../model/types.js";
+import { governmentOf, jurisdictionIds, levelOf } from "../../selectors.js";
+import { headIdFor, ministerPool } from "../coalition/agreement.js";
 import type { TurnContext } from "../../turn/context.js";
 
 /** Fundraising yield for a party with the given membership. */
@@ -42,5 +44,55 @@ export function applyAction(ctx: TurnContext, action: Action): void {
       must(next.parties, action.partyId).cash += fundraisingYield(must(prev.parties, action.partyId).members);
       return;
     }
+    case "criticismCampaign":
+      must(next.parties, action.partyId).cash -= action.amount;
+      return;
+    case "appointShadowCabinet":
+      must(next.parties, action.partyId).shadowCabinets[action.jurisdictionId] =
+        action.appointments ?? defaultShadowCabinet(next, action.partyId, action.jurisdictionId);
+      return;
+    case "changeLeader":
+      changeLeader(ctx, action.partyId, action.politicianId);
+      return;
+    // Formation, coalition changes, legislation, motions and scrutiny are
+    // processed by the parliament phases, which read ctx.accepted.
+    default:
+      return;
   }
+}
+
+/** Best available politician for every portfolio. */
+export function defaultShadowCabinet(game: GameState, partyId: PartyId, j: JurisdictionId): Record<string, PoliticianId> {
+  const pool = ministerPool(game, partyId, j).map((p) => p.id);
+  const out: Record<string, PoliticianId> = {};
+  for (const portfolio of portfoliosFor(levelOf(j))) {
+    const next = pool.shift();
+    if (next) out[portfolio] = next;
+  }
+  return out;
+}
+
+/**
+ * Change a party's leader. The new leader's faction is pleased, the others
+ * less so. If the party leads the federal government, the new leader becomes
+ * Prime Minister.
+ */
+function changeLeader(ctx: TurnContext, partyId: PartyId, politicianId: PoliticianId): void {
+  const party = must(ctx.next.parties, partyId);
+  const newLeader = must(ctx.next.politicians, politicianId);
+  if (party.deputyLeaderId === politicianId) party.deputyLeaderId = party.leaderId;
+  party.leaderId = politicianId;
+  if (party.scope === "regional" && party.homeStateId) party.stateLeaderIds[party.homeStateId] = politicianId;
+  for (const f of party.factions) {
+    f.satisfaction = Math.max(0, Math.min(100, f.satisfaction + (f.id === newLeader.factionId ? 10 : -5)));
+  }
+  for (const j of jurisdictionIds(ctx.next)) {
+    const gov = governmentOf(ctx.next, j);
+    if (gov?.leadPartyId !== partyId || headIdFor(ctx.next, partyId, j) !== politicianId) continue;
+    const head = gov.cabinet[0];
+    gov.cabinet = gov.cabinet.filter((c, i) => i === 0 || c.politicianId !== politicianId);
+    if (head) head.politicianId = politicianId;
+    gov.headId = politicianId;
+  }
+  ctx.events.push({ kind: "leaderChanged", turn: ctx.turn, partyId, politicianId });
 }

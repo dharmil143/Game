@@ -9,8 +9,20 @@ export { ActionSchema } from "./modules/actions/schema.js";
 export { validateActions } from "./modules/actions/validate.js";
 export { decideForParty } from "./modules/npc/decide.js";
 export { formCoalition, coalitionSeats, ideologyDistance } from "./modules/coalition/formCoalition.js";
+export { draftTerms, validateTerms, responsibilities, allowedPriorities, ministerPool, headIdFor, portfolioCount } from "./modules/coalition/agreement.js";
+export {
+  assessTerms, assessAll, applyDemand, counterProposal, startNegotiation, responses, acceptCounter, endNegotiation,
+  type Assessment, type Demand, type NegotiationSession,
+} from "./modules/coalition/negotiation.js";
+export { bestProposal, investitureVote, confidenceSeats } from "./modules/coalition/formation.js";
+export { billStance, createBill, amendedBill } from "./modules/parliament/bills.js";
+export { conductVote, rebelsIn } from "./modules/parliament/voting.js";
+export { noConfidenceStance } from "./modules/parliament/motions.js";
+export { areaPerformance, questionImpact, scrutinyImpact, deficitRatio } from "./modules/parliament/opposition.js";
+export { BILL_TEMPLATES, billTemplate } from "./config/bills.js";
+export { portfoliosFor, portfolioForArea, PORTFOLIO_AREAS } from "./config/powers.js";
 export { dhondt } from "./modules/elections/apportionment.js";
-export { processTurn, processTurns, npcActions, PHASES, type TurnResult, type TurnOptions } from "./turn/processTurn.js";
+export { processTurn, processTurns, npcActions, humanParties, PHASES, type TurnResult, type TurnOptions } from "./turn/processTurn.js";
 export { checkInvariants } from "./invariants.js";
 export { serializeGame, deserializeGame } from "./persistence/save.js";
 export { turnToDate } from "./core/calendar.js";

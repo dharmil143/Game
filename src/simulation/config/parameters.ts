@@ -68,6 +68,8 @@ export const PARAMS = {
     /** Approval points per index point of change in public-service indicators. */
     indicatorEffect: 0.3,
     approvalNoiseSd: 1.0,
+    /** Most approval parliamentary events can move in one quarter (soft cap). */
+    parliamentaryCap: 2,
     /** New governments start with this approval bonus. */
     honeymoon: 5,
     /** Log-odds change of a governing party per approval point change (lead / partner). */
@@ -80,6 +82,8 @@ export const PARAMS = {
     campaignEffect: 0.12,
     /** Quarterly pull of support towards the baseline, in log-odds. */
     supportReversion: 0.04,
+    /** Log-odds per quarter from credibility: credibilityEffect × (credibility − 50) / 50. */
+    credibilityEffect: 0.02,
     supportNoiseSd: 0.03,
     /** Election-day polling error, log-odds standard deviation. */
     electionNoiseSd: 0.04,
@@ -108,6 +112,9 @@ export const PARAMS = {
     /** Faction satisfaction: quarterly reversion to 60, bonus while governing. */
     factionReversion: 0.1,
     factionGoverningBonus: 1,
+    /** Credibility (0..100): quarterly reversion towards its resting level, as the public's memory fades. */
+    credibilityReversion: 0.1,
+    restingCredibility: 50,
   },
   coalition: {
     /** Partners further than this from the formateur (ideology distance) refuse. */
@@ -122,8 +129,111 @@ export const PARAMS = {
     surplusWeight: 0.5,
     relationWeight: 0.3,
   },
+  parliament: {
+    /** A bill's policy term: supportThreshold − ideological distance. */
+    policyBase: 0.6,
+    manifestoBonus: 0.25,
+    /** Governing parties back government bills (coalition discipline). */
+    governmentBillBonus: 0.5,
+    agreementPriorityBonus: 0.25,
+    /** Penalty when a bill runs against the coalition's budget commitment. */
+    budgetCommitmentPenalty: 0.4,
+    supportPartyBonus: 0.2,
+    supplyBonus: 0.8,
+    /** Opposition scepticism of government bills. */
+    oppositionPenalty: 0.25,
+    sponsorBonus: 1.0,
+    /** Weight of the bill's popularity among the party's own voters. */
+    electoralWeight: 0.5,
+    /** A party whips yes above +threshold, no below −threshold, abstains between. */
+    whipThreshold: 0.08,
+    /** Rebels = seats × faction strength × (1 − discipline) × min(1, |faction view| × dissentScale) × mood. */
+    dissentScale: 2,
+    /** Quarters from introduction to implementation, by default. */
+    implementationLag: 2,
+    amendmentDelay: 3,
+    /** Credibility lost per 10 % of a party's MPs rebelling. */
+    rebellionCredibilityCost: 2,
+    /** Log-odds shift per unit of (bill popularity × salience × net yes share) for a party's vote. */
+    voteConsequence: 0.6,
+  },
+  confidence: {
+    /** Quarters of formation without a government before a snap election. */
+    maxFormationRounds: 3,
+    /** No snap election when a regular election is this close (quarters). */
+    snapElectionMinGap: 2,
+    /** Investiture: yes when acceptability > yesAbove, abstain when > abstainAbove. */
+    investitureYesAbove: 0.35,
+    investitureAbstainAbove: 0.0,
+    /** No-confidence: an opposition party votes yes when its appetite exceeds this. */
+    noConfidenceThreshold: 0.1,
+  },
+  stability: {
+    restingSatisfaction: 60,
+    reversion: 0.08,
+    /** Satisfaction lost per quarter per unit of ideological distance beyond 0.3 from the government centre. */
+    compatibilityCost: 8,
+    /** Satisfaction per enacted bill in the partner's own manifesto areas / per bill it opposed. */
+    deliveryGain: 2,
+    disagreementCost: 5,
+    /** Satisfaction per quarter per pp the partner polls above (below) its last election result. */
+    pollSensitivity: 2.5,
+    /** Satisfaction per approval point above 45. */
+    approvalSensitivity: 0.1,
+    /** Satisfaction per 100 points of relations with the lead party. */
+    relationSensitivity: 1,
+    /** NPC junior partners walk out below this; support parties below supportWithdrawal. */
+    partnerWithdrawal: 25,
+    supportWithdrawal: 20,
+    /** The lead party tries renegotiating when a partner is below this. */
+    renegotiateBelow: 38,
+    renegotiationBoost: 20,
+    withdrawalCredibilityCost: 3,
+    withdrawalRelationCost: 30,
+    /** Quarterly reversion of every relation towards its configured (historical) value. */
+    relationReversion: 0.03,
+  },
+  negotiation: {
+    /** Value of staying in opposition, which an offer must beat. */
+    oppositionValue: 0.4,
+    /** Value a support party must get from a confidence-and-supply deal. */
+    supportReservation: 0.05,
+    officeWeight: 0.8,
+    headOfGovernmentBonus: 0.4,
+    priorityWeight: 0.15,
+    ideologyWeight: 1.0,
+    budgetWeight: 0.3,
+    relationWeight: 0.3,
+    juniorCost: 0.1,
+    /** Penalty for a larger party serving under a smaller one, scaled by its leader's ambition. */
+    subordinationCost: 0.6,
+    supportBase: 0.25,
+    concessionValue: 0.3,
+    /**
+     * Each failed formation round lowers every party's reservation by this much:
+     * the longer talks drag on, the costlier opposition and a snap election look.
+     */
+    formationPressure: 0.15,
+    /** Each failed round also widens the formateur's partner search by this ideological distance. */
+    searchWidening: 0.15,
+  },
+  opposition: {
+    /** Approval points per unit of question impact. */
+    questionApproval: 1,
+    questionCredibility: 4,
+    backfireCredibility: 2,
+    /** Deficit (fraction of GDP) considered acceptable when scrutinising spending. */
+    federalDeficitLimit: 0.03,
+    stateDeficitLimit: 0.015,
+    criticismEffect: 6,
+    inquiryQuarters: 2,
+    inquiryApproval: 3,
+    motionApproval: 1,
+    /** Log-odds gained by the questioning party per unit of impact. */
+    supportPerImpact: 0.02,
+  },
   actions: {
-    maxActionsPerParty: 3,
+    maxActionsPerParty: 4,
     /** Largest change in a budget ratio per action, pp of GDP. */
     maxBudgetChange: 1.0,
     /** Allowed range for budget ratios. */

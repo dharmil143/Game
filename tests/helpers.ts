@@ -18,3 +18,26 @@ export function canonical(value: unknown): string {
 export function reversed<T>(record: Record<string, T>): Record<string, T> {
   return Object.fromEntries(Object.entries(record).reverse());
 }
+
+import { draftTerms } from "../src/simulation/modules/coalition/agreement.js";
+import { endGovernment, installGovernment } from "../src/simulation/modules/government/formGovernment.js";
+import type { GameState as G, PartyId } from "../src/simulation/index.js";
+
+/** Replace the federal seat distribution (parties not listed get 0). Must total 200. */
+export function setFederalSeats(game: G, seats: Record<PartyId, number>): void {
+  const all: Record<PartyId, number> = {};
+  for (const p of Object.keys(game.parties)) all[p] = seats[p] ?? 0;
+  const total = Object.values(all).reduce((a, b) => a + b, 0);
+  if (total !== game.federal.parliament.totalSeats) throw new Error(`seats total ${total}`);
+  game.federal.parliament.seats = all;
+}
+
+/** Install a federal government directly from default terms. */
+export function installFederal(game: G, formateur: PartyId, partners: PartyId[] = [], support: PartyId[] = []): void {
+  installGovernment(game, draftTerms(game, "federal", formateur, partners, support), game.turn);
+}
+
+/** Put the federal government into formation, as after an election. */
+export function openFederalFormation(game: G): void {
+  endGovernment(game, "federal", "election", game.turn);
+}

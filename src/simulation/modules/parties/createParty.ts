@@ -40,8 +40,13 @@ export function definitionFromConfig(c: PartyConfig): PartyDefinition {
     factions: c.factions.map((f) => ({ ...f, ideology: { ...f.ideology }, satisfaction: 60 })),
     members: c.members,
     cash: c.cash,
+    credibility: STARTING_CREDIBILITY,
+    discipline: c.discipline,
+    shadowCabinets: {},
   };
 }
+
+export const STARTING_CREDIBILITY = 55;
 
 // --- Player-founded parties ---------------------------------------------------
 
@@ -82,12 +87,15 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
       shortName: def.shortName,
       scope: def.scope,
       homeStateId: def.homeStateId,
-      contestsFederalElections: def.scope === "national",
+      contestsFederalElections: true,
       ideology: def.ideology,
       manifesto: { priorities: def.priorities, fiscalStance: def.fiscalStance },
       factions: [{ id: `${def.id}-founders`, name: "Founders", ideology: def.ideology, strength: 1, satisfaction: 70 }],
       members: NEW_PARTY.members,
       cash: NEW_PARTY.cash,
+      credibility: 50,
+      discipline: 0.85,
+      shadowCabinets: {},
     },
     sortedKeys(game.states),
   );

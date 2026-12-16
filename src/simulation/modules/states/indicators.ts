@@ -11,7 +11,7 @@ import type { PolicyArea, SocialIndicators } from "../../model/types.js";
 import { statesOf } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 
-const AREA_TO_INDICATOR: Partial<Record<PolicyArea, keyof SocialIndicators>> = {
+export const AREA_TO_INDICATOR: Partial<Record<PolicyArea, keyof SocialIndicators>> = {
   education: "education",
   healthcare: "health",
   regionalInfrastructure: "infrastructure",

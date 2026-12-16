@@ -7,6 +7,7 @@ import {
   partyStatus,
   processTurn,
   processTurns,
+  npcActions,
   validateActions,
   type Action,
 } from "../src/simulation/index.js";
@@ -52,10 +53,10 @@ describe("action validation", () => {
   });
 
   it("enforces the per-quarter action limit", () => {
-    const four: Action[] = ["northland", "eastland", "westland", "riverland"].map((stateId) => ({
+    const five: Action[] = ["northland", "eastland", "westland", "riverland", "southland"].map((stateId) => ({
       type: "campaign", partyId: "lib", stateId, amount: 1000,
     }));
-    expect(statusOf(validateActions(game, four))).toEqual(["applied", "applied", "applied", "rejected"]);
+    expect(statusOf(validateActions(game, five))).toEqual(["applied", "applied", "applied", "applied", "rejected"]);
   });
 
   it("rejects campaigns the party cannot pay for", () => {
@@ -87,9 +88,23 @@ describe("the player's party follows the same rules as NPC parties", () => {
   it("evolves identically whichever party the human controls", () => {
     // With the NPC logic playing every party, which party is flagged as the
     // player must make no difference at all.
-    const asSdp = processTurns(newGame("parity", { kind: "existing", partyId: "sdp" }), 12, () => [], { autopilot: true });
-    const asCu = processTurns(newGame("parity", { kind: "existing", partyId: "cu" }), 12, () => [], { autopilot: true });
+    // 18 quarters covers the first federal election and the coalition talks after it.
+    const asSdp = processTurns(newGame("parity", { kind: "existing", partyId: "sdp" }), 18, () => [], { autopilot: true });
+    const asCu = processTurns(newGame("parity", { kind: "existing", partyId: "cu" }), 18, () => [], { autopilot: true });
     expect(canonical({ ...asCu, playerPartyId: "" })).toBe(canonical({ ...asSdp, playerPartyId: "" }));
+  });
+
+  it("gives a human who plays exactly as the NPC would the same result as autopilot", () => {
+    // Outside coalition talks (where humans answer offers in person), submitting the
+    // NPC's own choices for the player's party must change nothing.
+    let manual = newGame("parity", { kind: "existing", partyId: "lib" });
+    let auto = manual;
+    for (let q = 0; q < 8; q++) {
+      const choices = npcActions(manual, true).filter((a) => a.partyId === "lib");
+      manual = processTurn(manual, choices).state;
+      auto = processTurn(auto, [], { autopilot: true }).state;
+    }
+    expect(canonical(manual)).toBe(canonical(auto));
   });
 
   it("validates a player action exactly like the same NPC action", () => {
