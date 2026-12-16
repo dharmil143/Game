@@ -12,7 +12,10 @@
  *               on the department stays at the agreed level. If the state cuts
  *               it, the grant is suspended until the spending is restored: a
  *               state cannot spend federal money without meeting the terms.
- * endTurn       the programme ends; each member's increase is reversed once.
+ * endTurn       the programme ends; each member's increase is reversed once,
+ *               as far as it remains: a state that has since cut below its
+ *               condition R loses only min(c, max(0, spending − (R − c))), so
+ *               it never ends below its pre-programme level on this account.
  *
  * Accounting: the grant is a federal transfer and state income, counted once
  * each (grants.ts). Only the state's spending is a purchase, so no output is
@@ -157,7 +160,11 @@ export function processProgrammes(ctx: TurnContext): void {
     if (!isRunningProgramme(p)) continue;
     if (turn > p.endTurn) {
       for (const part of p.participants) {
-        if (part.status === "member" || part.status === "suspended") applyBudgetChanges(budgetOf(next, part.stateId), { [p.department]: -commitment(p) }, {});
+        if (part.status !== "member" && part.status !== "suspended") continue;
+        const budget = budgetOf(next, part.stateId);
+        const c = commitment(p) / 100;
+        const remaining = Math.min(c, Math.max(0, (budget.spending[p.department] ?? 0) - (part.requiredSpending - c)));
+        applyBudgetChanges(budget, { [p.department]: -remaining * 100 }, {});
       }
       p.endedTurn = turn;
       ctx.events.push({ kind: "programmeEnded", turn, programmeId: p.id });

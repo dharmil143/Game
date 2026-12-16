@@ -84,9 +84,14 @@ export function grievance(game: GameState, partyId: PartyId, stateId: StateId, p
       ? { credible: true, reason: "the policy runs against what the state government stands for" }
       : { credible: false, reason: "the policy is close to the state government's own views" };
   }
-  const nationalPop = statesOf(game).reduce((a, s) => a + s.economy.population, 0);
-  const average = game.federal.budget.accounts.transfers / nationalPop;
-  if (state.budget.accounts.transfers / state.economy.population < average) return { credible: true, reason: "the state receives less per resident than the average" };
+  // Equalisation gives richer states less per resident by design, so receiving less than
+  // average is a grievance only for a state that is also poorer than average.
+  const states = statesOf(game);
+  const nationalPop = states.reduce((a, s) => a + s.economy.population, 0);
+  const nationalGdp = states.reduce((a, s) => a + s.economy.gdp, 0);
+  const poorer = state.economy.gdp / state.economy.population < nationalGdp / nationalPop;
+  const shortchanged = state.budget.accounts.transfers / state.economy.population < game.federal.budget.accounts.transfers / nationalPop;
+  if (poorer && shortchanged) return { credible: true, reason: "a poorer state receives less per resident than the average" };
   if (deficitRatio(game, stateId) > 0.02) return { credible: true, reason: "the state's finances are under strain" };
   if (game.crises.some((c) => c.status !== "resolved" && c.jurisdictionId === stateId && federalVerdict(c, game.turn) < 0)) {
     return { credible: true, reason: "the federation ignored a request for help" };

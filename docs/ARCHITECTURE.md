@@ -411,15 +411,17 @@ and the levels interact. Equations are in the headers of `parties/branches.ts`,
   base set by party ties, with shocks from programmes, assistance, ignored
   requests and challenges. Negative relations cost the federal government
   approval in proportion to population. `challengeFederal` raises a funding
-  grievance or refuses a federal policy in a shared area (`resistedBy`, so the
+  grievance (a poorer-than-average state receiving less than average per
+  resident, a deficit above 2%, or an ignored request for help) or refuses a federal policy in a shared area (`resistedBy`, so the
   policy stops reaching that state). A credible challenge helps the state
   government and hurts the federal one; an unfounded one backfires.
 - **National consequences** (`elections/consequences.ts`): a state election swing
   moves the party's support in other states (momentum) and its credibility, both
-  scaled by the state's population share. Repeated setbacks within two years cost
+  scaled by the state's population share. Repeated setbacks (falls of 4+ points) within 8 quarters, this one included, cost
   faction satisfaction and can force a leadership change. Popular state
   governments add credibility. State scandals spill over at 0.3. Credibility from
-  state opposition and rebellions is weighted by `nationalWeight`.
+  state opposition and rebellions is weighted by `nationalWeight`. All state
+  elections due in a quarter are held before their consequences apply.
 
 ## Key decisions (and alternatives considered)
 

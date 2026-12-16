@@ -6,7 +6,7 @@
  *   momentum     support elsewhere shifts by momentum × s / 100 × size (log-odds)
  *   credibility  += swingCredibility × s × size
  *   setbacks     a fall of at least setbackSwing points is a setback; with n
- *                setbacks within setbackWindow quarters (this one included) and
+ *                setbacks within setbackWindow (8) quarters, this one included, and
  *                n ≥ 2, the leadership is blamed: faction satisfaction −
  *                setbackFaction × (n − 1), credibility − setbackCredibility × (n − 1)
  * Nothing happens without a swing, so there is no bonus for simply winning;
@@ -38,7 +38,7 @@ export function stateElectionConsequences(ctx: TurnContext, result: ElectionResu
       if (n >= 2) {
         for (const f of party.factions) f.satisfaction = clamp(f.satisfaction - S.setbackFaction * (n - 1), 0, 100);
         party.credibility = clamp(party.credibility - S.setbackCredibility * (n - 1), 0, 100);
-        detail = `${n} state setbacks in two years: the leadership is under pressure`;
+        detail = `${n} state setbacks within ${S.setbackWindow} quarters: the leadership is under pressure`;
       } else detail = "a setback for the party";
     } else if (swing >= S.setbackSwing) detail = "momentum for the party nationally";
     if (detail) ctx.events.push({ kind: "stateElectionVerdict", turn: ctx.turn, stateId: result.jurisdictionId, partyId: p, swing, detail });

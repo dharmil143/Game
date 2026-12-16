@@ -13,6 +13,7 @@ import {
   federalSupportIn,
   getScenario,
   governmentOf,
+  grievance,
   nationalSupport,
   nationalWeight,
   partyStatus,
@@ -33,6 +34,7 @@ import {
 } from "../src/simulation/index.js";
 import { runStateElection, noNoise } from "../src/simulation/modules/elections/election.js";
 import { stateElectionConsequences } from "../src/simulation/modules/elections/consequences.js";
+import { runScheduledElections } from "../src/simulation/modules/elections/scheduled.js";
 import { endGovernment } from "../src/simulation/modules/government/formGovernment.js";
 import { applyImpact } from "../src/simulation/modules/parliament/opposition.js";
 import { createTurnContext } from "../src/simulation/turn/context.js";
@@ -241,6 +243,37 @@ describe("federal-state relations", () => {
     expect(targetedGrants(h)[state.id] ?? 0).toBe(0);
   });
 
+  it("at expiry reverses only what remains of a suspended member's commitment", () => {
+    const { g, programme } = programmeGame();
+    const state = statesOf(g).find((s) => s.government?.status === "active" && s.government.leadPartyId === g.playerPartyId)!;
+    const before = budgetOf(g, state.id).spending.health ?? 0;
+    let h = play(g, [{ type: "answerProgramme", partyId: g.playerPartyId, programmeId: programme.id, stateId: state.id, accept: true }]).state;
+    const c = (programme.grant * 100 + programme.match) / 100;
+    // The state cuts half the commitment, so it is suspended; then the programme ends.
+    h.states[state.id]!.budget.spending.health = before + c / 2;
+    h = play(h).state;
+    expect(h.programmes[0]!.participants.find((x) => x.stateId === state.id)!.status).toBe("suspended");
+    h.programmes[0]!.endTurn = h.turn;
+    const spendingBefore = budgetOf(h, state.id).spending.health ?? 0;
+    h = play(h).state;
+    expect(h.programmes[0]!.endedTurn).toBe(h.turn);
+    // Only the half still in place is removed: back to the pre-programme level, never below it.
+    const removed = spendingBefore - (budgetOf(h, state.id).spending.health ?? 0);
+    expect(removed).toBeCloseTo(c / 2, 9);
+    expect(budgetOf(h, state.id).spending.health ?? 0).toBeCloseTo(before, 9);
+  });
+
+  it("refuses an answer submitted after the invitation has lapsed, and leaves the programme unchanged", () => {
+    const { g, programme } = programmeGame();
+    const state = statesOf(g).find((s) => s.government?.status === "active" && s.government.leadPartyId === g.playerPartyId)!;
+    const lapsed = play(g).state; // no answer: declined
+    const spending = budgetOf(lapsed, state.id).spending.health;
+    const r = play(lapsed, [{ type: "answerProgramme", partyId: g.playerPartyId, programmeId: programme.id, stateId: state.id, accept: true }]);
+    expect(r.record.actions.find((a) => a.action.type === "answerProgramme")!.status).toBe("rejected");
+    expect(r.state.programmes[0]!.participants.find((x) => x.stateId === state.id)!.status).toBe("declined");
+    expect(budgetOf(r.state, state.id).spending.health).toBe(spending);
+  });
+
   it("rejects answers from anyone but the state government, and after the answer quarter", () => {
     const { g, programme } = programmeGame();
     const state = statesOf(g)[0]!;
@@ -293,6 +326,42 @@ describe("federal-state relations", () => {
     expect(challengeImpact(fine, lead, state.id, null)).toBeLessThan(0);
   });
 
+  it("refuses a challenge to a federal policy that expires in the quarter it would be decided", () => {
+    const g = newGame();
+    const state = statesOf(g).find((s) => s.government?.status === "active" && !g.federal.government!.partyIds.includes(s.government.leadPartyId))!;
+    const policy = {
+      billId: "bill-expiring", title: "Expiring act", jurisdictionId: "federal", area: "healthcare" as const,
+      effects: { category: "healthcare" as const, spending: {}, taxes: {}, targets: {}, sectors: {}, services: { health: 0.05 }, rampQuarters: 0, durationQuarters: 4 },
+      enactedTurn: g.turn - 5, startTurn: g.turn - 3, atEnactment: { gdp: 0, unemployment: 0, deficitToGdp: 0, serviceQuality: null }, cumulativeCost: 0, resistedBy: [] as string[],
+    };
+    g.policies.push(policy);
+    const lead = state.government!.leadPartyId;
+    expect(challengeProblem(g, lead, state.id, policy.billId)).toMatch(/expired/);
+    g.playerPartyId = lead;
+    const r = processTurn(g, [{ type: "challengeFederal", partyId: lead, stateId: state.id, policyId: policy.billId }]);
+    const outcome = r.record.actions.find((a) => a.action.type === "challengeFederal")!;
+    expect(outcome.status === "rejected" && outcome.reason).toMatch(/expired/);
+    expect(r.state.policies.find((p) => p.billId === policy.billId)!.resistedBy).toEqual([]);
+  });
+
+  it("finds a funding grievance only where a poorer state is short-changed, not in equalisation itself", () => {
+    const g = newGame();
+    const perCapita = (s: { economy: { gdp: number; population: number } }) => s.economy.gdp / s.economy.population;
+    const ranked = [...statesOf(g)].sort((a, b) => perCapita(b) - perCapita(a));
+    const rich = ranked[0]!.id;
+    const poor = ranked.at(-1)!.id;
+    const calm = structuredClone(g);
+    calm.crises = [];
+    for (const s of statesOf(calm)) s.budget.accounts.deficit = 0;
+    const avg = calm.federal.budget.accounts.transfers / statesOf(calm).reduce((a, s) => a + s.economy.population, 0);
+    // The richest state receives below average per resident, as equalisation intends: no grievance.
+    calm.states[rich]!.budget.accounts.transfers = 0.5 * avg * calm.states[rich]!.economy.population;
+    expect(grievance(calm, "sdp", rich, null).credible).toBe(false);
+    // The poorest state receiving below average is a grievance.
+    calm.states[poor]!.budget.accounts.transfers = 0.5 * avg * calm.states[poor]!.economy.population;
+    expect(grievance(calm, "sdp", poor, null).credible).toBe(true);
+  });
+
   it("refuses challenges from a party in the federal government", () => {
     const g = newGame();
     const state = statesOf(g).find((s) => s.government && g.federal.government!.partyIds.includes(s.government.leadPartyId));
@@ -317,6 +386,24 @@ describe("national consequences of state elections", () => {
     expect(effect(big!.id, 0.08)).toBeGreaterThan(0);
     expect(effect(big!.id, -0.08)).toBeLessThan(0);
     expect(effect(big!.id, 0)).toBeCloseTo(0, 12);
+  });
+
+  it("holds same-quarter state elections independently of each other and of state order", () => {
+    const g = run(newGame(), 2);
+    const [a, b] = statesOf(g).map((s) => s.id);
+    const elect = (due: string[]) => {
+      const ctx = createTurnContext(g, config);
+      for (const s of statesOf(ctx.next)) s.nextElectionTurn = due.includes(s.id) ? ctx.turn : ctx.turn + 10;
+      runScheduledElections(ctx);
+      return ctx.next;
+    };
+    const both = elect([a!, b!]);
+    const onlyB = elect([b!]);
+    const votesIn = (game: GameState, id: string) => game.elections.filter((e) => e.jurisdictionId === id).at(-1)!.votes;
+    // B's result is the same whether or not A (earlier in state order) voted in the same quarter.
+    expect(canonical(votesIn(both, b!))).toBe(canonical(votesIn(onlyB, b!)));
+    // And A's momentum still reaches B's support afterwards.
+    expect(canonical(both.states[b!]!.support)).not.toBe(canonical(onlyB.states[b!]!.support));
   });
 
   it("blames the leadership for repeated state setbacks", () => {

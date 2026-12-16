@@ -1,5 +1,6 @@
 import { PARAMS } from "../../config/parameters.js";
 import { lastTwoElections, partiesOf, statesOf } from "../../selectors.js";
+import type { ElectionResult } from "../../model/types.js";
 import type { TurnContext } from "../../turn/context.js";
 import { statePriorities } from "../parties/branches.js";
 import { applyElectionResult } from "./applyResult.js";
@@ -9,7 +10,9 @@ import { runFederalElection, runStateElection, type VoteNoise } from "./election
 /**
  * Hold every election that falls due this turn. Federal and state calendars
  * are independent. Before a state election each branch renews its state
- * manifesto; after it, the result has national consequences (consequences.ts).
+ * manifesto. Every state election due this quarter is held before any of their
+ * national consequences (consequences.ts) apply, so two states voting in the
+ * same quarter do not affect each other's result, whatever their order.
  */
 export function runScheduledElections(ctx: TurnContext): void {
   const { next, turn, config } = ctx;
@@ -19,6 +22,7 @@ export function runScheduledElections(ctx: TurnContext): void {
     const result = runFederalElection(next, config, noise);
     ctx.events.push(...applyElectionResult(next, result, turn, config.country.federalTermQuarters));
   }
+  const held: Array<{ result: ElectionResult; previous: ElectionResult | undefined }> = [];
   for (const state of statesOf(next)) {
     if (state.nextElectionTurn > turn) continue;
     for (const party of partiesOf(next)) {
@@ -29,6 +33,7 @@ export function runScheduledElections(ctx: TurnContext): void {
     const previous = lastTwoElections(next, state.id).latest;
     const result = runStateElection(next, state, config, noise);
     ctx.events.push(...applyElectionResult(next, result, turn, term));
-    stateElectionConsequences(ctx, result, previous);
+    held.push({ result, previous });
   }
+  for (const { result, previous } of held) stateElectionConsequences(ctx, result, previous);
 }
