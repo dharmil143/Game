@@ -51,6 +51,7 @@ import { serviceFunding, settledSatisfaction } from "../services/update.js";
 import { departmentsFor } from "../../config/powers.js";
 import { noNoise, runStateElection } from "../elections/election.js";
 import { initialBranches } from "../parties/branches.js";
+import { perceivedPositions, policyShares } from "../opinion/appeal.js";
 import { fillVacancies, initialiseCareers } from "../politicians/careers.js";
 import { relationsBase } from "../federal-state/relations.js";
 import { seatLegislature } from "../elections/applyResult.js";
@@ -133,6 +134,7 @@ function buildStates(config: ScenarioConfig, parties: readonly Party[]): Record<
       support: {},
       baselineSupport: {},
       structuralSupport: {},
+      policyAnchor: {},
       federalLean: {},
       federalRelations: 0,
     };
@@ -280,6 +282,7 @@ export function initializeWorld(options: InitOptions): GameState {
 
   const states = buildStates(config, partyList);
   regionalSupport(config, partyList, states);
+  for (const st of Object.values(states)) st.policyAnchor = policyShares(st.demographics, config.groups, perceivedPositions(parties, sortedKeys(st.support)));
 
   const federalSeats = emptySeats(partyList);
   for (const pc of config.parties) federalSeats[pc.id] = pc.initialFederalSeats;

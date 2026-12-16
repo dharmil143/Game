@@ -25,6 +25,7 @@ import { answerProblem, proposeProblem } from "../federal-state/programmes.js";
 import { challengeProblem } from "../federal-state/relations.js";
 import { challengeLeaderProblem, endorseProblem, resignProblem } from "../parties/leadership.js";
 import { concessionProblem } from "../parties/factions.js";
+import { positionProblem } from "../parties/positioning.js";
 import { selectionProblem, slateOutcome } from "../parties/candidates.js";
 import { campaignRoom } from "../parties/finance.js";
 import { appointProblem, organizeCost, organizeProblem } from "../parties/organizing.js";
@@ -93,6 +94,8 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "resignLeader":
     case "negotiateFaction":
     case "setDiscipline":
+    case "reposition":
+    case "emphasise":
     case "appointOfficial":
     case "proposeProgramme":
     case "respondToOffer":
@@ -360,6 +363,10 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       return resignProblem(game, a.partyId) ?? once(budget, "leadership", "acting on the leadership");
     case "negotiateFaction":
       return concessionProblem(game, a.partyId, a.factionId, a.concession) ?? once(budget, `faction:${a.factionId}`, "negotiating with this faction");
+    case "reposition":
+      return positionProblem(game, a.partyId, { kind: "reposition", axis: a.axis, direction: a.direction }) ?? once(budget, "position", "changing the party's positioning");
+    case "emphasise":
+      return positionProblem(game, a.partyId, { kind: "emphasise", area: a.area }) ?? once(budget, "position", "changing the party's positioning");
     case "setDiscipline":
       return (party.whipRegime === a.regime ? `the whip is already ${a.regime}` : null) ?? once(budget, "discipline", "changing discipline");
     case "appointOfficial":

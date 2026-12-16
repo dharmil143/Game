@@ -313,6 +313,8 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
   switch (a.type) {
     case "campaign": return `campaigned in ${a.stateId} (${money(a.amount)})`;
     case "fundraise": return "held a fundraising drive";
+    case "reposition": return `moved the party line ${a.direction > 0 ? "up" : "down"} the ${a.axis} axis`;
+    case "emphasise": return `made ${a.area} the party's headline issue`;
     case "setPriority": return `set the ${place(g, a.jurisdictionId)} government priority to ${a.area}`;
     case "adjustBudget": return `adjusted the ${place(g, a.jurisdictionId)} budget across the board (spending ${signed(a.spendingChange, 1)}pp, revenue ${signed(a.taxChange, 1)}pp of GDP)`;
     case "adjustSpending": return `changed ${place(g, a.jurisdictionId)} ${a.department} spending by ${signed(a.change, 2)}pp of GDP`;
@@ -391,6 +393,7 @@ export function describeEvent(g: GameState, e: GameEvent): string {
       const seats = r ? Object.entries(r.seats).filter(([, v]) => v > 0).sort(([, a], [, b]) => b - a).map(([p, v]) => `${short(g, p)} ${v}`).join(", ") : "";
       return `🗳  ${place(g, e.jurisdictionId)} election: ${seats}`;
     }
+    case "positioning": return `🧭 ${short(g, e.partyId)}: ${e.detail}${e.flipped ? " (seen as a flip-flop)" : ""}`;
     case "governmentFormed":
       return `🏛  New ${place(g, e.jurisdictionId)} government: ${parties(g, e.partyIds)} (${e.governmentKind})${e.supportPartyIds.length ? `, supported by ${parties(g, e.supportPartyIds)}` : ""}`;
     case "formationStarted": return `⏳ ${place(g, e.jurisdictionId)}: coalition talks begin (${e.reason})`;

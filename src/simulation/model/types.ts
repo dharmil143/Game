@@ -165,6 +165,8 @@ export interface Party {
   homeStateId: StateId | null;
   contestsFederalElections: boolean;
   ideology: Ideology;
+  /** Where voters believe the party stands: follows `ideology` with a lag (parties/factions.ts). */
+  perceived: Ideology;
   manifesto: Manifesto;
   factions: Faction[];
   leaderId: PoliticianId;
@@ -712,6 +714,11 @@ export interface State {
    */
   structuralSupport: Record<PartyId, number>;
   /**
+   * Policy shares (opinion/appeal.ts) of the opening position, or of the position when the latest
+   * party was founded: the reference against which a repositioning moves the normal vote.
+   */
+  policyAnchor: Record<PartyId, number>;
+  /**
    * How much more (log-odds) the state's voters favour each party in federal
    * elections than in state elections. Federal vote intention in the state is
    * support × exp(lean), renormalised over federal parties (selectors.ts).
@@ -812,6 +819,8 @@ export type Action =
   /** Concede to a faction: adopt its top priority, or consult it. */
   | { type: "negotiateFaction"; partyId: PartyId; factionId: string; concession: FactionConcession }
   | { type: "setDiscipline"; partyId: PartyId; regime: WhipRegime }
+  | { type: "reposition"; partyId: PartyId; axis: "economic" | "social"; direction: 1 | -1 }
+  | { type: "emphasise"; partyId: PartyId; area: PolicyArea }
   /** Appoint the deputy leader or a party official. */
   | { type: "appointOfficial"; partyId: PartyId; post: OfficialPost | "deputy"; politicianId: PoliticianId }
   | { type: "selectCandidates"; partyId: PartyId; jurisdictionId: JurisdictionId; approach: SelectionApproach }
@@ -905,6 +914,7 @@ export type GameEvent =
   | { kind: "leadershipChallenge"; turn: number; partyId: PartyId; challengerId: PoliticianId | null; incumbentId: PoliticianId | null; reason: string }
   | { kind: "leadershipElection"; turn: number; partyId: PartyId; winnerId: PoliticianId; incumbentId: PoliticianId | null; shares: Record<PoliticianId, number> }
   | { kind: "leaderResigned"; turn: number; partyId: PartyId; politicianId: PoliticianId; interimId: PoliticianId; reason: string }
+  | { kind: "positioning"; turn: number; partyId: PartyId; move: "reposition" | "emphasise"; detail: string; flipped: boolean }
   | { kind: "factionDeal"; turn: number; partyId: PartyId; factionId: string; concession: FactionConcession; detail: string }
   | { kind: "candidatesSelected"; turn: number; partyId: PartyId; jurisdictionId: JurisdictionId; approach: SelectionApproach; quality: number; disputedBy: string | null; automatic: boolean }
   | { kind: "careerChange"; turn: number; partyId: PartyId; politicianId: PoliticianId; role: string; started: boolean }
@@ -968,7 +978,7 @@ export interface PartyLedger {
   organising: number;
 }
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;

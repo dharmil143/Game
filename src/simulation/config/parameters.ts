@@ -147,6 +147,38 @@ export const PARAMS = {
     /** Total policy efficiency gains are capped at this. */
     efficiencyCap: 0.5,
   },
+  /** Policy appeal: how voters choose on parties' positions (modules/opinion/appeal.ts). */
+  appeal: {
+    /** Utility lost per unit of ideological distance between a group and a party. */
+    distanceWeight: 3,
+    /** Utility from a manifesto that addresses all of a group's priorities. */
+    issueWeight: 1.2,
+    /** Credit for a manifesto area the party's factions do not champion (a borrowed issue). */
+    borrowedIssue: 0.6,
+    /** Log-odds the normal vote moves per log change in policy share, and its limit. */
+    effect: 0.7,
+    maxShift: 0.8,
+    /** Quarterly share of the gap between a party's position and voters' perception that is closed. */
+    perceptionLag: 0.15,
+  },
+  /** Electoral positioning (modules/parties/positioning.ts). */
+  positioning: {
+    /** Movement of the party line per reposition. */
+    step: 0.1,
+    /** Quarters between moves, and the window in which reversing one is a flip-flop. */
+    cooldown: 4,
+    flipWindow: 12,
+    flipCredibility: 5,
+    /** Faction satisfaction points per unit of distance a move brings the line closer to (or takes it from) the faction. */
+    factionShock: 40,
+    /** NPCs: points of vote per unit of faction strain, and per point of credibility. */
+    strainWeight: 15,
+    credibilityWeight: 0.15,
+    /** NPCs move only for at least this many points of vote. */
+    npcMinGain: 0.25,
+    /** Chance an NPC with a worthwhile move makes it in a given quarter. */
+    npcChance: 0.5,
+  },
   opinion: {
     /**
      * Reaction of a demographic group with concern weight 1 (modules/opinion/groups.ts),

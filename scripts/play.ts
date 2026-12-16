@@ -19,7 +19,13 @@ import {
   allowedPriorities,
   applyDemand,
   BILL_TEMPLATES,
+  candidateMoves,
   canActOn,
+  factionReaction,
+  flipCost,
+  positionOutcome,
+  positionProblem,
+  movedIdeology,
   deserializeGame,
   draftTerms,
   endNegotiation,
@@ -461,6 +467,31 @@ async function whipMenu(g: GameState, j: JurisdictionId): Promise<Action | null>
   return { type: "setWhip", partyId: me, target: picked.target, choice };
 }
 
+async function positionMenu(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const groups = getScenario(g.scenarioId).groups;
+  const party = g.parties[me]!;
+  const options = candidateMoves(g, groups, me).map((move) => {
+    const o = positionOutcome(g, groups, me, move);
+    const problem = positionProblem(g, me, move);
+    const react = move.kind === "reposition" ? factionReaction(party, party.ideology, movedIdeology(party.ideology, move.axis, move.direction)) : {};
+    const unhappy = Object.entries(react).filter(([, v]) => v < -0.5).map(([f]) => f).join(", ");
+    const what = move.kind === "reposition" ? `Move ${move.axis} ${move.direction > 0 ? "right/conservative" : "left/liberal"}` : `Headline ${move.area}`;
+    const flip = flipCost(g, me, move);
+    return {
+      label: `${what}: eventual vote ${o.gain >= 0 ? "+" : ""}${o.gain.toFixed(2)} pts${unhappy ? `; irks ${unhappy}` : ""}${flip ? `; flip-flop costs ${flip} credibility` : ""}${problem ? ` — unavailable: ${problem}` : ""}`,
+      value: problem ? null : move,
+      gain: o.gain,
+    };
+  }).sort((a, b) => b.gain - a.gain);
+  console.log(`\nYour line: economic ${party.ideology.economic.toFixed(2)}, social ${party.ideology.social.toFixed(2)}; voters currently see ${party.perceived.economic.toFixed(2)}, ${party.perceived.social.toFixed(2)}. Headline issues: ${party.manifesto.priorities.join(", ")}.`);
+  const move = await choose("Positioning", [...options.map(({ label, value }) => ({ label, value })), { label: "Back", value: null }]);
+  if (!move) return null;
+  return move.kind === "reposition"
+    ? { type: "reposition", partyId: me, axis: move.axis, direction: move.direction }
+    : { type: "emphasise", partyId: me, area: move.area };
+}
+
 /** One line per policy option: category, budget cost, timeline, and whether it is already law. */
 function templateLabel(g: GameState, j: JurisdictionId, t: (typeof BILL_TEMPLATES)[number]): string {
   const cost = fiscalImpact(g, j, t.effects);
@@ -552,6 +583,7 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
     ] : []),
     ...(inGov && !leads ? [{ label: "Withdraw from the government", value: "withdraw" }] : []),
     { label: "Move an amendment to a bill", value: "amend" },
+    ...(j === "federal" ? [{ label: "Reposition the party or change its headline issue", value: "position" }] : []),
     ...(opposition ? [
       { label: "Ask questions of a minister", value: "question" },
       { label: "Scrutinise the government's budget", value: "scrutiny" },
@@ -573,6 +605,7 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
       return { type: "respondToOffer", partyId: me, agreementId: offer.agreement.id, accept };
     }
     case "whip": return whipMenu(g, j);
+    case "position": return positionMenu(g);
     case "bill": return billMenu(g, j);
     case "amend": return amendMenu(g, j);
     case "priority": return { type: "setPriority", partyId: me, jurisdictionId: j, area: await areaMenu(j) };
