@@ -11,6 +11,7 @@
  *          (junior partners that bleed support grow restless)
  *        + approvalSensitivity × (government approval − 45)
  *        + relationSensitivity × relation(lead party) / 100
+ *        − crisis strain (poorly handled crises, a dispute with this partner: events/crises.ts)
  * Low satisfaction makes NPC partners renegotiate, withdraw or vote against
  * the government on confidence. Breaking with a government (see breakWith)
  * collapses trust with its lead party. Nothing here is random.
@@ -21,6 +22,7 @@ import type { AgreementTerms, GameState, Government, JurisdictionId, PartyId, Vo
 import { approvalOf, governmentOf, ideologicalCentre, jurisdictionIds, lastElectionShare, mutualRelation, supportIn } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 import { ministerPool, validateTerms } from "./agreement.js";
+import { crisisStrain } from "../events/crises.js";
 import { ideologyDistance } from "./formCoalition.js";
 import { assessTerms } from "./negotiation.js";
 import { buildCabinet, governmentKind, INITIAL_PARTNER_SATISFACTION, noteChange, signAgreement } from "../government/formGovernment.js";
@@ -59,7 +61,8 @@ export function updateSatisfaction(ctx: TurnContext): void {
         S.disagreementCost * opposed +
         S.pollSensitivity * polls +
         S.approvalSensitivity * (approval - 45) +
-        (S.relationSensitivity * mutualRelation(ctx.next, gov.leadPartyId, p)) / 100;
+        (S.relationSensitivity * mutualRelation(ctx.next, gov.leadPartyId, p)) / 100 -
+        crisisStrain(ctx.next, j, p);
       gov.partnerSatisfaction[p] = clamp(s + delta, 0, 100);
     }
   }

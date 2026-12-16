@@ -13,7 +13,7 @@ consequences, and a CLI. There is no web interface yet.
 ```bash
 npm install
 npm run play                              # interactive: choose or found a party and play
-npm run scenario                          # scripted playthrough: form a government, pass and fund a health act, watch it phase in, fall, go into opposition
+npm run scenario                          # scripted playthrough: form a government, pass and fund a health act, watch it phase in, fall, go into opposition, handle crises
 npm run scenario -- --seed veridia        # same decisions, different world: other outcomes
 npm run simulate                          # opening position + one quarter, saved to saves/
 npm run simulate -- --turns 12 --autopilot --party cu --seed my-seed
@@ -53,6 +53,15 @@ The main menu's **Economy, budgets, services and policies** item shows:
   since enactment;
 - how each demographic group reacted last quarter.
 
+The **Crises, news and public attention** item lists running crises (where,
+status, severity, duration, attention, handling, responses), each crisis in full,
+the news, a political report and resolved events. **Respond to a crisis or take
+a stand** offers the responses your government can make, with each one's fit,
+cost and delay; in opposition it offers criticism, an alternative plan, a
+challenge to inadequate spending, or support, with the expected impact. Crises
+are never scripted: they emerge from the state of the economy, services and
+politics, plus each state's exposure to floods, droughts and storms.
+
 Policies take effect after a delay: a bill enacted in one quarter is prepared
 the next, starts the quarter after, and is felt from the one after that.
 
@@ -64,6 +73,6 @@ the country.
 ## Where things are
 
 - `src/simulation/`: standalone engine, no UI, database or network dependencies. Import from `src/simulation/index.ts`.
-- `scripts/`: CLI (`play.ts`, `scenario.ts`, `simulate.ts`, `render.ts`, `render-economy.ts`).
+- `scripts/`: CLI (`play.ts`, `scenario.ts`, `simulate.ts`, `render.ts`, `render-economy.ts`, `render-events.ts`).
 - `tests/`: Vitest suites.
 - `docs/ARCHITECTURE.md`: design, turn pipeline, parliamentary rules, equations and decisions.

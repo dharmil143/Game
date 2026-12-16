@@ -2,6 +2,10 @@
 import {
   approvalOf,
   assessTerms,
+  findCrisis,
+  severityLabel,
+  RESPONSES,
+  type CrisisMove,
   confidenceSeats,
   federalDebtToGdp,
   formationOf,
@@ -41,9 +45,10 @@ export const money = (v: number): string =>
 const millions = (v: number) => `${(v / 1e6).toFixed(2)}M`;
 const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 
-export function table(headers: string[], rows: string[][]): string {
+/** A plain-text table; columns in `left` (by default the first) are left-aligned, the rest right-aligned. */
+export function table(headers: string[], rows: string[][], left: readonly number[] = [0]): string {
   const widths = headers.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));
-  const line = (cells: string[]) => cells.map((c, i) => (i === 0 ? c.padEnd(widths[i]!) : c.padStart(widths[i]!))).join("  ");
+  const line = (cells: string[]) => cells.map((c, i) => (left.includes(i) ? c.padEnd(widths[i]!) : c.padStart(widths[i]!))).join("  ").trimEnd();
   return [line(headers), widths.map((w) => "─".repeat(w)).join("  "), ...rows.map(line)].join("\n");
 }
 
@@ -52,6 +57,21 @@ export function section(title: string): string {
 }
 
 export const short = (g: GameState, id: string) => g.parties[id]?.shortName ?? id;
+
+export const MOVE_LABELS: Record<CrisisMove, string> = {
+  criticise: "criticised the government",
+  alternative: "proposed an alternative response",
+  support: "backed the government",
+  challengeSpending: "challenged inadequate spending",
+};
+
+/** "Floods in Coastland", "Recession", "Corruption scandal (federal)". */
+export function crisisName(g: GameState, id: string): string {
+  const c = findCrisis(g, id);
+  if (!c) return id;
+  const where = c.stateIds.length === 1 ? ` in ${g.states[c.stateIds[0]!]?.name ?? c.stateIds[0]}` : c.jurisdictionId === "federal" ? "" : ` (${place(g, c.jurisdictionId)})`;
+  return `${c.title.toLowerCase()}${where}`;
+}
 
 const STATUS_LABELS: Record<PartyStatus, string> = {
   governing: "leads the government",
@@ -305,6 +325,8 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
     case "criticismCampaign": return `ran a ${money(a.amount)} campaign attacking the ${place(g, a.jurisdictionId)} government on ${a.area}`;
     case "appointShadowCabinet": return `appointed a ${place(g, a.jurisdictionId)} shadow cabinet`;
     case "changeLeader": return `changed leader to ${person(g, a.politicianId)}`;
+    case "respondToCrisis": return `responded to the ${crisisName(g, a.crisisId)}: ${RESPONSES[a.response].title.toLowerCase()}`;
+    case "crisisOpposition": return `${MOVE_LABELS[a.move]} on the ${crisisName(g, a.crisisId)}`;
   }
 }
 
@@ -346,6 +368,12 @@ export function describeEvent(g: GameState, e: GameEvent): string {
     case "parliamentaryActivity": return `🎙  ${short(g, e.partyId)} ${e.summary} (${place(g, e.jurisdictionId)}, impact ${signed(e.impact)})`;
     case "leaderChanged": return `👤 ${short(g, e.partyId)} has a new leader: ${person(g, e.politicianId)}`;
     case "policyMilestone": return `⚙  ${e.summary} (${place(g, g.bills[e.billId]?.jurisdictionId ?? "federal")})`;
+    case "crisisStarted": return `🚨 ${crisisName(g, e.crisisId)} (${severityLabel(e.severity)})`;
+    case "crisisChanged": return `🚨 ${crisisName(g, e.crisisId)} is ${e.to === "escalating" ? "escalating" : "stabilising"} (${severityLabel(e.severity)})`;
+    case "crisisResolved": return `✅ ${crisisName(g, e.crisisId)} is over: ${e.outcome}`;
+    case "crisisResponse": return `🛟 ${short(g, e.partyId)} (${place(g, e.jurisdictionId)}): ${RESPONSES[e.response].title.toLowerCase()} for the ${crisisName(g, e.crisisId)} — ${e.result}`;
+    case "crisisOpposition": return `📢 ${short(g, e.partyId)} ${MOVE_LABELS[e.move]} on the ${crisisName(g, e.crisisId)} (impact ${signed(e.impact)})`;
+    case "ministerResigned": return `🚪 ${person(g, e.politicianId)} (${short(g, e.partyId)}) resigned from the ${place(g, e.jurisdictionId)} cabinet`;
   }
 }
 
@@ -353,6 +381,7 @@ const jurisdictionOf = (g: GameState, e: GameEvent): JurisdictionId | null => {
   if ("jurisdictionId" in e) return e.jurisdictionId;
   if ("billId" in e) return g.bills[e.billId]?.jurisdictionId ?? null;
   if ("motionId" in e) return g.motions[e.motionId]?.jurisdictionId ?? null;
+  if ("crisisId" in e) return findCrisis(g, e.crisisId)?.jurisdictionId ?? null;
   return null;
 };
 

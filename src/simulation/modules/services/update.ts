@@ -11,7 +11,8 @@
  *   quality    Q' = Q + q·(K + pressure − Q) + priority
  *   expectation E' = E + e·(Q' − E)
  *   satisfaction S' = S + s·(50 + a·(Q' − E') + l·(Q' − 50) − S)
- * Pressures: unemployment above its natural rate erodes safety; growth of
+ * Pressures: running crises (events/crises.ts, e.g. a flood on infrastructure);
+ * unemployment above its natural rate erodes safety; growth of
  * polluting sectors (energy, manufacturing, ½ agriculture) erodes the
  * environment; a larger construction sector adds housing.
  *
@@ -27,6 +28,7 @@ import type { TurnContext } from "../../turn/context.js";
 import { departmentSpendingIn } from "../economy/fiscal.js";
 import { stateConfigOf } from "../economy/update.js";
 import { policyImpulse } from "../policies/effects.js";
+import { crisisServicePressure } from "../events/crises.js";
 
 const S = PARAMS.services;
 
@@ -92,7 +94,8 @@ export function updateServices(ctx: TurnContext): void {
       const target = clamp(sv.baselineCapacity * (1 + S.fundingElasticity * (funding / sv.baselineFunding - 1)), 0, 100);
       sv.capacity = sv.capacity + S.buildRate[service] * (target - sv.capacity);
       const priority = (statePriority === service ? S.priorityGain : 0) + (federalPriority === service ? S.priorityGain / 2 : 0);
-      sv.quality = clamp(sv.quality + S.qualityAdjustment * (sv.capacity + pressure(ctx, state, service) - sv.quality) + priority, 0, 100);
+      const strain = pressure(ctx, state, service) + crisisServicePressure(ctx.next, state.id, service, ctx.turn);
+      sv.quality = clamp(sv.quality + S.qualityAdjustment * (sv.capacity + strain - sv.quality) + priority, 0, 100);
       sv.expectation = sv.expectation + S.expectationAdjustment * (sv.quality - sv.expectation);
       const satisfactionTarget = 50 + S.satisfactionGap * (sv.quality - sv.expectation) + S.satisfactionLevel * (sv.quality - 50);
       sv.satisfaction = clamp(sv.satisfaction + S.satisfactionAdjustment * (satisfactionTarget - sv.satisfaction), 0, 100);

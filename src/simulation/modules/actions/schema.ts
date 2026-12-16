@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PARAMS } from "../../config/parameters.js";
 import { DepartmentSchema, PolicyAreaSchema } from "../../config/schema.js";
-import { FEDERAL_TAXES, STATE_TAXES } from "../../model/types.js";
+import { CRISIS_MOVES, FEDERAL_TAXES, RESPONSE_IDS, STATE_TAXES } from "../../model/types.js";
 
 const budgetChange = z.number().min(-PARAMS.actions.maxBudgetChange).max(PARAMS.actions.maxBudgetChange);
 const taxChange = z.number().min(-PARAMS.actions.maxTaxChange).max(PARAMS.actions.maxTaxChange);
@@ -53,4 +53,6 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("criticismCampaign"), partyId, jurisdictionId, area: PolicyAreaSchema, amount: money }),
   z.object({ type: z.literal("appointShadowCabinet"), partyId, jurisdictionId, appointments: z.record(z.string(), z.string()).nullable() }),
   z.object({ type: z.literal("changeLeader"), partyId, politicianId: z.string() }),
+  z.object({ type: z.literal("respondToCrisis"), partyId, crisisId: z.string(), response: z.enum(RESPONSE_IDS) }),
+  z.object({ type: z.literal("crisisOpposition"), partyId, crisisId: z.string(), move: z.enum(CRISIS_MOVES) }),
 ]);

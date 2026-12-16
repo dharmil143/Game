@@ -28,6 +28,16 @@ export {
 export { outputGap, nationalOutputGap, targetPolicyRate } from "./modules/economy/update.js";
 export { serviceFunding, serviceEfficiency, nationalService, serviceDisparity, AREA_TO_SERVICE } from "./modules/services/update.js";
 export { policyStage, policyStrength, policyImpulse, inForceIn, serviceQualityIn } from "./modules/policies/effects.js";
+export { EVENT_DEFINITIONS, RESPONSES, eventDefinition, type EventDefinition, type ResponseDefinition } from "./config/events.js";
+export {
+  committedMitigation, crisisImpulse, crisisMoveImpact, crisisMoveProblem, crisisGroupResponses, crisisServicePressure, crisisStrain,
+  definitionOf, effectiveSeverity, federalVerdict, findCrisis, isRunning, mitigation, relevance, requestedAssistance, responseProblem,
+  responseSpending, severityLabel, spendingMitigation, verdict,
+} from "./modules/events/crises.js";
+export { blocked, chanceOf, crisesByJurisdiction, placesFor, pressureAt, pressureOf, readMetric, unresolved } from "./modules/events/triggers.js";
+export { emergencyGrants } from "./modules/events/grants.js";
+export { crisisDecisions } from "./modules/events/npc.js";
+export { mediaProfile, newsOf, politicalReport, recentNews, type MediaProfile, type NewsItem } from "./modules/events/news.js";
 export { dhondt } from "./modules/elections/apportionment.js";
 export { processTurn, processTurns, npcActions, humanParties, PHASES, type TurnResult, type TurnOptions } from "./turn/processTurn.js";
 export { checkInvariants } from "./invariants.js";

@@ -10,7 +10,12 @@
  *   III. a policy the player's government passes and pays for, and its delayed
  *        economic, service and political consequences, quarter by quarter,
  *   IV.  governing against a coalition partner until parliamentary support is lost,
- *   V.   life in opposition, while the economy and the enacted policy carry on.
+ *   V.   life in opposition, while the economy and the enacted policy carry on,
+ *   VI.  the crises of the period: economic, state emergencies and scandals,
+ *        how the governments responded, the opposition's stands and the news.
+ * Crises are never scripted: they emerge from the simulation. Each quarter the
+ * SDP's crisis decisions (responses in government, stands in opposition) come
+ * from the same function NPC parties use, submitted as player actions.
  * Invariants are checked after every quarter. Outcomes are not scripted: with
  * the default seed the SDP ends in opposition; with others it may be re-elected
  * or end up a junior partner.
@@ -30,7 +35,9 @@ import {
   policyStrength,
   bestProposal,
   checkInvariants,
+  crisisDecisions,
   draftTerms,
+  getScenario,
   initializeWorld,
   investitureVote,
   npcActions,
@@ -58,6 +65,7 @@ import {
   statusLabel,
 } from "./render.js";
 import { renderBudget, renderGroupResponses, renderPolicies } from "./render-economy.js";
+import { renderCrisis, renderEventHistory, renderNews, renderPoliticalReport } from "./render-events.js";
 
 const { values } = parseArgs({ options: { seed: { type: "string", default: "omega" } } });
 const ME = "sdp";
@@ -73,9 +81,16 @@ function isFederal(g: GameState, e: GameEvent): boolean {
   return e.kind === "rebellion" || e.kind === "leaderChanged";
 }
 
-/** Advance one quarter with the player's actions; print the player's outcomes and federal events. */
+const CRISIS_EVENTS = new Set(["crisisStarted", "crisisResolved", "crisisResponse", "crisisOpposition", "ministerResigned"]);
+const isCrisisAction = (a: Action) => a.type === "respondToCrisis" || a.type === "crisisOpposition";
+
+/**
+ * Advance one quarter with the player's actions, plus the SDP's crisis decisions unless the
+ * actions already include some; print the player's outcomes, federal events and crisis events.
+ */
 function advance(actions: Action[], opts: { quiet?: boolean } = {}): GameEvent[] {
-  const r = processTurn(game, actions);
+  const crisis = actions.some(isCrisisAction) ? [] : crisisDecisions(game, getScenario(game.scenarioId), game.parties[ME]!);
+  const r = processTurn(game, [...actions, ...crisis]);
   game = r.state;
   const problems = checkInvariants(game);
   if (problems.length) throw new Error(`Invariant violated in ${date(game)}:\n- ${problems.join("\n- ")}`);
@@ -85,7 +100,12 @@ function advance(actions: Action[], opts: { quiet?: boolean } = {}): GameEvent[]
     for (const o of r.record.actions.filter((x) => x.action.partyId === ME)) {
       say(`  You: ${describeAction(game, o.action)} ${o.status === "applied" ? "✓" : `✗ rejected: ${o.reason}`}`);
     }
-    for (const e of federal) if (e.kind !== "amendmentVote" || e.partyId === ME) say(`  ${describeEvent(game, e)}`);
+    for (const e of federal) if (!CRISIS_EVENTS.has(e.kind) && (e.kind !== "amendmentVote" || e.partyId === ME)) say(`  ${describeEvent(game, e)}`);
+  }
+  for (const e of r.record.events) {
+    if (e.kind === "crisisStarted" || e.kind === "crisisResolved" || e.kind === "ministerResigned" || ("partyId" in e && e.partyId === ME && CRISIS_EVENTS.has(e.kind))) {
+      say(`  ${opts.quiet ? `${r.record.date} ` : ""}${describeEvent(game, e)}`);
+    }
   }
   return federal;
 }
@@ -248,5 +268,21 @@ for (const r of game.governmentHistory.filter((h) => h.jurisdictionId === "feder
   say(`  ${span.padEnd(8)} ${r.partyIds.map((p) => short(game, p)).join("+")}${r.supportPartyIds.length ? ` (supported by ${r.supportPartyIds.map((p) => short(game, p)).join("+")})` : ""}` +
     ` — ${r.endReason ?? "in office"}${r.changes.length ? `; ${r.changes.map((c) => `q${c.turn}: ${c.description}`).join("; ")}` : ""}`);
 }
+// ─── VI. Crises, news and public attention ──────────────────────────────────────
+say(section("VI. Crises, news and public attention"));
+say("None of these crises was scripted: each was triggered by conditions in the simulation (a downturn, a weak" +
+  "\nintegrity record, a state's flood risk), lasted while those conditions held, and ended through responses or recovery.");
+const pick = (test: (c: GameState["crises"][number]) => boolean) =>
+  game.crises.filter(test).sort((a, b) => b.peakSeverity - a.peakSeverity)[0];
+const showcase = [
+  ["An economic crisis", pick((c) => c.category === "economic" || c.category === "international")],
+  ["A state emergency", pick((c) => c.category === "disaster" && c.jurisdictionId !== "federal")],
+  ["A political scandal", pick((c) => c.category === "political")],
+] as const;
+for (const [label, c] of showcase) say(c ? `\n${label}:${renderCrisis(game, c)}` : `\n${label}: none in this run (try another --seed).`);
+say(renderEventHistory(game));
+say(renderNews(game, 2));
+say(renderPoliticalReport(game));
+
 say(`\nCredibility: ${Object.values(game.parties).map((p) => `${p.shortName} ${Math.round(p.credibility)}`).join(", ")}`);
 say(`All invariants held for ${game.turn} quarters.`);

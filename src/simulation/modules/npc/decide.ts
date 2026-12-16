@@ -14,15 +14,17 @@
  *     (unless an election is near); lead parties renegotiate with an unhappy
  *     partner at most once a year.
  *  2. Formation: answer offers made to it; propose its best government.
- *  3. Government: set the priority, adjust the budget, legislate from the
+ *  3. Crises: governments respond to the crises they answer for; opposition
+ *     parties take a stand on one (events/npc.ts).
+ *  4. Government: set the priority, adjust the budget, legislate from the
  *     coalition programme when a bill is predicted to pass.
- *  4. Opposition: appoint a shadow cabinet; move no confidence when it would
+ *  5. Opposition: appoint a shadow cabinet; move no confidence when it would
  *     carry; amend government bills to its liking when an amendment would
  *     pass; open inquiries and introduce private bills against minority
  *     governments; question ministers on the government's weakest area;
  *     scrutinise spending when the deficit is high.
- *  5. Party: fundraise when low on cash, otherwise campaign.
- *  6. Leadership: after a heavy federal defeat out of government, replace the leader.
+ *  6. Party: fundraise when low on cash, otherwise campaign.
+ *  7. Leadership: after a heavy federal defeat out of government, replace the leader.
  */
 import { BILL_TEMPLATES } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
@@ -67,6 +69,7 @@ import { fiscalImpact } from "../economy/fiscal.js";
 import { AREA_TO_SERVICE } from "../services/update.js";
 import { inForceIn } from "../policies/effects.js";
 import { standing } from "../politicians/generate.js";
+import { crisisDecisions } from "../events/npc.js";
 
 const CASH_RESERVE = 400_000;
 const CAMPAIGN_SHARE = 0.3;
@@ -356,7 +359,7 @@ export function decideForParty(
   formationActions(game, party, plan);
   const leadership = leadershipAction(game, party);
   if (leadership) plan.counted.push(leadership);
-  plan.counted.push(...governmentActions(game, party, config), ...oppositionActions(game, config, party));
+  plan.counted.push(...crisisDecisions(game, config, party), ...governmentActions(game, party, config), ...oppositionActions(game, config, party));
 
   // Party work always keeps one slot.
   const own = partyActions(game, party, rng).slice(0, 1);

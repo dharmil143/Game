@@ -109,6 +109,8 @@ export const StateConfigSchema = z.object({
   services: z.record(ServiceSchema, z.number().min(0).max(100)),
   /** Share of state GDP produced by each sector (sums to 1). */
   sectors: z.record(SectorSchema, fraction),
+  /** Exposure to natural hazards (1 = average); drives floods, droughts and storms. */
+  hazards: z.object({ flood: weight, drought: weight, storm: weight }).default({ flood: 1, drought: 1, storm: 1 }),
   demographics: z.record(id, fraction),
 });
 
