@@ -52,11 +52,24 @@ describe("action validation", () => {
     expect(outcomes[0]).toMatchObject({ status: "rejected" });
   });
 
-  it("enforces the per-quarter action limit", () => {
-    const five: Action[] = ["northland", "eastland", "westland", "riverland", "southland"].map((stateId) => ({
+  it("enforces the per-quarter action limit in each jurisdiction", () => {
+    // Each state branch has its own small limit...
+    const three: Action[] = [1, 2, 3].map(() => ({ type: "campaign", partyId: "lib", stateId: "northland", amount: 1000 }));
+    expect(statusOf(validateActions(game, three))).toEqual(["applied", "applied", "rejected"]);
+    // ...so campaigns in different states do not compete with each other or with federal business.
+    const spread: Action[] = ["northland", "eastland", "westland", "riverland", "southland"].map((stateId) => ({
       type: "campaign", partyId: "lib", stateId, amount: 1000,
     }));
-    expect(statusOf(validateActions(game, five))).toEqual(["applied", "applied", "applied", "applied", "rejected"]);
+    expect(statusOf(validateActions(game, spread))).toEqual(["applied", "applied", "applied", "applied", "applied"]);
+    // Federal and party-wide business shares the national limit.
+    const federal: Action[] = [
+      { type: "fundraise", partyId: "lib" },
+      { type: "askQuestion", partyId: "lib", jurisdictionId: "federal", area: "healthcare" },
+      { type: "scrutinizeSpending", partyId: "lib", jurisdictionId: "federal" },
+      { type: "appointShadowCabinet", partyId: "lib", jurisdictionId: "federal", appointments: null },
+      { type: "tableMotion", partyId: "lib", jurisdictionId: "federal", kind: "inquiry", area: "healthcare" },
+    ];
+    expect(statusOf(validateActions(game, federal))).toEqual(["applied", "applied", "applied", "applied", "rejected"]);
   });
 
   it("rejects campaigns the party cannot pay for", () => {

@@ -3,7 +3,9 @@
  * here rather than stored, so it can never drift out of sync.
  */
 import { must, normalize, sortedKeys, sum } from "./core/math.js";
+import { streamFor } from "./core/rng.js";
 import { PARAMS } from "./config/parameters.js";
+import { canActOn } from "./config/powers.js";
 import type { DemographicGroup } from "./config/schema.js";
 import {
   FEDERAL,
@@ -260,13 +262,87 @@ export function nationalSupport(game: GameState): Record<PartyId, number> {
   return out;
 }
 
-/** A state's vote intention restricted to parties contesting federal elections. */
+/**
+ * Federal vote intention in a state: state support of parties that contest
+ * federal elections, shifted by the state's federal lean and renormalised.
+ * Federal and state intention move together but are not identical.
+ */
 export function federalSupportIn(game: GameState, state: State): Record<PartyId, number> {
   const raw: Record<PartyId, number> = {};
   for (const p of sortedKeys(state.support)) {
-    if (must(game.parties, p, "party").contestsFederalElections) raw[p] = must(state.support, p);
+    if (must(game.parties, p, "party").contestsFederalElections) raw[p] = must(state.support, p) * Math.exp(state.federalLean[p] ?? 0);
   }
   return normalize(raw);
+}
+
+/**
+ * How much a jurisdiction's politics weighs on a party's national standing
+ * (credibility): 1 federally, the state's population share in a state, so all
+ * the states together count about as much as federal politics.
+ */
+export function nationalWeight(game: GameState, jurisdictionId: JurisdictionId): number {
+  return jurisdictionId === FEDERAL ? 1 : must(populationWeights(game), jurisdictionId);
+}
+
+/** Members of a party's branch in a state: its members shared out by where its voters are. */
+export function branchMembers(game: GameState, partyId: PartyId, stateId: string): number {
+  const party = must(game.parties, partyId, "party");
+  const weight = (s: State) => (s.support[partyId] ?? 0) * s.economy.population;
+  const total = sum(statesOf(game).map(weight));
+  return total > 0 ? party.members * weight(must(game.states, stateId)) / total : 0;
+}
+
+/** What a party campaigns and governs on in a jurisdiction: its national manifesto federally, its branch's state manifesto in a state. */
+export function prioritiesIn(game: GameState, partyId: PartyId, jurisdictionId: JurisdictionId): PolicyArea[] {
+  const party = must(game.parties, partyId, "party");
+  if (jurisdictionId === FEDERAL) return party.manifesto.priorities;
+  return party.branches[jurisdictionId]?.priorities ?? party.manifesto.priorities.filter((a) => canActOn("state", a));
+}
+
+/** A published opinion poll: vote intention plus sampling error (federal: national intention). Derived, so never stored. */
+export function pollOf(game: GameState, jurisdictionId: JurisdictionId): Record<PartyId, number> {
+  const intention = jurisdictionId === FEDERAL ? nationalSupport(game) : must(game.states, jurisdictionId).support;
+  const out: Record<PartyId, number> = {};
+  for (const p of sortedKeys(intention)) {
+    const v = must(intention, p);
+    if (v > 0) out[p] = v * Math.exp(streamFor(game.seed, game.turn, "poll", jurisdictionId, p).normal(0, PARAMS.states.pollSd));
+  }
+  return normalize(out);
+}
+
+/** Every jurisdiction's next election, soonest first. */
+export function electionCalendar(game: GameState): Array<{ jurisdictionId: JurisdictionId; turn: number }> {
+  return jurisdictionIds(game)
+    .map((j) => ({ jurisdictionId: j, turn: nextElectionOf(game, j) }))
+    .sort((a, b) => a.turn - b.turn || (a.jurisdictionId < b.jurisdictionId ? -1 : 1));
+}
+
+/** The two most recent elections in a jurisdiction (latest first). */
+export function lastTwoElections(game: GameState, jurisdictionId: JurisdictionId) {
+  const list = game.elections.filter((e) => e.jurisdictionId === jurisdictionId);
+  return { latest: list[list.length - 1], previous: list[list.length - 2] };
+}
+
+/** State elections within `window` quarters before `turn` in which a party's vote fell by at least setbackSwing points. */
+export function stateSetbacks(game: GameState, partyId: PartyId, turn = game.turn, window = PARAMS.states.setbackWindow): number {
+  let n = 0;
+  for (const s of statesOf(game)) {
+    const list = game.elections.filter((e) => e.jurisdictionId === s.id);
+    for (let i = 1; i < list.length; i++) {
+      const e = list[i]!;
+      if (e.turn > turn || turn - e.turn >= window || e.turn === 0) continue;
+      const swing = ((e.votes[partyId] ?? 0) - (list[i - 1]!.votes[partyId] ?? 0)) * 100;
+      if (swing <= -PARAMS.states.setbackSwing) n++;
+    }
+  }
+  return n;
+}
+
+/** Jurisdictions where a party governs (leads or is a partner), opposes (seats, outside government) or supports. */
+export function positionsOf(game: GameState, partyId: PartyId): Record<JurisdictionId, PartyStatus> {
+  const out: Record<JurisdictionId, PartyStatus> = {};
+  for (const j of jurisdictionIds(game)) out[j] = partyStatus(game, partyId, j);
+  return out;
 }
 
 /** How much the population of a region cares about a policy area (0..1). */

@@ -39,6 +39,7 @@ import {
   legislatureOf,
   levelOf,
   mutualRelation,
+  prioritiesIn,
   supportIn,
 } from "../../selectors.js";
 import { ideologyDistance } from "./formCoalition.js";
@@ -119,7 +120,7 @@ function governingValue(game: GameState, terms: AgreementTerms, partyId: PartyId
   }
 
   const ownPriorities = allowedPriorities(game, partyId, j);
-  const matched = terms.priorities.filter((a) => party.manifesto.priorities.includes(a)).length;
+  const matched = terms.priorities.filter((a) => prioritiesIn(game, partyId, j).includes(a)).length;
   value += N.priorityWeight * matched;
   const missing = ownPriorities.find((a) => !terms.priorities.includes(a));
   if (missing && matched < 2) {
@@ -149,7 +150,7 @@ function supportValue(game: GameState, terms: AgreementTerms, partyId: PartyId, 
   const party = must(game.parties, partyId);
   const concession = terms.supportConcessions[partyId];
   let value = N.supportBase;
-  if (concession) value += N.concessionValue * (party.manifesto.priorities.includes(concession) ? 1 : 0.4);
+  if (concession) value += N.concessionValue * (prioritiesIn(game, partyId, terms.jurisdictionId).includes(concession) ? 1 : 0.4);
   const wanted = allowedPriorities(game, partyId, terms.jurisdictionId)[0];
   if (wanted && concession !== wanted) {
     reasons.push(`wants a commitment on ${wanted}`);

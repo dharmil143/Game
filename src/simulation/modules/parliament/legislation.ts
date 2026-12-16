@@ -23,7 +23,7 @@ import { BUDGET_TEMPLATE_ID } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
 import { FEDERAL, type Bill, type BillStatus, type EnactedPolicy, type GameState, type VoteChoice, type VoteResult } from "../../model/types.js";
-import { areaSalience, gdpOf, governmentOf, jurisdictionIds, nationalUnemployment, statesIn } from "../../selectors.js";
+import { areaSalience, gdpOf, governmentOf, jurisdictionIds, nationalUnemployment, nationalWeight, statesIn } from "../../selectors.js";
 import { serviceQualityIn } from "../policies/effects.js";
 import { AREA_TO_SERVICE } from "../services/update.js";
 import type { TurnContext } from "../../turn/context.js";
@@ -93,7 +93,7 @@ function recordRebellions(ctx: TurnContext, bill: Bill, result: VoteResult): voi
     if (rebels === 0) continue;
     const party = must(ctx.next.parties, v.partyId);
     const share = rebels / (v.yes + v.no + v.abstain);
-    party.credibility = clamp(party.credibility - P.rebellionCredibilityCost * share * 10, 0, 100);
+    party.credibility = clamp(party.credibility - P.rebellionCredibilityCost * share * 10 * nationalWeight(ctx.next, bill.jurisdictionId), 0, 100);
     ctx.events.push({ kind: "rebellion", turn: ctx.turn, partyId: v.partyId, subject: bill.title, rebels });
   }
 }
@@ -129,6 +129,7 @@ export function enactPolicy(game: GameState, bill: Bill, turn: number): EnactedP
       serviceQuality: serviceQualityIn(game, bill.jurisdictionId, AREA_TO_SERVICE[bill.area] ?? null),
     },
     cumulativeCost: 0,
+    resistedBy: [],
   };
 }
 

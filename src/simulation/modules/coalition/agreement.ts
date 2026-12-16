@@ -26,7 +26,7 @@ import {
   type PolicyArea,
   type Politician,
 } from "../../model/types.js";
-import { formationOf, governmentOf, legislatureOf, levelOf, nextElectionOf } from "../../selectors.js";
+import { formationOf, governmentOf, legislatureOf, levelOf, nextElectionOf, prioritiesIn } from "../../selectors.js";
 import { standing } from "../politicians/generate.js";
 
 export const MAX_PRIORITIES = 4;
@@ -95,10 +95,10 @@ export function allocatePortfolios(
   return out;
 }
 
-/** First manifesto priorities of a party that its level of government may act on. */
+/** A party's priorities in a jurisdiction (its state manifesto in a state) that the level may act on. */
 export function allowedPriorities(game: GameState, partyId: PartyId, jurisdictionId: JurisdictionId): PolicyArea[] {
   const level = levelOf(jurisdictionId);
-  return must(game.parties, partyId).manifesto.priorities.filter((a) => canActOn(level, a));
+  return prioritiesIn(game, partyId, jurisdictionId).filter((a) => canActOn(level, a));
 }
 
 /** The budget direction a party would choose on its own. */

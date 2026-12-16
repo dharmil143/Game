@@ -24,18 +24,30 @@
  *   + ε
  * Losses by governing parties flow to everyone else through renormalisation.
  * The baseline itself drifts slowly towards current support so sustained
- * gains (or losses) become permanent.
+ * gains (or losses) become permanent. Campaign effect is scaled by the
+ * branch's organisation (parties/branches.ts).
+ *
+ * Federal vote intention in a state is state support × exp(lean), renormalised
+ * over federal parties (selectors.ts). The lean records how the state's voters
+ * judge a party federally rather than in state politics:
+ *   lean' = (1 − leanDecay) × lean
+ *         + leanFederalExtra × (federal government coupling × ΔA_federal)
+ *         − leanStateDiscount × (state government coupling × ΔA_state) + ε
+ * so a popular state government helps its party less federally, and a federal
+ * government's record weighs more in federal than in state elections.
  */
 import { PARAMS } from "../../config/parameters.js";
 import type { DemographicGroup } from "../../config/schema.js";
 import { clamp, must, normalize, shiftShares, sortedKeys, sum } from "../../core/math.js";
-import type { Government, PartyId, State } from "../../model/types.js";
+import type { GameState, Government, PartyId, State } from "../../model/types.js";
+import { organizationFactor } from "../parties/branches.js";
 import { areaSalience, nationalDemographics, populationWeights, statesOf } from "../../selectors.js";
 import { stateGroupResponses } from "./groups.js";
 import { crisisGroupResponses } from "../events/crises.js";
 import type { TurnContext } from "../../turn/context.js";
 
 const O = PARAMS.opinion;
+const S = PARAMS.states;
 const BASELINE_DRIFT = 0.02;
 
 interface ApprovalInputs {
@@ -145,7 +157,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
     deltas[p] =
       governmentEffect(ctx.next.federal.government, p, fedChange, O.leadPartyCoupling, O.partnerCoupling) +
       governmentEffect(state.government, p, stateChange, O.stateLeadCoupling, O.statePartnerCoupling) +
-      O.campaignEffect * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
+      O.campaignEffect * organizationFactor(ctx.prev as GameState, p, state.id) * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
       O.supportReversion * (Math.log(baseline) - Math.log(current)) +
       O.credibilityEffect * ((must(ctx.prev.parties, p).credibility - 50) / 50) +
       (parliamentary[p] ?? 0) +
@@ -153,6 +165,15 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
   }
   state.support = shiftShares(before.support, deltas);
   state.baselineSupport = driftBaseline(before.baselineSupport, state.support);
+
+  const lean: Record<PartyId, number> = {};
+  for (const p of sortedKeys(before.federalLean)) {
+    lean[p] = (1 - S.leanDecay) * must(before.federalLean, p) +
+      S.leanFederalExtra * governmentEffect(ctx.next.federal.government, p, fedChange, O.leadPartyCoupling, O.partnerCoupling) -
+      S.leanStateDiscount * governmentEffect(state.government, p, stateChange, O.stateLeadCoupling, O.statePartnerCoupling) +
+      ctx.rng("lean", state.id, p).normal(0, S.leanNoiseSd);
+  }
+  state.federalLean = lean;
 }
 
 export function updateSupport(ctx: TurnContext): void {

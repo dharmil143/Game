@@ -327,7 +327,17 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
     case "changeLeader": return `changed leader to ${person(g, a.politicianId)}`;
     case "respondToCrisis": return `responded to the ${crisisName(g, a.crisisId)}: ${RESPONSES[a.response].title.toLowerCase()}`;
     case "crisisOpposition": return `${MOVE_LABELS[a.move]} on the ${crisisName(g, a.crisisId)}`;
+    case "proposeProgramme": return `offered the states a ${a.department} programme (grant ${a.grant.toFixed(2)}pp of state GDP a year)`;
+    case "answerProgramme": return `${a.accept ? "joined" : "declined"} the ${programmeName(g, a.programmeId)} in ${place(g, a.stateId)}`;
+    case "challengeFederal": return a.policyId
+      ? `refused to implement ${g.bills[a.policyId]?.title ?? a.policyId} in ${place(g, a.stateId)}`
+      : `challenged the federal government over ${place(g, a.stateId)}'s funding`;
   }
+}
+
+export function programmeName(g: GameState, id: string): string {
+  const p = g.programmes.find((x) => x.id === id);
+  return p ? `federal ${p.department} programme` : id;
 }
 
 function outcomeLine(g: GameState, o: ActionOutcome): string {
@@ -374,6 +384,14 @@ export function describeEvent(g: GameState, e: GameEvent): string {
     case "crisisResponse": return `🛟 ${short(g, e.partyId)} (${place(g, e.jurisdictionId)}): ${RESPONSES[e.response].title.toLowerCase()} for the ${crisisName(g, e.crisisId)} — ${e.result}`;
     case "crisisOpposition": return `📢 ${short(g, e.partyId)} ${MOVE_LABELS[e.move]} on the ${crisisName(g, e.crisisId)} (impact ${signed(e.impact)})`;
     case "ministerResigned": return `🚪 ${person(g, e.politicianId)} (${short(g, e.partyId)}) resigned from the ${place(g, e.jurisdictionId)} cabinet`;
+    case "programmeProposed": return `🤝 ${short(g, e.partyId)} offers the states a ${programmeName(g, e.programmeId)} (answers due next quarter)`;
+    case "programmeAnswer": return `🤝 ${place(g, e.stateId)} ${e.accepted ? "joins" : "declines"} the ${programmeName(g, e.programmeId)}`;
+    case "programmeCompliance": return e.complying
+      ? `✅ ${place(g, e.stateId)} meets the ${programmeName(g, e.programmeId)} conditions again: the grant resumes`
+      : `⛔ ${place(g, e.stateId)} cut its own spending below the ${programmeName(g, e.programmeId)} conditions: the grant is suspended`;
+    case "programmeEnded": return `🤝 The ${programmeName(g, e.programmeId)} has ended`;
+    case "federalChallenge": return `⚔  ${short(g, e.partyId)} (${place(g, e.stateId)}) ${e.policyId ? `refuses to implement ${g.bills[e.policyId]?.title ?? e.policyId}` : "takes on the federal government over funding"} — ${e.credible ? "a case that resonates" : "voters are unconvinced"} (impact ${signed(e.impact)})`;
+    case "stateElectionVerdict": return `${e.swing >= 0 ? "📈" : "📉"} ${short(g, e.partyId)} ${signed(e.swing, 1)} points in ${place(g, e.stateId)}: ${e.detail}`;
   }
 }
 
@@ -382,6 +400,8 @@ const jurisdictionOf = (g: GameState, e: GameEvent): JurisdictionId | null => {
   if ("billId" in e) return g.bills[e.billId]?.jurisdictionId ?? null;
   if ("motionId" in e) return g.motions[e.motionId]?.jurisdictionId ?? null;
   if ("crisisId" in e) return findCrisis(g, e.crisisId)?.jurisdictionId ?? null;
+  if ("stateId" in e) return e.stateId;
+  if ("programmeId" in e) return "federal";
   return null;
 };
 

@@ -18,7 +18,10 @@
  *     running crises move on before the economy (they feed it); new events
  *     emerge from the quarter's conditions after public services, so approval
  *     reacts to them at once (modules/events/).
+ *     Federal-state business follows the crises: programme offers, answers
+ *     and conditions, state challenges, and relations (modules/federal-state/).
  * 10. Hold scheduled (or snap) elections; formation opens for the next quarter.
+ *     A state election's swing has national consequences (elections/consequences.ts).
  * 11. Record history.
  *
  * `processTurn` is pure: it never mutates its input and returns a new state.
@@ -45,6 +48,8 @@ import { processScrutiny } from "../modules/parliament/opposition.js";
 import { applyPolicyEffects } from "../modules/policies/effects.js";
 import { firstQuarterEffects, processCrises } from "../modules/events/crises.js";
 import { triggerEvents } from "../modules/events/triggers.js";
+import { processProgrammes } from "../modules/federal-state/programmes.js";
+import { processChallenges, updateRelations } from "../modules/federal-state/relations.js";
 import { indicatorSnapshot, partiesOf } from "../selectors.js";
 import { createTurnContext, type TurnContext } from "./context.js";
 
@@ -62,6 +67,7 @@ export const PHASES: readonly Phase[] = [
   { name: "newBusiness", run: (ctx) => { introduceBills(ctx); tableMotions(ctx); } },
   { name: "scrutiny", run: processScrutiny },
   { name: "crises", run: processCrises },
+  { name: "intergovernmental", run: (ctx) => { processProgrammes(ctx); processChallenges(ctx); updateRelations(ctx); } },
   { name: "policyEffects", run: applyPolicyEffects },
   { name: "economy", run: updateEconomy },
   { name: "publicFinances", run: updatePublicFinances },

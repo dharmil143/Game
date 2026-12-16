@@ -26,7 +26,8 @@
  *     relevance_g = 0.5 + 3 × (group's priority on the crisis's area, normalised); 1 without an area
  *   political events about a party touch a government's approval only if that party is in it;
  *   the federation is credited for helping a state, and blamed for ignoring its request.
- * Scandals cost the party concerned support and credibility; leadership crises
+ * Scandals cost the party concerned support and credibility (a state scandal
+ * also costs it scandalSpillover as much in the other states); leadership crises
  * cost faction satisfaction and discipline; poorly handled crises and coalition
  * disputes strain partners (coalition/stability.ts).
  *
@@ -38,7 +39,7 @@ import { eventDefinition, RESPONSES, type EventDefinition } from "../../config/e
 import { PARAMS } from "../../config/parameters.js";
 import { canFund } from "../../config/powers.js";
 import type { DemographicGroup } from "../../config/schema.js";
-import { clamp, must, sum } from "../../core/math.js";
+import { clamp, must, sortedKeys, sum } from "../../core/math.js";
 import {
   FEDERAL,
   POLICY_TARGETS,
@@ -219,7 +220,8 @@ function respond(ctx: TurnContext, partyId: PartyId, crisisId: string, response:
 export function emergencyVoteResult(ctx: TurnContext, motion: Motion, passed: boolean | null): void {
   const c = motion.crisisId ? findCrisis(ctx.next, motion.crisisId) : undefined;
   const r = c?.responses.find((x) => x.responseId === "emergencyLegislation" && x.passed === null);
-  if (!c || !r) return;
+  // A crisis that ended before the vote is not reopened: the legislation is moot.
+  if (!c || !r || c.status === "resolved") return;
   r.passed = passed === true;
   if (passed === true) r.effectiveTurn = ctx.turn;
   if (passed === false) c.handling = clamp(c.handling - C.defeatedLegislation, -1, 1);
@@ -414,6 +416,11 @@ export function partyEffects(ctx: TurnContext, c: Crisis): void {
   const weight = c.severity * (0.5 + c.attention / 200);
   if (c.definitionId === "corruption-scandal" || c.definitionId === "government-misconduct" || c.definitionId === "minister-resignation") {
     addSupport(ctx, c.stateIds, party.id, -C.scandalSupport * weight);
+    // A state scandal reaches the party elsewhere, more faintly.
+    if (c.jurisdictionId !== FEDERAL) {
+      const elsewhere = sortedKeys(ctx.next.states).filter((id) => !c.stateIds.includes(id));
+      addSupport(ctx, elsewhere, party.id, -C.scandalSupport * weight * PARAMS.states.scandalSpillover);
+    }
     party.credibility = clamp(party.credibility - C.scandalCredibility * weight, 0, 100);
   } else if (c.definitionId === "leadership-crisis") {
     addSupport(ctx, c.stateIds, party.id, -0.5 * C.scandalSupport * weight);

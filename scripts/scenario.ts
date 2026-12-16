@@ -1,5 +1,5 @@
 /**
- * npm run scenario -- [--seed <text>]   (default seed "omega")
+ * npm run scenario -- [--seed <text>]   (default seed "beta")
  *
  * A scripted, end-to-end playthrough as the Social Democratic Party. Every
  * decision is submitted as a player action through processTurn — the same
@@ -12,7 +12,10 @@
  *   IV.  governing against a coalition partner until parliamentary support is lost,
  *   V.   life in opposition, while the economy and the enacted policy carry on,
  *   VI.  the crises of the period: economic, state emergencies and scandals,
- *        how the governments responded, the opposition's stands and the news.
+ *        how the governments responded, the opposition's stands and the news,
+ *   VII. the states: their own governments, elections and polls, the SDP's
+ *        positions and branches, and a federal health programme the SDP
+ *        offered in government (which states joined, and whether they kept to its terms).
  * Crises are never scripted: they emerge from the simulation. Each quarter the
  * SDP's crisis decisions (responses in government, stands in opposition) come
  * from the same function NPC parties use, submitted as player actions.
@@ -24,6 +27,7 @@ import { parseArgs } from "node:util";
 import {
   acceptCounter,
   assessTerms,
+  intergovernmentalDecisions,
   BILL_TEMPLATES,
   canActOn,
   ideologyDistance,
@@ -66,8 +70,9 @@ import {
 } from "./render.js";
 import { renderBudget, renderGroupResponses, renderPolicies } from "./render-economy.js";
 import { renderCrisis, renderEventHistory, renderNews, renderPoliticalReport } from "./render-events.js";
+import { renderBranches, renderElectionCalendar, renderFederalRelations, renderStatesOverview } from "./render-states.js";
 
-const { values } = parseArgs({ options: { seed: { type: "string", default: "omega" } } });
+const { values } = parseArgs({ options: { seed: { type: "string", default: "beta" } } });
 const ME = "sdp";
 let game: GameState = initializeWorld({ seed: values.seed, player: { kind: "existing", partyId: ME } });
 
@@ -78,7 +83,7 @@ function isFederal(g: GameState, e: GameEvent): boolean {
   if ("jurisdictionId" in e) return e.jurisdictionId === "federal";
   if ("billId" in e) return g.bills[e.billId]?.jurisdictionId === "federal";
   if ("motionId" in e) return g.motions[e.motionId]?.jurisdictionId === "federal";
-  return e.kind === "rebellion" || e.kind === "leaderChanged";
+  return e.kind === "rebellion" || e.kind === "leaderChanged" || e.kind === "programmeAnswer" || e.kind === "programmeEnded";
 }
 
 const CRISIS_EVENTS = new Set(["crisisStarted", "crisisResolved", "crisisResponse", "crisisOpposition", "ministerResigned"]);
@@ -211,6 +216,17 @@ const agenda = BILL_TEMPLATES
   .map((t) => t.id);
 for (let q = 0; q < 24 && governing(); q++) {
   const actions: Action[] = [];
+  // In its first quarter the government also offers the states a joint health programme (a conditional grant).
+  if (q === 0) {
+    actions.push({ type: "proposeProgramme", partyId: ME, department: "health", grant: 0.3 });
+    say("  You offer the states a federal health programme: 0.3pp of each member state's GDP a year, if it adds 0.15pp of its own.");
+  }
+  // The quarter after, the SDP's own state governments answer it under the NPC rule (the stance used for every state).
+  if (q === 1) {
+    const answers = intergovernmentalDecisions(game, getScenario(game.scenarioId), game.parties[ME]!).filter((a) => a.type === "answerProgramme");
+    actions.push(...answers);
+    if (answers.length) say(`  Your ${answers.length} state government(s) answer the health programme invitation.`);
+  }
   // The next agenda item that is not law, not before parliament, and not defeated in the last two years.
   const next = agenda.find((t) => !inForceIn(game, "federal", t, game.turn + 1) &&
     !Object.values(game.bills).some((b) => b.templateId === t && b.jurisdictionId === "federal" &&
@@ -283,6 +299,18 @@ for (const [label, c] of showcase) say(c ? `\n${label}:${renderCrisis(game, c)}`
 say(renderEventHistory(game));
 say(renderNews(game, 2));
 say(renderPoliticalReport(game));
+
+// ─── VII. The states ────────────────────────────────────────────────────────────
+say(section("VII. The states"));
+say("Each state has its own assembly, election calendar, government and opposition. The SDP's position differs from state to state," +
+  "\nand its state branches campaign on their own manifestos with their own money.");
+say(renderStatesOverview(game));
+say(renderBranches(game, ME));
+say(renderElectionCalendar(game));
+say(renderFederalRelations(game));
+const verdicts = game.history.flatMap((r) => r.events).filter((e) => e.kind === "stateElectionVerdict" && e.partyId === ME);
+say(`\nWhat state elections did to the SDP nationally (${verdicts.length} notable swings):`);
+for (const e of verdicts.slice(-6)) say(`  ${describeEvent(game, e)}`);
 
 say(`\nCredibility: ${Object.values(game.parties).map((p) => `${p.shortName} ${Math.round(p.credibility)}`).join(", ")}`);
 say(`All invariants held for ${game.turn} quarters.`);

@@ -19,7 +19,7 @@
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
 import type { AgreementTerms, GameState, Government, JurisdictionId, PartyId, VoteChoice, VoteResult } from "../../model/types.js";
-import { approvalOf, governmentOf, ideologicalCentre, jurisdictionIds, lastElectionShare, mutualRelation, supportIn } from "../../selectors.js";
+import { approvalOf, governmentOf, ideologicalCentre, jurisdictionIds, lastElectionShare, mutualRelation, nationalWeight, prioritiesIn, supportIn } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 import { ministerPool, validateTerms } from "./agreement.js";
 import { crisisStrain } from "../events/crises.js";
@@ -38,7 +38,7 @@ function deliveredAndOpposed(ctx: TurnContext, gov: Government, partyId: PartyId
     if (bill.jurisdictionId !== gov.jurisdictionId) continue;
     const vote = bill.vote?.byParty.find((v) => v.partyId === partyId);
     if (vote?.whip === "no") opposed += 1;
-    else if (party.manifesto.priorities.includes(bill.area) || gov.agreement.supportConcessions[partyId] === bill.area) delivered += 1;
+    else if (prioritiesIn(ctx.next, party.id, gov.jurisdictionId).includes(bill.area) || gov.agreement.supportConcessions[partyId] === bill.area) delivered += 1;
   }
   return { delivered, opposed };
 }
@@ -128,7 +128,7 @@ function withdraw(ctx: TurnContext, j: JurisdictionId, partyId: PartyId): void {
   gov.kind = governmentKind(ctx.next, j, gov.partyIds, gov.supportPartyIds);
 
   const party = must(ctx.next.parties, partyId);
-  if (approvalOf(ctx.next, j) >= 35) party.credibility = clamp(party.credibility - S.withdrawalCredibilityCost, 0, 100);
+  if (approvalOf(ctx.next, j) >= 35) party.credibility = clamp(party.credibility - S.withdrawalCredibilityCost * nationalWeight(ctx.next, j), 0, 100);
   breakWith(ctx.next, partyId, gov.leadPartyId, satisfaction);
   noteChange(ctx.next, gov, ctx.turn, `${party.shortName} withdrew ${role === "partner" ? "from the coalition" : "confidence and supply"}; now a ${gov.kind} government`);
   ctx.events.push({ kind: "coalitionWithdrawal", turn: ctx.turn, jurisdictionId: j, partyId, role });

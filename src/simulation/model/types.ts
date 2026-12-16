@@ -129,6 +129,20 @@ export interface Manifesto {
   fiscalStance: number;
 }
 
+/**
+ * A party's organisation in one state it contests. Its leader is
+ * `Party.stateLeaderIds[stateId]`; its vote intention is `State.support`;
+ * its membership is derived (selectors.ts `branchMembers`).
+ */
+export interface PartyBranch {
+  /** Branch funds, $. Pays for state campaigns before the national party does. */
+  cash: number;
+  /** Campaign organisation, 0..100: volunteers, offices, local candidates. Multiplies campaign effect. */
+  organization: number;
+  /** State manifesto: what the branch campaigns and governs on (renewed at each state election). */
+  priorities: PolicyArea[];
+}
+
 export interface Party {
   id: PartyId;
   name: string;
@@ -155,6 +169,8 @@ export interface Party {
   discipline: number;
   /** Shadow ministers by jurisdiction, then portfolio. Only meaningful while in opposition. */
   shadowCabinets: Record<JurisdictionId, Record<string, PoliticianId>>;
+  /** State organisations, for every state the party contests. */
+  branches: Record<StateId, PartyBranch>;
 }
 
 export interface Politician {
@@ -397,6 +413,8 @@ export interface EnactedPolicy {
   atEnactment: { gdp: number; unemployment: number; deficitToGdp: number; serviceQuality: number | null };
   /** Net budget cost so far (spending added minus revenue raised), $. */
   cumulativeCost: number;
+  /** States whose governments refuse to implement this federal policy (shared areas only). */
+  resistedBy: StateId[];
 }
 
 /** "emergency": emergency legislation a government brings in response to a crisis. */
@@ -608,6 +626,46 @@ export interface State {
   support: Record<PartyId, number>;
   /** Long-run "normal vote" that support slowly reverts towards. */
   baselineSupport: Record<PartyId, number>;
+  /**
+   * How much more (log-odds) the state's voters favour each party in federal
+   * elections than in state elections. Federal vote intention in the state is
+   * support × exp(lean), renormalised over federal parties (selectors.ts).
+   */
+  federalLean: Record<PartyId, number>;
+  /** Relations between the state and federal governments, −100..100. */
+  federalRelations: number;
+}
+
+/** A state's part in a federal programme. */
+export interface ProgrammeParticipant {
+  stateId: StateId;
+  /** "invited": awaiting the state's answer; "member": receives the grant while it meets the condition. */
+  status: "invited" | "member" | "suspended" | "declined";
+  joinedTurn: number | null;
+  /** The state's own spending on the department it promised to keep, fraction of state GDP. */
+  requiredSpending: number;
+}
+
+/**
+ * A conditional federal grant for a shared service (a joint programme). States
+ * that join add their own matching money to the department; the grant flows
+ * only while they keep that spending up. It is a transfer: paid once by the
+ * federation, received once by the state (federal-state/programmes.ts).
+ */
+export interface FederalProgramme {
+  id: string;
+  partyId: PartyId;
+  department: DepartmentId;
+  /** Annual grant, fraction of a member state's GDP. */
+  grant: number;
+  /** The state's own extra spending required, pp of state GDP. */
+  match: number;
+  proposedTurn: number;
+  /** Last quarter the programme pays. */
+  endTurn: number;
+  participants: ProgrammeParticipant[];
+  /** Turn it ended (expiry or cancellation); null while running. */
+  endedTurn: number | null;
 }
 
 export interface Federal {
@@ -664,7 +722,18 @@ export type Action =
   /** A government responds to a crisis it is responsible for (or the federation helps a state). */
   | { type: "respondToCrisis"; partyId: PartyId; crisisId: string; response: ResponseId }
   /** An opposition party takes a position on the government's handling of a crisis. */
-  | { type: "crisisOpposition"; partyId: PartyId; crisisId: string; move: CrisisMove };
+  | { type: "crisisOpposition"; partyId: PartyId; crisisId: string; move: CrisisMove }
+  // --- Federal-state relations
+  /** The federal government offers states a conditional grant for a shared service. */
+  | { type: "proposeProgramme"; partyId: PartyId; department: DepartmentId; grant: number }
+  /** A state government joins or declines a programme it was invited to. */
+  | { type: "answerProgramme"; partyId: PartyId; programmeId: string; stateId: StateId; accept: boolean }
+  /**
+   * A state government takes on the federal government: over its funding
+   * (policyId null) or over a federal policy in a shared area, which it then
+   * declines to implement in the state.
+   */
+  | { type: "challengeFederal"; partyId: PartyId; stateId: StateId; policyId: string | null };
 
 export type ActionType = Action["type"];
 
@@ -731,7 +800,13 @@ export type GameEvent =
   | { kind: "crisisResolved"; turn: number; crisisId: string; outcome: string }
   | { kind: "crisisResponse"; turn: number; crisisId: string; partyId: PartyId; jurisdictionId: JurisdictionId; response: ResponseId; result: "under way" | "tabled" | "passed" | "defeated" }
   | { kind: "crisisOpposition"; turn: number; crisisId: string; partyId: PartyId; move: CrisisMove; impact: number }
-  | { kind: "ministerResigned"; turn: number; jurisdictionId: JurisdictionId; politicianId: PoliticianId; partyId: PartyId; crisisId: string };
+  | { kind: "ministerResigned"; turn: number; jurisdictionId: JurisdictionId; politicianId: PoliticianId; partyId: PartyId; crisisId: string }
+  | { kind: "programmeProposed"; turn: number; programmeId: string; partyId: PartyId }
+  | { kind: "programmeAnswer"; turn: number; programmeId: string; stateId: StateId; accepted: boolean }
+  | { kind: "programmeCompliance"; turn: number; programmeId: string; stateId: StateId; complying: boolean }
+  | { kind: "programmeEnded"; turn: number; programmeId: string }
+  | { kind: "federalChallenge"; turn: number; stateId: StateId; partyId: PartyId; policyId: string | null; credible: boolean; impact: number }
+  | { kind: "stateElectionVerdict"; turn: number; stateId: StateId; partyId: PartyId; swing: number; detail: string };
 
 /** Headline figures recorded every turn, so history survives without full snapshots. */
 export interface IndicatorSnapshot {
@@ -759,7 +834,7 @@ export interface TurnRecord {
   groupResponses: Record<GroupId, number>;
 }
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;
@@ -784,5 +859,7 @@ export interface GameState {
   governmentHistory: GovernmentRecord[];
   /** Events and crises, running and resolved. */
   crises: Crisis[];
+  /** Federal joint programmes (conditional grants to states), running and ended. */
+  programmes: FederalProgramme[];
   history: TurnRecord[];
 }

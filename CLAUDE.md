@@ -11,6 +11,7 @@
 - Don't store anything that can be derived. Add a selector instead.
 - Economy: keep GDP = C + I + G + X − M by construction (stored demand shares). Welfare and equalisation transfers are never part of G, and transfers are counted once.
 - Crises emerge from triggers in `config/events.ts`, never from a bare random draw. Responses are checked by `responseProblem` (validator, engine, NPCs and CLI alike), spend once through `applyBudgetChanges` and are reversed once at resolution. News is derived from history, never stored.
+- Federal grants to states go through `targetedGrants` (counted once each side). Use `prioritiesIn(game, party, jurisdiction)` rather than `manifesto.priorities` when the jurisdiction is known. Action limits are per jurisdiction (`actionLimit`).
 - Policies change budgets only through `applyBudgetChanges`, at `startTurn` (and reversed at expiry). Policy stage and strength are derived from the turn.
 - Before finishing: `npm run typecheck && npm test`. `checkInvariants` must stay empty.
 - See `docs/ARCHITECTURE.md` for the pipeline, equations and decisions.

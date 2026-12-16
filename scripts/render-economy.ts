@@ -163,7 +163,7 @@ export function renderBudget(g: GameState, j: JurisdictionId): string {
   const quarter = [
     ["Revenue", money(total(acc.revenue))],
     ["Programme spending", money(total(acc.spending))],
-    [j === "federal" ? "Equalisation transfers paid to states" : "Equalisation transfer received", money(acc.transfers)],
+    [j === "federal" ? "Transfers paid to states (equalisation and grants)" : "Transfers received (equalisation and grants)", money(acc.transfers)],
     ["Interest", money(acc.interest)],
     ["Deficit (+) / surplus (−)", `${money(acc.deficit)} (${pct((acc.deficit * 400) / gdp)} of GDP annualised)`],
     ["Debt", `${money(budget.debt)} (${pct((budget.debt / gdp) * 100)} of GDP)`],

@@ -2,7 +2,7 @@
  * Consistency checks for a game state. Returns a list of violations (empty when
  * the state is valid). Used by tests, on load, and by the CLI after each turn.
  */
-import { canActOn } from "./config/powers.js";
+import { canActOn, POWERS } from "./config/powers.js";
 import { must, sortedKeys, sum } from "./core/math.js";
 import { FEDERAL, SECTORS, SERVICES, type BudgetAccounts, type GameState, type Government, type JurisdictionId } from "./model/types.js";
 import { PARAMS } from "./config/parameters.js";
@@ -173,6 +173,39 @@ function checkCrises(game: GameState, out: string[]): void {
   }
 }
 
+/** State branches, federal lean and relations, programmes and resisted policies (Milestone 5). */
+function checkFederalism(game: GameState, out: string[]): void {
+  for (const party of Object.values(game.parties)) {
+    for (const s of statesOf(game)) {
+      const branch = party.branches[s.id];
+      if (contestsState(party, s.id) !== !!branch) out.push(`${party.id}: branch in ${s.id} does not match where it stands`);
+      if (!branch) continue;
+      if (!(branch.cash >= 0)) out.push(`${party.id}/${s.id}: negative branch cash`);
+      if (!(branch.organization >= 0 && branch.organization <= 100)) out.push(`${party.id}/${s.id}: organisation out of range`);
+      if (branch.priorities.length === 0 || branch.priorities.some((a) => !canActOn("state", a))) out.push(`${party.id}/${s.id}: invalid state manifesto`);
+    }
+  }
+  for (const s of statesOf(game)) {
+    if (!(s.federalRelations >= -100 && s.federalRelations <= 100)) out.push(`${s.id}: federal relations out of range`);
+    for (const [p, v] of Object.entries(s.federalLean)) if (!Number.isFinite(v)) out.push(`${s.id}: federal lean of ${p} is not finite`);
+  }
+  const running = new Set<string>();
+  for (const p of game.programmes) {
+    if (p.endedTurn === null) {
+      if (running.has(p.department)) out.push(`two running ${p.department} programmes`);
+      running.add(p.department);
+      if (game.turn > p.endTurn) out.push(`${p.id}: past its end but not ended`);
+    }
+    for (const x of p.participants) {
+      if ((x.status === "member" || x.status === "suspended") && x.joinedTurn === null) out.push(`${p.id}: ${x.stateId} is a member without joining`);
+      if (x.status === "invited" && game.turn > p.proposedTurn) out.push(`${p.id}: ${x.stateId} still invited after the answer quarter`);
+    }
+  }
+  for (const pol of game.policies) {
+    if (pol.resistedBy.length > 0 && (pol.jurisdictionId !== FEDERAL || POWERS[pol.area] !== "shared")) out.push(`${pol.billId}: only federal policies in shared areas can be resisted`);
+  }
+}
+
 export function checkInvariants(game: GameState): string[] {
   const out: string[] = [];
   if (!game.parties[game.playerPartyId]) out.push(`player party ${game.playerPartyId} does not exist`);
@@ -184,6 +217,7 @@ export function checkInvariants(game: GameState): string[] {
   checkEconomy(game, out);
   checkParliament(game, out);
   checkCrises(game, out);
+  checkFederalism(game, out);
   game.history.forEach((h, i) => {
     if (h.turn !== i) out.push(`history entry ${i} is for turn ${h.turn}`);
   });

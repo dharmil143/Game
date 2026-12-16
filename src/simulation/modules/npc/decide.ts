@@ -15,7 +15,9 @@
  *     partner at most once a year.
  *  2. Formation: answer offers made to it; propose its best government.
  *  3. Crises: governments respond to the crises they answer for; opposition
- *     parties take a stand on one (events/npc.ts).
+ *     parties take a stand on one (events/npc.ts). Federal-state business:
+ *     programmes offered and answered, challenges to the federation
+ *     (federal-state/npc.ts).
  *  4. Government: set the priority, adjust the budget, legislate from the
  *     coalition programme when a bill is predicted to pass.
  *  5. Opposition: appoint a shadow cabinet; move no confidence when it would
@@ -23,8 +25,13 @@
  *     pass; open inquiries and introduce private bills against minority
  *     governments; question ministers on the government's weakest area;
  *     scrutinise spending when the deficit is high.
- *  6. Party: fundraise when low on cash, otherwise campaign.
- *  7. Leadership: after a heavy federal defeat out of government, replace the leader.
+ *  6. Party: fundraise when low on cash, otherwise campaign; state branches
+ *     with funds campaign in their own state as its election nears.
+ *  7. Leadership: after a heavy federal defeat, or a run of state setbacks, replace the leader.
+ *
+ * Counted actions are kept in this order up to the limit of the jurisdiction
+ * each belongs to (actions/validate.ts `actionJurisdiction`), so each state
+ * branch has its own capacity alongside the national party.
  */
 import { BILL_TEMPLATES } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
@@ -56,7 +63,9 @@ import {
   nationalUnemployment,
   nextElectionOf,
   officialOpposition,
+  prioritiesIn,
   seatsOf,
+  stateSetbacks,
   statesOf,
 } from "../../selectors.js";
 import { bestProposal } from "../coalition/formation.js";
@@ -70,8 +79,11 @@ import { AREA_TO_SERVICE } from "../services/update.js";
 import { inForceIn } from "../policies/effects.js";
 import { standing } from "../politicians/generate.js";
 import { crisisDecisions } from "../events/npc.js";
+import { intergovernmentalDecisions } from "../federal-state/npc.js";
+import { actionJurisdiction, actionLimit } from "../actions/validate.js";
 
 const CASH_RESERVE = 400_000;
+const BRANCH_RESERVE = 50_000;
 const CAMPAIGN_SHARE = 0.3;
 const LOW_APPROVAL = 40;
 const S = PARAMS.stability;
@@ -121,7 +133,7 @@ function coalitionActions(game: GameState, party: Party, humans: ReadonlySet<Par
     if (!unhappy) continue;
     const { id: _id, signedTurn: _signed, seats: _seats, ...terms } = gov.agreement;
     const demand = assessTerms(game, terms, unhappy).demands.find((d) => d.kind !== "headOfGovernment");
-    const area = must(game.parties, unhappy).manifesto.priorities.find((a) => canActOn(level(j), a) && !terms.priorities.includes(a));
+    const area = prioritiesIn(game, unhappy, j).find((a) => canActOn(level(j), a) && !terms.priorities.includes(a));
     const revised = demand ? applyDemand(game, terms, unhappy, demand)
       : area ? applyDemand(game, terms, unhappy, { kind: "priority", area }) : null;
     if (revised && JSON.stringify(revised) !== JSON.stringify(terms)) plan.counted.push({ type: "renegotiate", partyId: party.id, terms: revised });
@@ -138,7 +150,7 @@ function choosePriority(game: GameState, party: Party, j: JurisdictionId, config
     const allowed = POLICY_AREAS.filter((a) => canActOn(lvl, a));
     return [...allowed].sort((a, b) => areaSalience(demo, config.groups, b) - areaSalience(demo, config.groups, a))[0] ?? null;
   }
-  return gov?.agreement.priorities[0] ?? party.manifesto.priorities.find((a) => canActOn(lvl, a)) ?? null;
+  return gov?.agreement.priorities[0] ?? prioritiesIn(game, party.id, j).find((a) => canActOn(lvl, a)) ?? null;
 }
 
 interface FiscalSituation {
@@ -234,7 +246,7 @@ function governmentActions(game: GameState, party: Party, config: ScenarioConfig
     const priority = choosePriority(game, party, j, config);
     if (priority && gov.priority !== priority) actions.push({ type: "setPriority", partyId: party.id, jurisdictionId: j, area: priority });
     if (readyToLegislate(game, party.id, j)) {
-      const templateId = chooseBill(game, config, party, j, [...gov.agreement.priorities, ...party.manifesto.priorities], fiscallyTight(game, j));
+      const templateId = chooseBill(game, config, party, j, [...gov.agreement.priorities, ...prioritiesIn(game, party.id, j)], fiscallyTight(game, j));
       if (templateId) actions.push({ type: "introduceBill", partyId: party.id, jurisdictionId: j, templateId });
     }
     const budget = chooseBudget(game, party, j);
@@ -252,7 +264,7 @@ function wouldCarryNoConfidence(game: GameState, j: JurisdictionId): boolean {
 function bestQuestionArea(game: GameState, config: ScenarioConfig, party: Party, j: JurisdictionId): { area: PolicyArea; impact: number } | null {
   const gov = governmentOf(game, j);
   const lvl = level(j);
-  const areas = [...new Set([...(gov?.agreement.priorities ?? []), ...party.manifesto.priorities, "healthcare", "education", "economicDevelopment"] as PolicyArea[])]
+  const areas = [...new Set([...(gov?.agreement.priorities ?? []), ...prioritiesIn(game, party.id, j), "healthcare", "education", "economicDevelopment"] as PolicyArea[])]
     .filter((a) => canActOn(lvl, a));
   let best: { area: PolicyArea; impact: number } | null = null;
   for (const area of areas) {
@@ -288,7 +300,7 @@ function oppositionActionsIn(game: GameState, config: ScenarioConfig, party: Par
     if (!noConfidence && weakest && areaPerformance(game, game, j, weakest.area) < -0.3) {
       actions.push({ type: "tableMotion", partyId: party.id, jurisdictionId: j, kind: "inquiry", area: weakest.area });
     }
-    const templateId = readyToLegislate(game, party.id, j) ? chooseBill(game, config, party, j, party.manifesto.priorities, fiscallyTight(game, j)) : null;
+    const templateId = readyToLegislate(game, party.id, j) ? chooseBill(game, config, party, j, prioritiesIn(game, party.id, j), fiscallyTight(game, j)) : null;
     if (templateId) actions.push({ type: "introduceBill", partyId: party.id, jurisdictionId: j, templateId });
   }
   if (!supporting) {
@@ -319,6 +331,18 @@ function campaignValue(game: GameState, party: Party, stateId: string, rng: Rng)
   return (stateUrgency + federalUrgency) * Math.sqrt(s.economy.population) * stake * (0.9 + 0.2 * rng.next());
 }
 
+/** A state branch with money campaigns in its own state in the year before its election. */
+function branchCampaigns(game: GameState, party: Party): Action[] {
+  const out: Action[] = [];
+  for (const stateId of sortedKeys(party.branches)) {
+    const branch = must(party.branches, stateId);
+    const s = must(game.states, stateId);
+    if (s.nextElectionTurn - game.turn > 4 || branch.cash < BRANCH_RESERVE * 2) continue;
+    out.push({ type: "campaign", partyId: party.id, stateId, amount: Math.floor(branch.cash - BRANCH_RESERVE) });
+  }
+  return out;
+}
+
 function partyActions(game: GameState, party: Party, rng: Rng): Action[] {
   if (party.cash < CASH_RESERVE * 2) return [{ type: "fundraise", partyId: party.id }];
   const contested = statesOf(game).filter((s) => contestsState(party, s.id));
@@ -337,9 +361,12 @@ function leadershipAction(game: GameState, party: Party): Action | null {
   const federal = game.elections.filter((e) => e.jurisdictionId === FEDERAL);
   const last = federal[federal.length - 1];
   const before = federal[federal.length - 2];
-  if (!last || !before || last.turn !== game.turn) return null;
-  const lost = (before.seats[party.id] ?? 0) - (last.seats[party.id] ?? 0);
-  if (lost < Math.max(3, 0.2 * (before.seats[party.id] ?? 0))) return null;
+  const federalDefeat = !!last && !!before && last.turn === game.turn &&
+    (before.seats[party.id] ?? 0) - (last.seats[party.id] ?? 0) >= Math.max(3, 0.2 * (before.seats[party.id] ?? 0));
+  // A third state setback within the window, suffered this quarter, while not leading the federal government.
+  const stateRout = governmentOf(game, FEDERAL)?.leadPartyId !== party.id &&
+    stateSetbacks(game, party.id) >= 3 && stateSetbacks(game, party.id) > stateSetbacks(game, party.id, game.turn - 1);
+  if (!federalDefeat && !stateRout) return null;
   const successor = Object.values(game.politicians)
     .filter((p) => p.partyId === party.id && p.level === "federal" && p.id !== party.leaderId)
     .sort((a, b) => standing(b) - standing(a) || (a.id < b.id ? -1 : 1))[0];
@@ -359,10 +386,25 @@ export function decideForParty(
   formationActions(game, party, plan);
   const leadership = leadershipAction(game, party);
   if (leadership) plan.counted.push(leadership);
-  plan.counted.push(...crisisDecisions(game, config, party), ...governmentActions(game, party, config), ...oppositionActions(game, config, party));
+  plan.counted.push(
+    ...crisisDecisions(game, config, party),
+    ...intergovernmentalDecisions(game, config, party),
+    ...governmentActions(game, party, config),
+    ...oppositionActions(game, config, party),
+    ...branchCampaigns(game, party),
+  );
 
-  // Party work always keeps one slot.
+  // Party work always keeps one federal slot; everything else fits each jurisdiction's limit.
   const own = partyActions(game, party, rng).slice(0, 1);
-  const counted = plan.counted.slice(0, PARAMS.actions.maxActionsPerParty - own.length);
+  const used = new Map<JurisdictionId, number>();
+  const take = (a: Action) => {
+    const j = actionJurisdiction(game, a);
+    const n = used.get(j) ?? 0;
+    if (n >= actionLimit(j)) return false;
+    used.set(j, n + 1);
+    return true;
+  };
+  for (const a of own) take(a);
+  const counted = plan.counted.filter((a) => a.type === "answerProgramme" || take(a));
   return [...plan.free, ...counted, ...own];
 }
