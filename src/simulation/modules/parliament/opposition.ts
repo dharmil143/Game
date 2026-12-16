@@ -25,7 +25,8 @@
 import { PARAMS } from "../../config/parameters.js";
 import { portfolioForArea } from "../../config/powers.js";
 import { clamp, must } from "../../core/math.js";
-import type { Bill, GameState, JurisdictionId, PartyId, PolicyArea, Politician } from "../../model/types.js";
+import type {
+  State, Bill, GameState, JurisdictionId, PartyId, PolicyArea, Politician } from "../../model/types.js";
 import {
   approvalOf,
   areaSalience,
@@ -43,17 +44,18 @@ import {
 import type { TurnContext } from "../../turn/context.js";
 import { addApproval, addSupport } from "../../turn/context.js";
 import { headIdFor } from "../coalition/agreement.js";
-import { AREA_TO_INDICATOR } from "../states/indicators.js";
+import { AREA_TO_SERVICE } from "../services/update.js";
 
 const O = PARAMS.opposition;
 const ECONOMIC_AREAS: ReadonlySet<PolicyArea> = new Set(["nationalTaxation", "economicDevelopment", "laborStandards", "interstateCommerce"]);
 
 export function areaPerformance(game: GameState, prev: GameState, j: JurisdictionId, area: PolicyArea): number {
-  const indicator = AREA_TO_INDICATOR[area];
+  const service = AREA_TO_SERVICE[area];
   const states = statesIn(game, j);
-  if (indicator) {
-    const level = states.reduce((s, st) => s + (st.indicators[indicator] - 50) / 25, 0) / states.length;
-    const change = states.reduce((s, st) => s + st.indicators[indicator] - (prev.states[st.id]?.indicators[indicator] ?? st.indicators[indicator]), 0) / states.length;
+  if (service) {
+    const quality = (st: State) => st.services[service].quality;
+    const level = states.reduce((s, st) => s + (quality(st) - 50) / 25, 0) / states.length;
+    const change = states.reduce((s, st) => s + quality(st) - quality(prev.states[st.id] ?? st), 0) / states.length;
     return clamp(level + 2 * change, -1, 1);
   }
   if (ECONOMIC_AREAS.has(area)) {
@@ -68,8 +70,8 @@ export function areaPerformance(game: GameState, prev: GameState, j: Jurisdictio
 
 export function deficitRatio(game: GameState, j: JurisdictionId): number {
   return j === "federal"
-    ? (game.federal.budget.lastDeficit * 4) / nationalGdp(game)
-    : (must(game.states, j).budget.lastDeficit * 4) / gdpOf(game, j);
+    ? (game.federal.budget.accounts.deficit * 4) / nationalGdp(game)
+    : (must(game.states, j).budget.accounts.deficit * 4) / gdpOf(game, j);
 }
 
 export function fiscalPerformance(game: GameState, j: JurisdictionId): number {

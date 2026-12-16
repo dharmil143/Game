@@ -1,5 +1,5 @@
 /**
- * npm run scenario -- [--seed <text>]   (default seed "theta")
+ * npm run scenario -- [--seed <text>]   (default seed "omega")
  *
  * A scripted, end-to-end playthrough as the Social Democratic Party. Every
  * decision is submitted as a player action through processTurn — the same
@@ -7,17 +7,27 @@
  * same rules as NPC actions. The script shows:
  *   I.   the opening term (SDP's choices made by its NPC playbook),
  *   II.  coalition talks after the election, negotiated by the player,
- *   III. legislation passed by the player's government,
+ *   III. a policy the player's government passes and pays for, and its delayed
+ *        economic, service and political consequences, quarter by quarter,
  *   IV.  governing against a coalition partner until parliamentary support is lost,
- *   V.   life in opposition.
+ *   V.   life in opposition, while the economy and the enacted policy carry on.
  * Invariants are checked after every quarter. Outcomes are not scripted: with
  * the default seed the SDP ends in opposition; with others it may be re-elected
- * or end up a junior partner (try --seed veridia, gamma or alpha).
+ * or end up a junior partner.
  */
 import { parseArgs } from "node:util";
 import {
   acceptCounter,
   assessTerms,
+  BILL_TEMPLATES,
+  canActOn,
+  ideologyDistance,
+  budgetOf,
+  federalDeficitToGdp,
+  inForceIn,
+  nationalService,
+  policyStage,
+  policyStrength,
   bestProposal,
   checkInvariants,
   draftTerms,
@@ -47,8 +57,9 @@ import {
   short,
   statusLabel,
 } from "./render.js";
+import { renderBudget, renderGroupResponses, renderPolicies } from "./render-economy.js";
 
-const { values } = parseArgs({ options: { seed: { type: "string", default: "theta" } } });
+const { values } = parseArgs({ options: { seed: { type: "string", default: "omega" } } });
 const ME = "sdp";
 let game: GameState = initializeWorld({ seed: values.seed, player: { kind: "existing", partyId: ME } });
 
@@ -83,6 +94,7 @@ function advance(actions: Action[], opts: { quiet?: boolean } = {}): GameEvent[]
 const playbook = () => npcActions(game, true).filter((a) => a.partyId === ME);
 
 const satisfaction = (p: string) => game.federal.government?.partnerSatisfaction[p];
+const governing = () => game.federal.government?.leadPartyId === ME && game.federal.government.status === "active";
 
 // ─── I. The opening term ────────────────────────────────────────────────────────
 say(section("I. The opening term"));
@@ -107,15 +119,16 @@ const attempt = (label: string, terms: AgreementTerms) => {
 };
 
 let terms: AgreementTerms | null = null;
-const old = draftTerms(game, "federal", ME, ["wp"], ["green"]);
-if (attempt("You first try to renew the outgoing arrangement (SDP + WP, Green support):", old)) terms = old;
+// A two-party majority with the Liberals is worth a try before relying on a minority again.
+let session = startNegotiation(draftTerms(game, "federal", ME, ["lib"]));
+if (attempt("You want a stable majority, so you open talks with the Liberals (SDP + LIB):", session.terms)) terms = session.terms;
+else if (!assessTerms(game, session.terms, "lib").accepts) {
+  session = acceptCounter(game, session, "lib");
+  if (attempt(`The Liberals make demands; you accept them (${session.log.at(-1)}):`, session.terms)) terms = session.terms;
+}
 if (!terms) {
-  let session = startNegotiation(draftTerms(game, "federal", ME, ["lib"]));
-  if (attempt("Not enough. You open talks with the Liberals instead (SDP + LIB):", session.terms)) terms = session.terms;
-  else if (!assessTerms(game, session.terms, "lib").accepts) {
-    session = acceptCounter(game, session, "lib");
-    if (attempt(`The Liberals make demands; you accept them (${session.log.at(-1)}):`, session.terms)) terms = session.terms;
-  }
+  const old = draftTerms(game, "federal", ME, ["wp"], ["green"]);
+  if (attempt("No deal. You try to renew the outgoing arrangement (SDP + WP, Green support):", old)) terms = old;
 }
 if (!terms) {
   terms = bestProposal(game, "federal", ME);
@@ -134,33 +147,55 @@ if (!formed || formed.leadPartyId !== ME || formed.status !== "active") {
 say(renderGovernment(game, "federal"));
 const partner = formed.partyIds.find((p) => p !== ME) ?? formed.supportPartyIds[0]!;
 
-// ─── III. Legislating ───────────────────────────────────────────────────────────
-say(section("III. Legislating"));
-say("Your flagship bill: the Public Hospitals Investment Act. Its effects begin only at its implementation date.");
-advance([{ type: "introduceBill", partyId: ME, jurisdictionId: "federal", templateId: "hospital-investment" }]);
-const flagship = Object.values(game.bills).find((b) => b.sponsorPartyId === ME && b.templateId === "hospital-investment" && b.status === "introduced")!;
+// ─── III. A funded policy and its consequences ──────────────────────────────────
+say(section("III. A funded policy and its consequences"));
+const flagshipId = ["hospital-investment", "schools-skills", "affordable-housing"].find((t) => !inForceIn(game, "federal", t, game.turn + 1))!;
+say(`Your flagship: the ${flagshipId} bill. To pay for it you also raise income tax by half a point.` +
+  "\nThe tax rise is a budget decision and applies at once; the programme starts only after enactment and preparation.");
+advance([
+  { type: "introduceBill", partyId: ME, jurisdictionId: "federal", templateId: flagshipId },
+  { type: "adjustTax", partyId: ME, jurisdictionId: "federal", tax: "incomeTax", change: 0.5 },
+]);
+const flagship = Object.values(game.bills).find((b) => b.sponsorPartyId === ME && b.templateId === flagshipId && b.status === "introduced")!;
 say(renderBill(game, flagship));
+say(renderGroupResponses(game));
 advance([{ type: "setWhip", partyId: ME, target: { kind: "bill", billId: flagship.id }, choice: "yes" }]);
 const decided = game.bills[flagship.id]!;
 say(`  Status history: ${decided.statusHistory.map((h) => h.status).join(" → ")}`);
 const policy = game.policies.find((p) => p.billId === flagship.id);
-if (policy) say(`  Enacted. Health indicators start improving from quarter ${policy.startTurn} (now ${game.turn}).`);
+const service = flagship.effects.spending.health ? "health" : flagship.effects.spending.education ? "education" : "housing";
+if (policy) {
+  say(`  Enacted ${date(game)}; implementation begins quarter ${policy.startTurn}, full strength ${policy.effects.rampQuarters} quarters later.`);
+}
+const row = () => {
+  if (!policy) return "";
+  const p = game.policies.find((x) => x.billId === flagship.id)!;
+  const dept = (budgetOf(game, "federal").spending[service] ?? 0) * 100;
+  return `${policyStage(p, game.turn).padEnd(10)} ${(Math.round(policyStrength(p, game.turn) * 100) + "%").padStart(4)}  ${service} spending ${dept.toFixed(2)}% of GDP · ` +
+    `capacity ${nationalService(game, service, "capacity").toFixed(1)} · quality ${nationalService(game, service, "quality").toFixed(1)} · ` +
+    `satisfaction ${nationalService(game, service, "satisfaction").toFixed(1)} · deficit ${(federalDeficitToGdp(game) * 100).toFixed(1)}% · approval ${game.federal.approval.toFixed(1)}%`;
+};
+say(`  ${row()}`);
 
 // ─── IV. Governing against your partner ─────────────────────────────────────────
 say(section(`IV. Governing against your partner (${short(game, partner)})`));
-say(`You now push the SDP's own agenda with left-wing votes, over ${short(game, partner)}'s objections.` +
-  "\nPartner satisfaction falls with every bill passed against its vote, with its polling, and with sour relations.");
-const agenda = ["tax-fairness", "fair-wages", "clean-energy", "schools-skills", "nature-protection", "tax-fairness", "fair-wages", "schools-skills"];
-let i = 0;
-const governing = () => game.federal.government?.leadPartyId === ME && game.federal.government.status === "active";
+say(`You now push the SDP's own agenda, over ${short(game, partner)}'s objections, while the flagship is implemented.` +
+  "\nPartner satisfaction falls with every bill passed against its vote, with its polling, and with sour relations." +
+  `\nEach quarter ends with the flagship's progress: its stage, ${service} capacity (slow to build), quality, satisfaction, the deficit and approval.`);
+// The SDP's own agenda, most objectionable to the partner first: bills close to the SDP and far from the partner.
+const sdp = game.parties[ME]!.ideology;
+const partnerIdeology = game.parties[partner]!.ideology;
+const agenda = BILL_TEMPLATES
+  .filter((t) => canActOn("federal", t.area) && ideologyDistance(t.ideology, sdp) < 0.6)
+  .sort((a, b) => (ideologyDistance(b.ideology, partnerIdeology) - ideologyDistance(b.ideology, sdp)) - (ideologyDistance(a.ideology, partnerIdeology) - ideologyDistance(a.ideology, sdp)))
+  .map((t) => t.id);
 for (let q = 0; q < 24 && governing(); q++) {
   const actions: Action[] = [];
-  const next = agenda[i % agenda.length]!;
-  const pending = Object.values(game.bills).some((b) => b.status === "introduced" && b.templateId === next && b.jurisdictionId === "federal");
-  if (!pending) {
-    actions.push({ type: "introduceBill", partyId: ME, jurisdictionId: "federal", templateId: next });
-    i++;
-  }
+  // The next agenda item that is not law, not before parliament, and not defeated in the last two years.
+  const next = agenda.find((t) => !inForceIn(game, "federal", t, game.turn + 1) &&
+    !Object.values(game.bills).some((b) => b.templateId === t && b.jurisdictionId === "federal" &&
+      (b.status === "introduced" || (b.status === "rejected" && game.turn - b.introducedTurn < 8))));
+  if (next) actions.push({ type: "introduceBill", partyId: ME, jurisdictionId: "federal", templateId: next });
   for (const b of Object.values(game.bills)) {
     if (b.status === "introduced" && b.jurisdictionId === "federal" && b.sponsorPartyId === ME) actions.push({ type: "setWhip", partyId: ME, target: { kind: "bill", billId: b.id }, choice: "yes" });
   }
@@ -168,7 +203,10 @@ for (let q = 0; q < 24 && governing(); q++) {
   advance(actions);
   const after = satisfaction(partner);
   if (before !== undefined && after !== undefined) say(`  ${short(game, partner)} satisfaction ${Math.round(before)} → ${Math.round(after)}`);
+  say(`  Flagship: ${row()}`);
+  if (q === 7) say(renderGroupResponses(game));
 }
+say(renderBudget(game, "federal"));
 say(`\nThe government: ${governmentLine(game, "federal")}`);
 
 // ─── V. Into opposition ─────────────────────────────────────────────────────────
@@ -182,18 +220,27 @@ say(`\n${renderLegislature(game, "federal")}`);
 const status = partyStatus(game, ME, "federal");
 say(`\nThe SDP's federal status: ${statusLabel(game, ME, "federal").toUpperCase()}`);
 if (status !== "governing") {
-  say("\nIn opposition you appoint a shadow cabinet and hold the new government to account.");
+  say("\nIn opposition you appoint a shadow cabinet, scrutinise the budget and propose an alternative policy." +
+    "\nYou cannot change government spending: the engine rejects it as it would for any opposition party.");
+  const alternative = ["social-security", "affordable-housing", "public-transport", "tax-fairness"].find((t) => !inForceIn(game, "federal", t, game.turn + 1)) ?? "fair-wages";
   advance([
     { type: "appointShadowCabinet", partyId: ME, jurisdictionId: "federal", appointments: null },
-    { type: "askQuestion", partyId: ME, jurisdictionId: "federal", area: "healthcare" },
     { type: "scrutinizeSpending", partyId: ME, jurisdictionId: "federal" },
+    { type: "introduceBill", partyId: ME, jurisdictionId: "federal", templateId: alternative },
+    { type: "adjustSpending", partyId: ME, jurisdictionId: "federal", department: "health", change: 0.2 },
   ]);
   advance([
-    { type: "askQuestion", partyId: ME, jurisdictionId: "federal", area: "laborStandards" },
+    { type: "askQuestion", partyId: ME, jurisdictionId: "federal", area: "healthcare" },
     { type: "tableMotion", partyId: ME, jurisdictionId: "federal", kind: "inquiry", area: "nationalTaxation" },
   ]);
-  advance([]);
+  for (let q = 0; q < 4; q++) advance([], { quiet: true });
 }
+say("\nThe economy and your policies outlive your government:");
+if (policy) {
+  const p = game.policies.find((x) => x.billId === policy.billId)!;
+  say(`  ${p.title}: ${policyStage(p, game.turn)}, ${service} quality ${nationalService(game, service, "quality").toFixed(1)}, satisfaction ${nationalService(game, service, "satisfaction").toFixed(1)}`);
+}
+say(renderPolicies(game, "federal"));
 
 say(section("Government history (federal)"));
 for (const r of game.governmentHistory.filter((h) => h.jurisdictionId === "federal")) {

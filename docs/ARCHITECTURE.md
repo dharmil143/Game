@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 2. Milestone 1 saves are refused, not migrated.
+`SCHEMA_VERSION` is 3. Saves from earlier milestones are refused, not migrated.
 
 ## Layout
 
@@ -62,12 +62,13 @@ src/simulation/
     government/    installing and ending governments, cabinets, government history
     parliament/    voting and dissent, bills and amendments, the legislative process,
                    motions (confidence, opposition, inquiries), opposition scrutiny
-    policies/      delayed effects of enacted legislation
-    economy/       macro model and public finances
+    policies/      enacted policies: stages, phase-in, budget changes, expiry
+    economy/       demand-side macro model and sectors (update.ts), tax bases,
+                   outlays and accounts (fiscal.ts), the finances phase (finances.ts)
     federal-state/ equalisation transfers
     demographics/  population
-    opinion/       approval and vote intention
-    states/        public-service indicators
+    opinion/       demographic group responses (groups.ts), approval and vote intention
+    services/      public services: capacity, quality, satisfaction
     actions/       action schema, validation, application
     npc/           NPC decision-making
   turn/          turn context and pipeline (PHASES)
@@ -221,6 +222,109 @@ backfiring attacks, rebellions and walking out of governments. It reverts 10 % a
 quarter towards 50 and adds `0.02 × (credibility − 50)/50` to the party's
 log-odds every quarter, so a sustained record carries into the next election.
 
+## Economy, budgets and policy consequences (Milestone 3)
+
+### Economy (`economy/update.ts`)
+Each state stores GDP, potential GDP, and the demand shares of consumption,
+investment, government purchases, exports and imports, which sum (with imports
+negative) to 1. GDP = C + I + G + X − M therefore holds by construction, and
+national figures are sums over states. Each quarter:
+
+- C grows with disposable income: it falls with household tax rises (MPC 0.6),
+  rises with income support (MPC 0.8), and is held back by interest rates,
+  unemployment above the natural rate and inflation.
+- I follows the output gap (accelerator), the real interest rate, corporate tax
+  changes and policy investment targets.
+- X follows world demand, productivity and relative prices. M follows domestic
+  demand, prices and customs.
+- G is budgeted: state department spending plus the state's population share of
+  federal purchases. Welfare, interest and equalisation transfers are excluded
+  (welfare reaches GDP as consumption).
+- The output gap closes at rate 0.1. Potential grows at the state's structural
+  rate plus productivity from investment, services and policy (capped).
+- Unemployment follows Okun's law. Inflation is anchored to target, plus the
+  Phillips curve, output gap, tariff pass-through and shocks. The central bank
+  follows a Taylor rule.
+
+**Sectors.** Each state has shares of output and employment (each summing to 1)
+and a growth rate for its six sectors (agriculture, manufacturing, technology,
+construction, services, energy). Sector growth = trend + cyclicality × gap −
+rate sensitivity × real rate + export exposure × world demand + linked
+department spending + policy + shock. Shares are renormalised, so sector output
+always sums to state GDP. Productivity, investment and output per sector are
+selectors.
+
+### Public finances (`economy/fiscal.ts`, `economy/finances.ts`)
+Budgets store tax rates and department spending (fraction of GDP); revenue is
+rate × an endogenous base:
+
+- **Federal taxes:** income tax on the wage bill (shrinking with unemployment);
+  corporate tax on profits (cyclical); customs on imports; other revenue on GDP.
+- **State taxes:** sales tax on consumption, property tax, vehicle fees, other
+  revenue.
+
+Outlays are budgeted on planned GDP. Federal welfare rises with unemployment (an
+automatic stabiliser). Accounts hold the last quarter's revenue and spending by
+tax and department, transfers, interest and the deficit, and debt moves by
+exactly the deficit. Equalisation transfers appear once as a federal outlay and
+once as state income; `consolidatedSpending` nets them out. Who may levy which
+tax and fund which department comes from `config/powers.ts` (`canLevy`,
+`canFund`): states cannot levy income tax or fund welfare and defence.
+
+### Public services (`services/update.ts`)
+Each state has six services: health, education, infrastructure, safety, housing
+and environment. Each service has capacity, quality, satisfaction and an
+expectation level.
+
+- **Capacity** moves towards K₀(1 + ε(F·η/F₀ − 1)) at a per-service build rate,
+  slowest for infrastructure and housing. Here F is the department spending
+  reaching the state (its own plus its population share of federal spending), F₀
+  is the opening funding, and η is the efficiency gain from enacted policies.
+- **Quality** follows capacity, plus pressures: unemployment for safety,
+  polluting sectors for environment, and construction for housing.
+- **Satisfaction** compares quality with expectations that adapt slowly, so
+  improvements please for a while and then become the norm.
+- **Regional disparity** is a selector.
+
+### Policies (`policies/effects.ts`, `config/bills.ts`)
+A bill template carries `PolicyEffects`:
+
+- its category;
+- budget changes (spending pp of GDP by department, tax rate points);
+- macro targets (productivity, investment, consumption, exports, employment,
+  inflation);
+- sector growth effects and service efficiency gains;
+- a phase-in period (`rampQuarters`) and an optional duration.
+
+Jurisdiction follows the bill's policy area and the constitutional powers, and a
+policy's budget changes must lie within its level's fiscal powers (checked by a
+test for every template).
+
+Timeline: introduced *t*, enacted *t + 1*, in preparation *t + 2*,
+implementation begins *t + 3* (budget changes applied once), and effects are felt
+from *t + 4*, rising linearly over the phase-in period. A temporary programme's
+budget changes are reversed when it ends. Stage and strength are derived from
+the turn, never stored. An act still in force cannot be passed again.
+
+Each enacted policy records the conditions at enactment and its cumulative
+cost, so the CLI can show consequences against that baseline.
+
+### Opinion (`opinion/groups.ts`)
+Each demographic group reacts to what it experienced, weighted by its concerns:
+growth, job losses, inflation above tolerance, household taxes, business taxes
+and investment, income support, sector performance, and changes in satisfaction
+with the services it cares about. Approval is the population-weighted sum over
+groups and states, plus the existing non-economic terms. Voters attribute tax
+changes to the level that made them. The economy moves approval, but approval
+is only one input to vote intention, alongside campaigns, credibility,
+parliamentary performance and baseline drift.
+
+### Budget actions
+The lead governing party can change one department's spending
+(`adjustSpending`, ±1 pp) or one tax rate (`adjustTax`, ±5 points) per
+jurisdiction per quarter, within its level's powers. Opposition parties
+scrutinise and propose private members' bills, but cannot change the budget.
+
 ## Key decisions (and alternatives considered)
 
 1. **Electoral system: proportional representation, D'Hondt.**
@@ -273,19 +377,21 @@ Each module's header comment gives its equations, and every coefficient is in
 `config/parameters.ts`. In summary:
 
 - **Monetary policy (independent central bank):** Taylor rule with smoothing.
-- **Growth:** trend + persistence + fiscal impulse (spending multiplier 0.6,
-  tax multiplier 0.4) − monetary drag − debt overhang + shock + enacted
-  policies' growth effects. National component plus a state structural
-  differential and a state shock. National GDP is always the sum of state GDPs.
+- **GDP:** Y = C + I + G + X − M per state, from component growth equations (see
+  "Economy" above and the header of `economy/update.ts`). National GDP is always
+  the sum of state GDPs, and state GDP the sum of sector output.
 - **Unemployment:** Okun's law plus reversion to each state's natural rate.
-- **Inflation:** anchoring to the 3 % target + Phillips curve + fiscal impulse + shock.
-- **Budgets:** federal deficit = spending + transfers + interest − revenue.
-  State deficit = spending + interest − own revenue − transfer. Equalisation
-  transfers favour poorer states. Enacted bills change spending and revenue
-  ratios at their implementation quarter.
-- **Approval:** economic terms (scaled by the demographic mix's economic
-  sensitivity) + reversion − incumbency fatigue + salience of the government's
-  priority + change in public services + soft-capped parliamentary effects.
+- **Inflation:** anchoring to the 3 % target + Phillips curve + output gap +
+  tariff pass-through + shock.
+- **Budgets:** revenue = Σ rate × base. Federal deficit = spending + transfers +
+  interest − revenue. State deficit = spending + interest − own revenue −
+  transfer. Debt changes by the deficit. Equalisation transfers favour poorer
+  states.
+- **Services:** capacity → K₀(1 + ε(F·η/F₀ − 1)) at a build rate; quality →
+  capacity + pressures; satisfaction from quality against adapting expectations.
+- **Approval:** population-weighted demographic group responses + reversion −
+  incumbency fatigue + salience of the government's priority + soft-capped
+  parliamentary effects.
 - **Vote intention:** multinomial logit per state. Governing parties' log-odds
   follow changes in approval, campaigns add `c·√($ per resident)`, credibility
   adds `0.02·(c − 50)/50`, parliamentary votes and scrutiny shift support, and
@@ -300,7 +406,8 @@ Each module's header comment gives its equations, and every coefficient is in
 ## Not simulated (by design, for now)
 
 Individual citizens (demographic groups are used instead), changes in group
-composition, individual MPs and constituencies, party splits and mergers,
+composition, financial markets and bond yields beyond a debt premium, exchange
+rates, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies, party splits and mergers,
 internal leadership contests (leaders change by party decision only), scandals
 and crises, courts, the upper house, and AI-generated text. No LLM is involved
 in any numerical outcome.

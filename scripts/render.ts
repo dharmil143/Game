@@ -10,6 +10,7 @@ import {
   jurisdictionIds,
   legislatureOf,
   nationalGdp,
+  nationalOutputGap,
   nationalPopulation,
   nationalSupport,
   nationalUnemployment,
@@ -34,8 +35,9 @@ import {
 } from "../src/simulation/index.js";
 
 export const pct = (v: number, d = 1) => `${v.toFixed(d)}%`;
-export const money = (v: number) =>
-  Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v).toLocaleString("en-US")}`;
+export const money = (v: number): string =>
+  v < 0 ? `−${money(-v)}`
+    : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v).toLocaleString("en-US")}`;
 const millions = (v: number) => `${(v / 1e6).toFixed(2)}M`;
 const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 
@@ -84,9 +86,10 @@ export function renderEconomy(g: GameState, before?: IndicatorSnapshot): string 
     ["Real growth (annualised)", delta(g.economy.realGrowth, before?.realGrowth, (v) => pct(v, 2))],
     ["Unemployment", delta(nationalUnemployment(g), before?.unemployment, (v) => pct(v, 2))],
     ["Inflation", delta(g.economy.inflation, before?.inflation, (v) => pct(v, 2))],
-    ["Central bank rate", pct(g.economy.policyRate, 2)],
+    ["Central bank rate", delta(g.economy.policyRate, before?.policyRate, (v) => pct(v, 2))],
+    ["Output gap (GDP vs potential)", pct(nationalOutputGap(g) * 100, 2)],
     ["Federal debt / GDP", delta(federalDebtToGdp(g) * 100, before ? before.debtToGdp * 100 : undefined, pct)],
-    ["Federal deficit (last quarter)", g.turn === 0 ? "—" : `${money(fb.lastDeficit)} (${pct((fb.lastDeficit * 4 * 100) / gdp)} of GDP, annualised)`],
+    ["Federal deficit (last quarter)", `${money(fb.accounts.deficit)} (${pct((fb.accounts.deficit * 4 * 100) / gdp)} of GDP, annualised)`],
     ["Federal government approval", delta(g.federal.approval, before?.federalApproval, pct)],
   ];
   return section("National economy") + "\n" + table(["Indicator", "Value"], rows);
@@ -208,7 +211,8 @@ export function renderPlayerStatus(g: GameState): string {
 
 export function billLine(g: GameState, b: Bill): string {
   const fiscal = b.fiscalImpact === 0 ? "fiscally neutral" : `${b.fiscalImpact > 0 ? "costs" : "saves"} ${money(Math.abs(b.fiscalImpact))}/yr`;
-  return `${b.title} [${b.kind}, ${short(g, b.sponsorPartyId)}] — ${b.area}, ${fiscal}, takes effect ${date(g, b.implementationTurn)}`;
+  const start = b.kind === "budget" ? "" : `, implementation from ${date(g, b.implementationTurn)}`;
+  return `${b.title} [${b.kind}, ${short(g, b.sponsorPartyId)}] — ${b.kind === "budget" ? b.area : `${b.effects.category}/${b.area}`}, ${fiscal}${start}`;
 }
 
 export function renderBill(g: GameState, b: Bill): string {
@@ -285,7 +289,9 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
     case "campaign": return `campaigned in ${a.stateId} (${money(a.amount)})`;
     case "fundraise": return "held a fundraising drive";
     case "setPriority": return `set the ${place(g, a.jurisdictionId)} government priority to ${a.area}`;
-    case "adjustBudget": return `adjusted the ${place(g, a.jurisdictionId)} budget (spending ${signed(a.spendingChange, 1)}pp, revenue ${signed(a.taxChange, 1)}pp)`;
+    case "adjustBudget": return `adjusted the ${place(g, a.jurisdictionId)} budget across the board (spending ${signed(a.spendingChange, 1)}pp, revenue ${signed(a.taxChange, 1)}pp of GDP)`;
+    case "adjustSpending": return `changed ${place(g, a.jurisdictionId)} ${a.department} spending by ${signed(a.change, 2)}pp of GDP`;
+    case "adjustTax": return `changed the ${place(g, a.jurisdictionId)} ${a.tax} rate by ${signed(a.change, 2)} points`;
     case "proposeGovernment": return `proposed a ${place(g, a.terms.jurisdictionId)} government: ${parties(g, a.terms.governingPartyIds)}${a.terms.supportPartyIds.length ? ` with ${parties(g, a.terms.supportPartyIds)} support` : ""}`;
     case "respondToOffer": return `${a.accept ? "accepted" : "declined"} offer ${a.agreementId}`;
     case "withdrawFromGovernment": return `withdrew from the ${place(g, a.jurisdictionId)} government`;
@@ -293,7 +299,7 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
     case "introduceBill": return `introduced ${a.templateId} in ${place(g, a.jurisdictionId)}`;
     case "proposeAmendment": return `proposed to ${a.kind} ${g.bills[a.billId]?.title ?? a.billId}`;
     case "setWhip": return `whipped ${a.choice} on ${a.target.kind === "bill" ? g.bills[a.target.billId]?.title ?? a.target.billId : a.target.kind === "motion" ? `motion ${a.target.motionId}` : `the ${place(g, a.target.jurisdictionId)} investiture`}`;
-    case "tableMotion": return `tabled a ${a.kind} motion in ${place(g, a.jurisdictionId)}${a.area ? ` on ${a.area}` : ""}`;
+    case "tableMotion": return `tabled ${a.kind === "inquiry" || a.kind === "opposition" ? "an" : "a"} ${a.kind} motion in ${place(g, a.jurisdictionId)}${a.area ? ` on ${a.area}` : ""}`;
     case "askQuestion": return `asked questions on ${a.area} in ${place(g, a.jurisdictionId)}`;
     case "scrutinizeSpending": return `scrutinised ${place(g, a.jurisdictionId)} spending`;
     case "criticismCampaign": return `ran a ${money(a.amount)} campaign attacking the ${place(g, a.jurisdictionId)} government on ${a.area}`;
@@ -339,6 +345,7 @@ export function describeEvent(g: GameState, e: GameEvent): string {
     case "rebellion": return `⚡ ${e.rebels} ${short(g, e.partyId)} MPs rebelled on ${e.subject}`;
     case "parliamentaryActivity": return `🎙  ${short(g, e.partyId)} ${e.summary} (${place(g, e.jurisdictionId)}, impact ${signed(e.impact)})`;
     case "leaderChanged": return `👤 ${short(g, e.partyId)} has a new leader: ${person(g, e.politicianId)}`;
+    case "policyMilestone": return `⚙  ${e.summary} (${place(g, g.bills[e.billId]?.jurisdictionId ?? "federal")})`;
   }
 }
 

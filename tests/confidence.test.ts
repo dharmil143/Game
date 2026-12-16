@@ -128,7 +128,10 @@ describe("confidence votes", () => {
     const game = unpopular(minorityGovernment("sdp"));
     game.federal.government!.partnerSatisfaction.green = 5; // the support party has had enough
     const r1 = processTurn(game, [{ type: "tableMotion", partyId: "sdp", jurisdictionId: "federal", kind: "confidence", area: null }]);
-    const r2 = processTurn(r1.state, []);
+    // Isolate the government's own motion from any no-confidence motion the opposition tabled alongside it.
+    const tabled = structuredClone(r1.state);
+    for (const m of Object.values(tabled.motions)) if (m.kind === "noConfidence" && m.status === "tabled") delete tabled.motions[m.id];
+    const r2 = processTurn(tabled, []);
     // The Greens withdraw confidence and supply at once; the vote the government called is then lost.
     expect(r1.record.events).toContainEqual(expect.objectContaining({ kind: "coalitionWithdrawal", partyId: "green" }));
     expect(r1.state.federal.government?.status).toBe("active");

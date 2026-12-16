@@ -32,7 +32,8 @@ import {
   type Party,
   type PartyId,
 } from "../../model/types.js";
-import { demographicsOf, gdpOf, governmentOf, ideologicalCentre, levelOf, mutualRelation } from "../../selectors.js";
+import { demographicsOf, governmentOf, ideologicalCentre, levelOf, mutualRelation } from "../../selectors.js";
+import { fiscalImpact, revenueChangePp, spendingChangePp } from "../economy/fiscal.js";
 import { headIdFor } from "../coalition/agreement.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
 import type { ScenarioConfig } from "../../config/schema.js";
@@ -41,10 +42,7 @@ import { votersView } from "./voting.js";
 
 const P = PARAMS.parliament;
 
-/** Annual fiscal cost of a bill's effects, $ (positive = worsens the balance). */
-export function fiscalImpact(game: GameState, j: JurisdictionId, effects: BillEffects): number {
-  return ((effects.spendingChange - effects.revenueChange) / 100) * gdpOf(game, j);
-}
+export { fiscalImpact };
 
 /** Whether a party may introduce government legislation: it leads an active government there. */
 export function isGovernmentSponsor(game: GameState, partyId: PartyId, j: JurisdictionId): boolean {
@@ -80,11 +78,11 @@ export function createBill(game: GameState, j: JurisdictionId, partyId: PartyId,
     responsibleId,
     area: t.area,
     ideology: { ...t.ideology },
-    effects: { ...t.effects },
+    effects: structuredClone(t.effects),
     fiscalImpact: fiscalImpact(game, j, t.effects),
     benefits: [...t.benefits],
     disadvantages: [...t.disadvantages],
-    implementationTurn: turn + 1 + P.implementationLag,
+    implementationTurn: turn + 1 + (t.implementationLag ?? P.implementationLag),
     status: "introduced",
     introducedTurn: turn,
     statusHistory: [
@@ -102,7 +100,9 @@ export function createBudgetBill(game: GameState, j: JurisdictionId, turn: numbe
   if (!gov) throw new Error(`No government in ${j} to present a budget`);
   const year = turnToDate(turn + 1, game.startYear).year;
   const area = j === FEDERAL ? "nationalTaxation" : "stateAdministration";
-  const effects: BillEffects = { spendingChange: 0, revenueChange: 0, indicator: null, indicatorGain: 0, growthEffect: 0, durationQuarters: 0 };
+  const effects: BillEffects = {
+    category: "governance", spending: {}, taxes: {}, targets: {}, sectors: {}, services: {}, rampQuarters: 0, durationQuarters: 0,
+  };
   return {
     id: billId(j, turn, gov.leadPartyId, BUDGET_TEMPLATE_ID),
     templateId: BUDGET_TEMPLATE_ID,
@@ -136,19 +136,27 @@ function towardCentre(i: Ideology, factor: number): Ideology {
   return { economic: i.economic * factor, social: i.social * factor };
 }
 
+function scale<K extends string>(r: Partial<Record<K, number>>, factor: number): Partial<Record<K, number>> {
+  const out: Partial<Record<K, number>> = {};
+  for (const [k, v] of Object.entries(r) as Array<[K, number | undefined]>) out[k] = (v ?? 0) * factor;
+  return out;
+}
+
+/** Budget changes scale by `fiscal`; economic, sector and service effects by `benefit`. */
 function scaleEffects(e: BillEffects, fiscal: number, benefit: number): BillEffects {
   return {
     ...e,
-    spendingChange: e.spendingChange * fiscal,
-    revenueChange: e.revenueChange * fiscal,
-    indicatorGain: e.indicatorGain * benefit,
-    growthEffect: e.growthEffect * benefit,
+    spending: scale(e.spending, fiscal),
+    taxes: scale(e.taxes, fiscal),
+    targets: scale(e.targets, benefit),
+    sectors: scale(e.sectors, benefit),
+    services: scale(e.services, benefit),
   };
 }
 
 /**
  * What an amendment does to a bill:
- * - scaleDown: half the fiscal change, 60 % of the benefits, position 40 % closer to the centre.
+ * - scaleDown: half the budget change, 60 % of the other effects, position 40 % closer to the centre.
  * - expand: 1.5× the fiscal change, 1.3× the benefits, position 30 % further out (capped).
  * - delay: implementation `amendmentDelay` quarters later.
  */
@@ -173,8 +181,9 @@ function breaksBudgetCommitment(game: GameState, bill: Bill): boolean {
   const gov = governmentOf(game, bill.jurisdictionId);
   if (!gov) return false;
   const b = gov.agreement.budget;
-  const e = bill.effects;
-  return (b.spendingChange < 0 && e.spendingChange > 0) || (b.taxChange <= 0 && e.revenueChange > 0) || (b.taxChange > 0 && e.revenueChange < 0);
+  const spending = spendingChangePp(bill.effects);
+  const revenue = revenueChangePp(game, bill.jurisdictionId, bill.effects);
+  return (b.spendingChange < 0 && spending > 0) || (b.taxChange <= 0 && revenue > 0) || (b.taxChange > 0 && revenue < 0);
 }
 
 function roleTerm(game: GameState, bill: Bill, party: Party): number {

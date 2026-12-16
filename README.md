@@ -4,15 +4,16 @@ A turn-based political strategy and governance simulation. You lead a political
 party in a fictional federal parliamentary democracy. You don't control the
 country. One turn is one quarter.
 
-Milestones 1 and 2: the simulation engine, parliamentary and coalition gameplay,
-and a CLI. There is no web interface yet.
+Milestones 1 to 3: the simulation engine, parliamentary and coalition gameplay,
+an economy with sectors, budgets, public services and delayed policy
+consequences, and a CLI. There is no web interface yet.
 
 ## Run it
 
 ```bash
 npm install
 npm run play                              # interactive: choose or found a party and play
-npm run scenario                          # scripted playthrough: form a government, legislate, lose the house, go into opposition
+npm run scenario                          # scripted playthrough: form a government, pass and fund a health act, watch it phase in, fall, go into opposition
 npm run scenario -- --seed veridia        # same decisions, different world: other outcomes
 npm run simulate                          # opening position + one quarter, saved to saves/
 npm run simulate -- --turns 12 --autopilot --party cu --seed my-seed
@@ -33,13 +34,27 @@ legislature where it holds seats. That depends on your position there:
 - **Coalition talks:** negotiate with other parties and see each party's verdict
   on your terms as you change them. Propose a government, answer offers, and
   whip the investiture vote.
-- **Leading a government:** introduce bills, set the priority and budget,
+- **Leading a government:** introduce bills, set the priority, change a
+  department's spending or a tax rate, adjust the whole budget,
   renegotiate the coalition agreement, call a confidence vote.
 - **Junior partner or confidence and supply:** whip, amend, or walk out.
 - **Opposition:** questions, spending scrutiny, criticism campaigns, opposition
   motions, inquiries, no-confidence motions, amendments, private members' bills,
   and a shadow cabinet.
 - **Party:** campaign, fundraise, change leader.
+
+The main menu's **Economy, budgets, services and policies** item shows:
+
+- the national and state economies (GDP components, sectors, output gap);
+- budgets (taxes with rates, bases and yields; department spending; accounts and
+  debt);
+- public services by state;
+- enacted policies with their implementation progress, cost and consequences
+  since enactment;
+- how each demographic group reacted last quarter.
+
+Policies take effect after a delay: a bill enacted in one quarter is prepared
+the next, starts the quarter after, and is felt from the one after that.
 
 Every queued action is checked by the engine's validator on entry, so you see
 immediately if it would be rejected. After each quarter you get a report of
@@ -49,6 +64,6 @@ the country.
 ## Where things are
 
 - `src/simulation/`: standalone engine, no UI, database or network dependencies. Import from `src/simulation/index.ts`.
-- `scripts/`: CLI (`play.ts`, `scenario.ts`, `simulate.ts`, `render.ts`).
+- `scripts/`: CLI (`play.ts`, `scenario.ts`, `simulate.ts`, `render.ts`, `render-economy.ts`).
 - `tests/`: Vitest suites.
 - `docs/ARCHITECTURE.md`: design, turn pipeline, parliamentary rules, equations and decisions.

@@ -10,8 +10,8 @@ export interface PendingEffects {
   approvalDelta: Record<JurisdictionId, number>;
   /** Log-odds added to a party's support in a state this quarter. */
   supportDelta: Record<StateId, Record<PartyId, number>>;
-  /** Extra annualised growth (pp) in a state this quarter from enacted policies. */
-  growthBonus: Record<StateId, number>;
+  /** Federal approval points each demographic group contributed this quarter (for the turn record). */
+  groupResponses: Record<string, number>;
   /** Bills enacted this quarter. */
   enactedBillIds: string[];
 }
@@ -51,7 +51,7 @@ export function createTurnContext(prev: GameState, config: ScenarioConfig, human
     next,
     turn: next.turn,
     config,
-    effects: { campaignSpend: {}, approvalDelta: {}, supportDelta: {}, growthBonus: {}, enactedBillIds: [] },
+    effects: { campaignSpend: {}, approvalDelta: {}, supportDelta: {}, groupResponses: {}, enactedBillIds: [] },
     events: [],
     accepted: [],
     humanPartyIds,

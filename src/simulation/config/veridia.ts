@@ -12,6 +12,7 @@ const groups: ScenarioConfig["groups"] = [
     ideology: { economic: 0.15, social: -0.5 },
     economicSensitivity: 0.8,
     priorities: { economicDevelopment: 2, education: 2, environment: 1.5, healthcare: 1.5, urbanPlanning: 1, nationalTaxation: 2 },
+    concerns: { jobs: 0.6, growth: 1.2, prices: 0.8, taxes: 1.2, business: 0.5, welfare: 0, services: { education: 1, health: 0.8, environment: 1, housing: 1, infrastructure: 0.6 }, sectors: { technology: 1 } },
   },
   {
     id: "industrial-workers",
@@ -19,6 +20,7 @@ const groups: ScenarioConfig["groups"] = [
     ideology: { economic: -0.45, social: 0.15 },
     economicSensitivity: 1.3,
     priorities: { laborStandards: 3, economicDevelopment: 2.5, healthcare: 2, energy: 1, education: 1.5 },
+    concerns: { jobs: 1.6, growth: 0.8, prices: 1, taxes: 0.6, business: 0, welfare: 0.5, services: { health: 1, education: 0.5, safety: 0.5 }, sectors: { manufacturing: 1.5, energy: 0.5 } },
   },
   {
     id: "rural-farmers",
@@ -26,6 +28,7 @@ const groups: ScenarioConfig["groups"] = [
     ideology: { economic: 0.2, social: 0.45 },
     economicSensitivity: 1.0,
     priorities: { agriculture: 3.5, regionalInfrastructure: 2.5, localTransport: 1, healthcare: 1.5, nationalTaxation: 1.5 },
+    concerns: { jobs: 0.6, growth: 0.6, prices: 1, taxes: 1, business: 0.3, welfare: 0.3, services: { infrastructure: 1.2, health: 0.8 }, sectors: { agriculture: 2 } },
   },
   {
     id: "public-sector",
@@ -33,20 +36,23 @@ const groups: ScenarioConfig["groups"] = [
     ideology: { economic: -0.35, social: -0.25 },
     economicSensitivity: 0.7,
     priorities: { education: 3, healthcare: 3, laborStandards: 2, stateAdministration: 2 },
+    concerns: { jobs: 0.6, growth: 0.5, prices: 1, taxes: 0.6, business: 0, welfare: 0.5, services: { health: 1.2, education: 1.5, safety: 0.5 }, sectors: {} },
   },
   {
     id: "retirees",
     name: "Retirees",
     ideology: { economic: 0.1, social: 0.4 },
     economicSensitivity: 0.6,
-    priorities: { healthcare: 4.5, statePolice: 2, defense: 1.5, nationalTaxation: 1, disasterManagement: 1 },
+    priorities: { healthcare: 4.5, statePolice: 2, defense: 1.5, nationalTaxation: 1, disasterManagement: 1, welfare: 2 },
+    concerns: { jobs: 0.2, growth: 0.4, prices: 1.8, taxes: 0.5, business: 0, welfare: 1.5, services: { health: 2, safety: 1 }, sectors: {} },
   },
   {
     id: "young-adults",
     name: "Students and young adults",
     ideology: { economic: -0.3, social: -0.6 },
     economicSensitivity: 1.1,
-    priorities: { education: 3, environment: 3, urbanPlanning: 2, laborStandards: 2 },
+    priorities: { education: 3, environment: 3, urbanPlanning: 2, laborStandards: 2, housing: 2 },
+    concerns: { jobs: 1.5, growth: 0.8, prices: 1, taxes: 0.4, business: 0, welfare: 0.3, services: { education: 1.5, housing: 1.5, environment: 1.2 }, sectors: { technology: 0.5 } },
   },
   {
     id: "small-business",
@@ -54,13 +60,15 @@ const groups: ScenarioConfig["groups"] = [
     ideology: { economic: 0.5, social: 0.2 },
     economicSensitivity: 1.2,
     priorities: { nationalTaxation: 3.5, economicDevelopment: 3, regionalInfrastructure: 1.5, localTransport: 1, statePolice: 1 },
+    concerns: { jobs: 0.5, growth: 1.2, prices: 0.8, taxes: 1.2, business: 2, welfare: 0, services: { infrastructure: 0.6 }, sectors: { services: 0.8, construction: 0.5 } },
   },
   {
     id: "service-workers",
     name: "Service and low-income workers",
     ideology: { economic: -0.5, social: 0.25 },
     economicSensitivity: 1.4,
-    priorities: { healthcare: 3, laborStandards: 3, statePolice: 1.5, education: 1.5, immigration: 1 },
+    priorities: { healthcare: 3, laborStandards: 3, statePolice: 1.5, education: 1.5, immigration: 1, welfare: 1.5 },
+    concerns: { jobs: 1.6, growth: 0.6, prices: 1.4, taxes: 0.6, business: 0, welfare: 1.2, services: { health: 1, housing: 1, safety: 0.5 }, sectors: { services: 1 } },
   },
 ];
 
@@ -80,13 +88,19 @@ function mix(
   };
 }
 
+/** Sector composition helper: agriculture, manufacturing, technology, construction, services, energy. */
+function sectors(agr: number, man: number, tech: number, con: number, ser: number, en: number) {
+  return { agriculture: agr, manufacturing: man, technology: tech, construction: con, services: ser, energy: en };
+}
+
 const states: ScenarioConfig["states"] = [
   {
     id: "northland", name: "Northland", capital: "Port Kessel",
     populationWeight: 3.4, productivityIndex: 0.92, unemploymentIndex: 1.19, structuralGrowth: -0.3,
     initialDebtRatio: 0.16, initialDeficitRatio: 0.012, approval: 44,
     assemblySeats: 61, termQuarters: 16, nextElectionTurn: 3,
-    indicators: { education: 52, health: 50, infrastructure: 47, safety: 55 },
+    services: { education: 52, health: 50, infrastructure: 47, safety: 55, housing: 54, environment: 44 },
+    sectors: sectors(0.04, 0.24, 0.05, 0.07, 0.5, 0.1),
     demographics: mix(0.08, 0.26, 0.10, 0.10, 0.17, 0.08, 0.09, 0.12),
   },
   {
@@ -94,7 +108,8 @@ const states: ScenarioConfig["states"] = [
     populationWeight: 5.1, productivityIndex: 1.05, unemploymentIndex: 0.97, structuralGrowth: 0.1,
     initialDebtRatio: 0.12, initialDeficitRatio: 0.008, approval: 49,
     assemblySeats: 81, termQuarters: 16, nextElectionTurn: 6,
-    indicators: { education: 58, health: 57, infrastructure: 60, safety: 54 },
+    services: { education: 58, health: 57, infrastructure: 60, safety: 54, housing: 50, environment: 52 },
+    sectors: sectors(0.03, 0.2, 0.1, 0.07, 0.55, 0.05),
     demographics: mix(0.14, 0.22, 0.05, 0.11, 0.15, 0.11, 0.09, 0.13),
   },
   {
@@ -102,7 +117,8 @@ const states: ScenarioConfig["states"] = [
     populationWeight: 4.3, productivityIndex: 0.74, unemploymentIndex: 1.17, structuralGrowth: -0.2,
     initialDebtRatio: 0.19, initialDeficitRatio: 0.010, approval: 46,
     assemblySeats: 71, termQuarters: 16, nextElectionTurn: 9,
-    indicators: { education: 47, health: 48, infrastructure: 44, safety: 58 },
+    services: { education: 47, health: 48, infrastructure: 44, safety: 58, housing: 56, environment: 57 },
+    sectors: sectors(0.14, 0.1, 0.03, 0.07, 0.56, 0.1),
     demographics: mix(0.07, 0.10, 0.25, 0.10, 0.18, 0.08, 0.12, 0.10),
   },
   {
@@ -110,7 +126,8 @@ const states: ScenarioConfig["states"] = [
     populationWeight: 4.6, productivityIndex: 0.95, unemploymentIndex: 1.03, structuralGrowth: 0.0,
     initialDebtRatio: 0.14, initialDeficitRatio: 0.006, approval: 51,
     assemblySeats: 75, termQuarters: 16, nextElectionTurn: 4,
-    indicators: { education: 55, health: 54, infrastructure: 56, safety: 57 },
+    services: { education: 55, health: 54, infrastructure: 56, safety: 57, housing: 53, environment: 49 },
+    sectors: sectors(0.06, 0.22, 0.06, 0.07, 0.52, 0.07),
     demographics: mix(0.11, 0.24, 0.09, 0.10, 0.15, 0.10, 0.10, 0.11),
   },
   {
@@ -118,7 +135,8 @@ const states: ScenarioConfig["states"] = [
     populationWeight: 6.2, productivityIndex: 1.32, unemploymentIndex: 0.75, structuralGrowth: 0.5,
     initialDebtRatio: 0.09, initialDeficitRatio: 0.004, approval: 52,
     assemblySeats: 91, termQuarters: 16, nextElectionTurn: 11,
-    indicators: { education: 66, health: 63, infrastructure: 68, safety: 52 },
+    services: { education: 66, health: 63, infrastructure: 68, safety: 52, housing: 41, environment: 55 },
+    sectors: sectors(0.01, 0.08, 0.2, 0.08, 0.61, 0.02),
     demographics: mix(0.26, 0.08, 0.03, 0.18, 0.13, 0.14, 0.08, 0.10),
   },
   {
@@ -126,7 +144,8 @@ const states: ScenarioConfig["states"] = [
     populationWeight: 1.9, productivityIndex: 0.72, unemploymentIndex: 1.25, structuralGrowth: -0.4,
     initialDebtRatio: 0.21, initialDeficitRatio: 0.014, approval: 43,
     assemblySeats: 41, termQuarters: 20, nextElectionTurn: 2,
-    indicators: { education: 49, health: 45, infrastructure: 39, safety: 63 },
+    services: { education: 49, health: 45, infrastructure: 39, safety: 63, housing: 58, environment: 62 },
+    sectors: sectors(0.15, 0.08, 0.02, 0.06, 0.51, 0.18),
     demographics: mix(0.06, 0.08, 0.24, 0.11, 0.22, 0.07, 0.13, 0.09),
   },
   {
@@ -134,7 +153,8 @@ const states: ScenarioConfig["states"] = [
     populationWeight: 4.0, productivityIndex: 1.11, unemploymentIndex: 0.86, structuralGrowth: 0.4,
     initialDebtRatio: 0.11, initialDeficitRatio: 0.005, approval: 50,
     assemblySeats: 71, termQuarters: 16, nextElectionTurn: 7,
-    indicators: { education: 60, health: 59, infrastructure: 62, safety: 53 },
+    services: { education: 60, health: 59, infrastructure: 62, safety: 53, housing: 45, environment: 58 },
+    sectors: sectors(0.03, 0.12, 0.16, 0.08, 0.58, 0.03),
     demographics: mix(0.20, 0.12, 0.04, 0.12, 0.14, 0.13, 0.12, 0.13),
   },
   {
@@ -142,7 +162,8 @@ const states: ScenarioConfig["states"] = [
     populationWeight: 3.0, productivityIndex: 0.80, unemploymentIndex: 1.11, structuralGrowth: -0.1,
     initialDebtRatio: 0.15, initialDeficitRatio: 0.009, approval: 47,
     assemblySeats: 61, termQuarters: 16, nextElectionTurn: 14,
-    indicators: { education: 51, health: 52, infrastructure: 50, safety: 59 },
+    services: { education: 51, health: 52, infrastructure: 50, safety: 59, housing: 55, environment: 53 },
+    sectors: sectors(0.09, 0.16, 0.04, 0.07, 0.56, 0.08),
     demographics: mix(0.08, 0.14, 0.20, 0.11, 0.17, 0.08, 0.11, 0.11),
   },
 ];
@@ -291,8 +312,26 @@ export const VERIDIA: ScenarioConfig = {
     parliamentSeats: 200,
     federalTermQuarters: 16,
     nextFederalElectionTurn: 12,
-    federalBudget: { taxRatio: 0.215, spendingRatio: 0.185, transferRatio: 0.035, effectiveInterestRate: 3.6 },
-    stateRevenueRatio: 0.07,
+    demand: { consumption: 0.58, investment: 0.2, exports: 0.32 },
+    federalBudget: {
+      revenueRatio: 0.215,
+      taxRates: { incomeTax: 0.2, corporateTax: 0.24, customs: 0.06 },
+      // 18.5 % of GDP in programme spending, as at the start of Milestone 1.
+      spending: {
+        welfare: 0.07, health: 0.035, education: 0.012, infrastructure: 0.012, safety: 0.006,
+        housing: 0.004, environment: 0.004, defence: 0.016, industry: 0.008, administration: 0.018,
+      },
+      transferRatio: 0.035,
+      effectiveInterestRate: 3.6,
+    },
+    stateBudget: {
+      revenueRatio: 0.07,
+      taxRates: { salesTax: 0.05, propertyTax: 0.009, vehicleFees: 0.025 },
+      spendingMix: {
+        health: 0.28, education: 0.3, infrastructure: 0.14, safety: 0.12,
+        housing: 0.04, environment: 0.03, industry: 0.03, administration: 0.06,
+      },
+    },
     stateAssemblyThreshold: 0.05,
     federalThreshold: 0.03,
   },

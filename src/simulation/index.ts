@@ -20,7 +20,14 @@ export { conductVote, rebelsIn } from "./modules/parliament/voting.js";
 export { noConfidenceStance } from "./modules/parliament/motions.js";
 export { areaPerformance, questionImpact, scrutinyImpact, deficitRatio } from "./modules/parliament/opposition.js";
 export { BILL_TEMPLATES, billTemplate } from "./config/bills.js";
-export { portfoliosFor, portfolioForArea, PORTFOLIO_AREAS } from "./config/powers.js";
+export { portfoliosFor, portfolioForArea, PORTFOLIO_AREAS, departmentsFor, taxesFor, canFund, canLevy } from "./config/powers.js";
+export {
+  budgetOf, taxBase, taxRate, revenueByTax, revenueRatio, totalSpendingRatio, consolidatedSpending, fiscalImpact,
+  spendingChangePp, revenueChangePp, departmentSpendingIn, total,
+} from "./modules/economy/fiscal.js";
+export { outputGap, nationalOutputGap, targetPolicyRate } from "./modules/economy/update.js";
+export { serviceFunding, serviceEfficiency, nationalService, serviceDisparity, AREA_TO_SERVICE } from "./modules/services/update.js";
+export { policyStage, policyStrength, policyImpulse, inForceIn, serviceQualityIn } from "./modules/policies/effects.js";
 export { dhondt } from "./modules/elections/apportionment.js";
 export { processTurn, processTurns, npcActions, humanParties, PHASES, type TurnResult, type TurnOptions } from "./turn/processTurn.js";
 export { checkInvariants } from "./invariants.js";

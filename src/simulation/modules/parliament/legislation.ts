@@ -22,15 +22,17 @@
 import { BUDGET_TEMPLATE_ID } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
-import type { Bill, BillStatus, VoteChoice, VoteResult } from "../../model/types.js";
-import { areaSalience, governmentOf, jurisdictionIds, statesIn } from "../../selectors.js";
+import { FEDERAL, type Bill, type BillStatus, type EnactedPolicy, type GameState, type VoteChoice, type VoteResult } from "../../model/types.js";
+import { areaSalience, gdpOf, governmentOf, jurisdictionIds, nationalUnemployment, statesIn } from "../../selectors.js";
+import { serviceQualityIn } from "../policies/effects.js";
+import { AREA_TO_SERVICE } from "../services/update.js";
 import type { TurnContext } from "../../turn/context.js";
 import { addSupport, whipsOf } from "../../turn/context.js";
 import { endGovernment } from "../government/formGovernment.js";
 import { investitureThreshold, toleranceStance } from "../coalition/formation.js";
 import { recordDefections } from "../coalition/stability.js";
 import { amendedBill, amendmentStance, billStance, createBill, createBudgetBill } from "./bills.js";
-import { debate } from "./opposition.js";
+import { debate, deficitRatio } from "./opposition.js";
 import { conductVote, publicView, rebelsIn, votersView } from "./voting.js";
 
 const P = PARAMS.parliament;
@@ -108,6 +110,28 @@ function relationsAfterVote(ctx: TurnContext, bill: Bill, result: VoteResult): v
   }
 }
 
+/** The record of an enacted bill, with the conditions it was enacted in. */
+export function enactPolicy(game: GameState, bill: Bill, turn: number): EnactedPolicy {
+  const gdp = gdpOf(game, bill.jurisdictionId);
+  const unemployment = bill.jurisdictionId === FEDERAL ? nationalUnemployment(game) : must(game.states, bill.jurisdictionId).economy.unemployment;
+  return {
+    billId: bill.id,
+    title: bill.title,
+    jurisdictionId: bill.jurisdictionId,
+    area: bill.area,
+    effects: structuredClone(bill.effects),
+    enactedTurn: turn,
+    startTurn: bill.implementationTurn,
+    atEnactment: {
+      gdp,
+      unemployment,
+      deficitToGdp: deficitRatio(game, bill.jurisdictionId),
+      serviceQuality: serviceQualityIn(game, bill.jurisdictionId, AREA_TO_SERVICE[bill.area] ?? null),
+    },
+    cumulativeCost: 0,
+  };
+}
+
 function decide(ctx: TurnContext, original: Bill): void {
   const turn = ctx.turn;
   advance(original, "debate", turn);
@@ -129,7 +153,7 @@ function decide(ctx: TurnContext, original: Bill): void {
   relationsAfterVote(ctx, bill, result);
 
   if (result.passed && bill.kind !== "budget") {
-    ctx.next.policies.push({ billId: bill.id, jurisdictionId: bill.jurisdictionId, area: bill.area, effects: bill.effects, startTurn: bill.implementationTurn });
+    ctx.next.policies.push(enactPolicy(ctx.next, bill, turn));
     ctx.effects.enactedBillIds.push(bill.id);
   }
   if (!result.passed && bill.kind === "budget") {

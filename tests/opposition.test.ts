@@ -18,7 +18,7 @@ const groups = getScenario("veridia").groups;
 
 function withHealth(level: number): GameState {
   const game = newGame();
-  for (const s of Object.values(game.states)) s.indicators.health = level;
+  for (const s of Object.values(game.states)) s.services.health.quality = level;
   return game;
 }
 
@@ -114,7 +114,7 @@ describe("spending scrutiny", () => {
     const tight = newGame();
     const loose = newGame();
     // Scrutiny looks at the realised deficit: 5% of GDP a year.
-    loose.federal.budget.lastDeficit = (0.05 * nationalGdp(loose)) / 4;
+    loose.federal.budget.accounts.deficit = (0.05 * nationalGdp(loose)) / 4;
     expect(scrutinyImpact(loose, "lib", "federal")).toBeGreaterThan(scrutinyImpact(tight, "lib", "federal"));
   });
 });
