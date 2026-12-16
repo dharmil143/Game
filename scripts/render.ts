@@ -1,5 +1,6 @@
 /** Plain-text rendering of a game state for the CLI. No simulation logic here: only selectors and engine read-outs. */
 import {
+  membersOf,
   approvalOf,
   assessTerms,
   findCrisis,
@@ -43,7 +44,7 @@ export const money = (v: number): string =>
   v < 0 ? `−${money(-v)}`
     : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v).toLocaleString("en-US")}`;
 const millions = (v: number) => `${(v / 1e6).toFixed(2)}M`;
-const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
+export const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 
 /** A plain-text table; columns in `left` (by default the first) are left-aligned, the rest right-aligned. */
 export function table(headers: string[], rows: string[][], left: readonly number[] = [0]): string {
@@ -220,7 +221,7 @@ export function renderPlayerStatus(g: GameState): string {
   const factions = p.factions.map((f) => `${f.name} ${Math.round(f.strength * 100)}% (mood ${Math.round(f.satisfaction)})`).join(", ");
   const shadow = p.shadowCabinets.federal;
   return section(`Your party: ${p.name}`) + "\n" +
-    `Leader: ${person(g, p.leaderId)} · Deputy: ${person(g, p.deputyLeaderId)} · Cash ${money(p.cash)} · ${p.members.toLocaleString("en-US")} members` +
+    `Leader: ${person(g, p.leaderId)} · Deputy: ${person(g, p.deputyLeaderId)} · Cash ${money(p.cash)} · ${membersOf(p).toLocaleString("en-US")} members` +
     `\nCredibility ${Math.round(p.credibility)}/100 · Discipline ${Math.round(p.discipline * 100)}%` +
     `\nFactions: ${factions}\nManifesto priorities: ${p.manifesto.priorities.join(", ")}` +
     (shadow ? `\nFederal shadow cabinet: ${Object.entries(shadow).slice(0, 4).map(([post, id]) => `${post}: ${person(g, id)}`).join(", ")}…` : "") +
@@ -324,7 +325,14 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
     case "scrutinizeSpending": return `scrutinised ${place(g, a.jurisdictionId)} spending`;
     case "criticismCampaign": return `ran a ${money(a.amount)} campaign attacking the ${place(g, a.jurisdictionId)} government on ${a.area}`;
     case "appointShadowCabinet": return `appointed a ${place(g, a.jurisdictionId)} shadow cabinet`;
-    case "changeLeader": return `changed leader to ${person(g, a.politicianId)}`;
+    case "challengeLeader": return `backed ${person(g, a.candidateId)} to challenge for the leadership`;
+    case "endorseCandidate": return `endorsed ${person(g, a.candidateId)} in the leadership contest`;
+    case "resignLeader": return `the leader stood down`;
+    case "negotiateFaction": return `${a.concession === "priority" ? "adopted the priority of" : "consulted"} the ${g.parties[a.partyId]?.factions.find((f) => f.id === a.factionId)?.name ?? a.factionId}`;
+    case "setDiscipline": return `set the whip to ${a.regime}`;
+    case "appointOfficial": return `appointed ${person(g, a.politicianId)} ${a.post === "deputy" ? "deputy leader" : `party ${a.post}`}`;
+    case "selectCandidates": return `chose ${place(g, a.jurisdictionId)} candidates (${a.approach})`;
+    case "organize": return a.kind === "visit" ? `sent the leader to ${place(g, a.stateId)}` : `funded ${a.kind} in ${place(g, a.stateId)} (${money(a.amount)})`;
     case "respondToCrisis": return `responded to the ${crisisName(g, a.crisisId)}: ${RESPONSES[a.response].title.toLowerCase()}`;
     case "crisisOpposition": return `${MOVE_LABELS[a.move]} on the ${crisisName(g, a.crisisId)}`;
     case "proposeProgramme": return `offered the states a ${a.department} programme (grant ${a.grant.toFixed(2)}pp of state GDP a year)`;
@@ -377,6 +385,21 @@ export function describeEvent(g: GameState, e: GameEvent): string {
     case "rebellion": return `⚡ ${e.rebels} ${short(g, e.partyId)} MPs rebelled on ${e.subject}`;
     case "parliamentaryActivity": return `🎙  ${short(g, e.partyId)} ${e.summary} (${place(g, e.jurisdictionId)}, impact ${signed(e.impact)})`;
     case "leaderChanged": return `👤 ${short(g, e.partyId)} has a new leader: ${person(g, e.politicianId)}`;
+    case "leadershipChallenge":
+      return e.challengerId ? `⚔  ${person(g, e.challengerId)} challenges ${person(g, e.incumbentId ?? "")} for the ${short(g, e.partyId)} leadership (${e.reason})` : `⚔  ${short(g, e.partyId)} leadership contest opens (${e.reason})`;
+    case "leadershipElection": {
+      const shares = Object.entries(e.shares).sort((a, b) => b[1] - a[1]).map(([c, s]) => `${person(g, c)} ${Math.round(s * 100)}%`).join(", ");
+      const verdict = e.incumbentId === null ? "is elected leader" : e.winnerId === e.incumbentId ? "survives the challenge" : "ousts the leader";
+      return `🗳  ${person(g, e.winnerId)} ${verdict} of the ${short(g, e.partyId)} (${shares})`;
+    }
+    case "leaderResigned": return `🚪 ${person(g, e.politicianId)} stands down as ${short(g, e.partyId)} leader (${e.reason}); ${person(g, e.interimId)} leads in the interim`;
+    case "factionDeal": return `🤝 ${short(g, e.partyId)} and the ${g.parties[e.partyId]?.factions.find((f) => f.id === e.factionId)?.name ?? e.factionId}: ${e.detail}`;
+    case "candidatesSelected": {
+      const disputed = e.disputedBy ? `; the ${g.parties[e.partyId]?.factions.find((f) => f.id === e.disputedBy)?.name ?? e.disputedBy} dispute the nominations` : "";
+      return `📋 ${short(g, e.partyId)} chose ${place(g, e.jurisdictionId)} candidates (${e.approach}${e.automatic ? ", by default" : ""}): quality ${Math.round(e.quality)}${disputed}`;
+    }
+    case "careerChange": return `${person(g, e.politicianId)} (${short(g, e.partyId)}) ${e.started ? "becomes" : "leaves post as"} ${e.role}`;
+    case "politicianRetired": return `👋 ${person(g, e.politicianId)} (${short(g, e.partyId)}) ${e.reason}; ${person(g, e.successorId)} comes in`;
     case "policyMilestone": return `⚙  ${e.summary} (${place(g, g.bills[e.billId]?.jurisdictionId ?? "federal")})`;
     case "crisisStarted": return `🚨 ${crisisName(g, e.crisisId)} (${severityLabel(e.severity)})`;
     case "crisisChanged": return `🚨 ${crisisName(g, e.crisisId)} is ${e.to === "escalating" ? "escalating" : "stabilising"} (${severityLabel(e.severity)})`;

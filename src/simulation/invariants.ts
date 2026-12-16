@@ -3,12 +3,13 @@
  * the state is valid). Used by tests, on load, and by the CLI after each turn.
  */
 import { canActOn, POWERS } from "./config/powers.js";
+import { roleMap } from "./modules/politicians/careers.js";
 import { must, sortedKeys, sum } from "./core/math.js";
 import { FEDERAL, SECTORS, SERVICES, type BudgetAccounts, type GameState, type Government, type JurisdictionId } from "./model/types.js";
 import { PARAMS } from "./config/parameters.js";
 import { eventDefinition } from "./config/events.js";
 import { canFund, canLevy } from "./config/powers.js";
-import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, statesOf } from "./selectors.js";
+import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, partiesOf, statesOf } from "./selectors.js";
 
 const EPS = 1e-6;
 
@@ -206,6 +207,49 @@ function checkFederalism(game: GameState, out: string[]): void {
   }
 }
 
+const range = (x: number) => x >= 0 && x <= 100;
+
+/** Parties as organisations: factions, roles, members, money (Milestone 6). */
+function checkPartyOrganisation(game: GameState, out: string[]): void {
+  const roles = roleMap(game);
+  for (const party of partiesOf(game)) {
+    const total = party.factions.reduce((a, f) => a + f.strength, 0);
+    if (Math.abs(total - 1) > 1e-6) out.push(`${party.id}: faction strengths sum to ${total}`);
+    for (const f of party.factions) {
+      if (!(f.strength > 0 && f.strength <= 1)) out.push(`${party.id}/${f.id}: faction strength out of range`);
+      if (!range(f.satisfaction)) out.push(`${party.id}/${f.id}: faction satisfaction out of range`);
+    }
+    if (!(party.cash >= 0)) out.push(`${party.id}: negative cash`);
+    for (const id of [party.leaderId, party.deputyLeaderId, ...Object.values(party.stateLeaderIds), ...Object.values(party.officials)]) {
+      const p = game.politicians[id ?? ""];
+      if (!p || p.partyId !== party.id) out.push(`${party.id}: office held by ${id}, who is not in the party`);
+      else if (p.retiredTurn !== null) out.push(`${party.id}: office held by ${id}, who has retired`);
+    }
+    if (party.leaderId === party.deputyLeaderId) out.push(`${party.id}: the leader is also the deputy`);
+    if (party.scope === "national" && game.politicians[party.leaderId]?.level !== "federal") out.push(`${party.id}: national leader is not in federal politics`);
+    for (const s of sortedKeys(party.stateLeaderIds)) {
+      const p = game.politicians[party.stateLeaderIds[s] ?? ""];
+      if (p && (p.level !== "state" || p.homeStateId !== s) && !(party.scope === "regional" && p.id === party.leaderId)) out.push(`${party.id}: state leader in ${s} does not work in ${s}`);
+    }
+    for (const b of Object.values(party.branches)) {
+      if (!(b.members >= 0 && Number.isInteger(b.members))) out.push(`${party.id}: invalid branch membership`);
+      if (!range(b.memberSatisfaction)) out.push(`${party.id}: member satisfaction out of range`);
+    }
+    if (party.contest && !party.contest.candidateIds.length) out.push(`${party.id}: leadership contest without candidates`);
+  }
+  for (const [id, list] of roles) {
+    const p = game.politicians[id];
+    if (!p) { out.push(`role held by unknown politician ${id}`); continue; }
+    for (const v of ["experience", "popularity", "influence", "loyalty", "performance"] as const) if (!range(p[v])) out.push(`${id}: ${v} out of range`);
+    const kinds = list.map((r) => r.kind);
+    const cabinet = kinds.filter((k) => k === "minister" || k === "headOfGovernment").length;
+    if (cabinet > 1) out.push(`${id} holds ${cabinet} cabinet posts`);
+    if (kinds.includes("official") && kinds.some((k) => ["leader", "deputy", "headOfGovernment", "minister", "stateLeader"].includes(k))) out.push(`${id}: a party official may not hold ${kinds.join(", ")}`);
+    if (kinds.filter((k) => k === "official").length > 1) out.push(`${id} holds two party posts`);
+    if (kinds.includes("leader") && kinds.includes("deputy")) out.push(`${id} is leader and deputy`);
+  }
+}
+
 export function checkInvariants(game: GameState): string[] {
   const out: string[] = [];
   if (!game.parties[game.playerPartyId]) out.push(`player party ${game.playerPartyId} does not exist`);
@@ -218,6 +262,7 @@ export function checkInvariants(game: GameState): string[] {
   checkParliament(game, out);
   checkCrises(game, out);
   checkFederalism(game, out);
+  checkPartyOrganisation(game, out);
   game.history.forEach((h, i) => {
     if (h.turn !== i) out.push(`history entry ${i} is for turn ${h.turn}`);
   });

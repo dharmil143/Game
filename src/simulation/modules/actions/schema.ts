@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PARAMS } from "../../config/parameters.js";
 import { DepartmentSchema, PolicyAreaSchema } from "../../config/schema.js";
-import { CRISIS_MOVES, FEDERAL_TAXES, RESPONSE_IDS, STATE_TAXES } from "../../model/types.js";
+import { CRISIS_MOVES, FEDERAL_TAXES, INITIATIVE_KINDS, OFFICIAL_POSTS, RESPONSE_IDS, SELECTION_APPROACHES, STATE_TAXES } from "../../model/types.js";
 
 const budgetChange = z.number().min(-PARAMS.actions.maxBudgetChange).max(PARAMS.actions.maxBudgetChange);
 const taxChange = z.number().min(-PARAMS.actions.maxTaxChange).max(PARAMS.actions.maxTaxChange);
@@ -52,7 +52,14 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("scrutinizeSpending"), partyId, jurisdictionId }),
   z.object({ type: z.literal("criticismCampaign"), partyId, jurisdictionId, area: PolicyAreaSchema, amount: money }),
   z.object({ type: z.literal("appointShadowCabinet"), partyId, jurisdictionId, appointments: z.record(z.string(), z.string()).nullable() }),
-  z.object({ type: z.literal("changeLeader"), partyId, politicianId: z.string() }),
+  z.object({ type: z.literal("challengeLeader"), partyId, candidateId: z.string() }),
+  z.object({ type: z.literal("endorseCandidate"), partyId, candidateId: z.string() }),
+  z.object({ type: z.literal("resignLeader"), partyId }),
+  z.object({ type: z.literal("negotiateFaction"), partyId, factionId: z.string(), concession: z.enum(["priority", "consult"]) }),
+  z.object({ type: z.literal("setDiscipline"), partyId, regime: z.enum(["free", "normal", "strict"]) }),
+  z.object({ type: z.literal("appointOfficial"), partyId, post: z.enum([...OFFICIAL_POSTS, "deputy"]), politicianId: z.string() }),
+  z.object({ type: z.literal("selectCandidates"), partyId, jurisdictionId, approach: z.enum(SELECTION_APPROACHES) }),
+  z.object({ type: z.literal("organize"), partyId, stateId: z.string().min(1), kind: z.enum(INITIATIVE_KINDS), amount: money }),
   z.object({ type: z.literal("respondToCrisis"), partyId, crisisId: z.string(), response: z.enum(RESPONSE_IDS) }),
   z.object({ type: z.literal("crisisOpposition"), partyId, crisisId: z.string(), move: z.enum(CRISIS_MOVES) }),
   z.object({ type: z.literal("proposeProgramme"), partyId, department: DepartmentSchema, grant: z.number().positive().max(5) }),

@@ -273,7 +273,7 @@ export const PARAMS = {
     noConfidenceThreshold: 0.1,
   },
   stability: {
-    restingSatisfaction: 60,
+    restingSatisfaction: 55,
     reversion: 0.08,
     /** Satisfaction lost per quarter per unit of ideological distance beyond 0.3 from the government centre. */
     compatibilityCost: 8,
@@ -444,6 +444,109 @@ export const PARAMS = {
     challengeApproval: 1.5,
     challengeFederalApproval: 2,
     challengeCooldown: 4,
+  },
+  /** Internal party politics (Milestone 6). Equations: parties/factions.ts, parties/leadership.ts, politicians/careers.ts, parties/candidates.ts, parties/branches.ts, parties/organization.ts. */
+  internal: {
+    // Factions (satisfaction points per quarter unless stated)
+    restingSatisfaction: 55,
+    /** × (share of the faction's priorities in the manifesto − 0.5). */
+    priorityWeight: 3,
+    /** × max(0, distance(faction, party line) − 0.3). */
+    lineCost: 4,
+    /** × max(0, distance(faction, governing coalition's centre) − 0.5), while in a coalition. */
+    compromiseCost: 4,
+    /** Under a strict whip: × (0.2 + distance(faction, leader's faction)). Free vote: + freeGain. */
+    strictCost: 2,
+    freeGain: 0.5,
+    /** Strength moves by strengthDrift × reach change (pp) × closeness to the leader's faction (−1..1). */
+    strengthDrift: 0.006,
+    minStrength: 0.03,
+    /** The party line moves this far per quarter towards its factions' influence-weighted centre. */
+    ideologyDrift: 0.02,
+    /** Faction influence = (1 − w) × strength + w × its politicians' share of influence. */
+    politicianInfluenceWeight: 0.4,
+    /** Discipline added by the whip regime. */
+    strictDiscipline: 0.05,
+    freeDiscipline: -0.08,
+    /** Consultation: satisfaction for the faction consulted (halved if consulted in the last year); the most distant faction loses a third. */
+    consultGain: 6,
+    /** Adopting a faction's priority: its satisfaction, and the cost to factions that do not share it. */
+    priorityGain: 10,
+    priorityCost: 3,
+    // Leadership
+    /** Leadership approval below which ambitious figures may challenge. */
+    challengeApproval: 45,
+    /** Influence-weighted share of the party a challenger must be able to rely on. */
+    challengeBacking: 0.3,
+    /** No contest may be called within this many quarters of the last (and of a new leader taking over). */
+    contestCooldown: 8,
+    contestTemperature: 0.25,
+    endorsement: 0.15,
+    /** Incumbent's appeal: × (faction's support for the leader − 50) / 50. */
+    incumbency: 0.6,
+    /** Leaders retire at this age; nobody this close to it (maxLeaderAge) stands for the leadership. */
+    leaderRetirementAge: 72,
+    maxLeaderAge: 69,
+    changeCredibility: 3,
+    contestCredibility: 1.5,
+    /** Satisfaction lost by a faction on the losing side, × its share against the winner. */
+    losingSide: 8,
+    defeatedChallengerLoyalty: 25,
+    /** Log-odds shift in every state per 50 points of popularity between the new and old leader. */
+    leaderPopularityEffect: 0.05,
+    // Unity effects
+    /** Approval points per quarter lost by governments a party leads, at unity 0 (none above 50). */
+    unityApproval: 1,
+    /** Log-odds per quarter: unitySupport × (unity − 55) / 45. */
+    unitySupport: 0.008,
+    /** Partner satisfaction per quarter lost by a divided partner, at unity 0 (none above 50). */
+    unityCoalition: 1.5,
+    /** Campaign effect × (1 + campaignUnity × (unity − 55)/45) × (1 + campaignLeader × (leader popularity − 50)/50). */
+    campaignUnity: 0.3,
+    campaignLeader: 0.25,
+    /** Coalition value lost when a party's factions cannot stomach the partners: × Σ influence × max(0, distance − 0.6). */
+    factionCoalition: 0.15,
+    // Politicians
+    /** Retirement hazard per quarter: retirementHazard × max(0, age − retirementAge). */
+    retirementAge: 64,
+    retirementHazard: 0.01,
+    /** Quarterly adjustment of popularity, influence and loyalty towards their targets. */
+    traitAdjustment: 0.1,
+    performanceMemory: 0.85,
+    // Candidate selection
+    selectionWindow: 4,
+    /** Log-odds per election: candidateEffect × clamp((quality − 55) / 25, −1, 1). */
+    candidateEffect: 0.05,
+    /** Faction strength moves towards the elected slate's shares by slateWeight × national weight. */
+    slateWeight: 0.25,
+    disputeSupport: 0.03,
+    disputeSatisfaction: 5,
+    /** Open primaries cost this much per resident. */
+    primaryCost: 0.03,
+    // Membership and organising
+    memberSatisfactionAdjustment: 0.15,
+    /** Quarterly membership change × (member satisfaction − 50) / 50. */
+    retention: 0.01,
+    initiativeQuarters: 4,
+    recruitCost: 40,
+    /** Member satisfaction over the initiative: engagementEffect × sqrt($ per member). */
+    engagementEffect: 0.8,
+    /** Organisation over the initiative: investmentEffect × sqrt($ per resident). */
+    investmentEffect: 25,
+    visitCost: 60_000,
+    /** Log-odds next quarter: visitSupport × (leader popularity − 40) / 50. */
+    visitSupport: 0.02,
+    // Finance
+    /** Quarterly donations per pp of reach, × credibility / 50, more while governing and before elections. */
+    donationsPerPoint: 30_000,
+    donationsGoverning: 0.3,
+    campaignContributions: 0.5,
+    /** Legal cap on donations and fundraising together, $ per quarter. */
+    donationCap: 3_000_000,
+    /** Each fundraising drive in the last year cuts the next one's yield by this factor. */
+    fundraisingFatigue: 0.6,
+    /** Campaign spending limit in a state over four quarters, $ per resident. */
+    campaignLimitPerResident: 2,
   },
   actions: {
     maxActionsPerParty: 4,

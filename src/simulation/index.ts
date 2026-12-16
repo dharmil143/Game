@@ -44,7 +44,22 @@ export {
 export { challengeImpact, challengeProblem, grievance, relationsBase } from "./modules/federal-state/relations.js";
 export { intergovernmentalDecisions } from "./modules/federal-state/npc.js";
 export { fundsInState, organizationFactor, statePriorities } from "./modules/parties/branches.js";
-export { stateReputation } from "./modules/parties/organization.js";
+export { stateReputation, partyReach } from "./modules/parties/organization.js";
+export {
+  factionInfluence, leaderSupport, leadershipApproval, partyUnity, priorityMatch, wantedPriority, concessionEffects, concessionProblem, consultedRecently, leaderFaction,
+} from "./modules/parties/factions.js";
+export {
+  contenders, contestShares, decideContest, backing, challengeLeaderProblem, endorseProblem, resignProblem, likelyChallenger, sinceLeadershipChange, grievanceOf,
+} from "./modules/parties/leadership.js";
+export { slateOutcome, selectionProblem, hasSlate, candidateShifts, primaryCost, type SlateOutcome } from "./modules/parties/candidates.js";
+export { donationsFor, fundraisingYield, campaignRoom, campaignSpent, emptyLedger, ledgerIncome, ledgerSpending } from "./modules/parties/finance.js";
+export { organizeCost, organizeProblem, appointProblem } from "./modules/parties/organizing.js";
+export { volunteers } from "./modules/parties/branches.js";
+export { roleMap, rolesOf, roleLabel, careerOf, currentAge, eligibleFor, poolOf, isActive, type Role, type RoleKind } from "./modules/politicians/careers.js";
+export { effectiveDiscipline } from "./modules/parliament/voting.js";
+export { messageFactor } from "./modules/opinion/update.js";
+export { factionResistance } from "./modules/coalition/negotiation.js";
+export { internalDecisions, selectionValue } from "./modules/npc/party.js";
 export { actionJurisdiction, actionLimit } from "./modules/actions/validate.js";
 export { crisisDecisions } from "./modules/events/npc.js";
 export { mediaProfile, newsOf, politicalReport, recentNews, type MediaProfile, type NewsItem } from "./modules/events/news.js";

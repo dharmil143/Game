@@ -112,13 +112,23 @@ export interface Ideology {
 // Parties and politicians
 // ---------------------------------------------------------------------------
 
+export const FACTION_TYPES = ["moderate", "progressive", "conservative", "socialist", "liberal", "nationalist", "regionalist", "environmentalist"] as const;
+export type FactionType = (typeof FACTION_TYPES)[number];
+
+/**
+ * An organised tendency within a party. Its influence, its support for the
+ * leader and the party's unity are derived (parties/factions.ts).
+ */
 export interface Faction {
   id: string;
   name: string;
+  type: FactionType;
   ideology: Ideology;
-  /** Share of the party this faction represents (factions of a party sum to 1). */
+  /** Policies the faction presses for, most important first. */
+  priorities: PolicyArea[];
+  /** Share of the party's members and representatives (factions of a party sum to 1). */
   strength: number;
-  /** 0..100. Low satisfaction is the future hook for leadership challenges. */
+  /** 0..100. Falls with defeats, ignored priorities, strict whipping and compromises; rises with success and concessions. */
   satisfaction: number;
 }
 
@@ -131,10 +141,13 @@ export interface Manifesto {
 
 /**
  * A party's organisation in one state it contests. Its leader is
- * `Party.stateLeaderIds[stateId]`; its vote intention is `State.support`;
- * its membership is derived (selectors.ts `branchMembers`).
+ * `Party.stateLeaderIds[stateId]`; its vote intention is `State.support`.
  */
 export interface PartyBranch {
+  /** Members in the state. The party's national membership is their sum (`membersOf`). */
+  members: number;
+  /** Members' satisfaction with the party, 0..100: drives activism (volunteers) and retention. */
+  memberSatisfaction: number;
   /** Branch funds, $. Pays for state campaigns before the national party does. */
   cash: number;
   /** Campaign organisation, 0..100: volunteers, offices, local candidates. Multiplies campaign effect. */
@@ -158,8 +171,7 @@ export interface Party {
   deputyLeaderId: PoliticianId;
   /** Leader of the party's branch in each state it contests. */
   stateLeaderIds: Record<StateId, PoliticianId>;
-  members: number;
-  /** Cash on hand in dollars. */
+  /** National party cash on hand in dollars (branch funds are separate). Never government money. */
   cash: number;
   /** Attitude towards other parties, -100..100. Drives coalition formation. */
   relations: Record<PartyId, number>;
@@ -171,6 +183,57 @@ export interface Party {
   shadowCabinets: Record<JurisdictionId, Record<string, PoliticianId>>;
   /** State organisations, for every state the party contests. */
   branches: Record<StateId, PartyBranch>;
+  /** Senior party officials (not ministers, leader or deputy). */
+  officials: Partial<Record<OfficialPost, PoliticianId>>;
+  /** How hard the leadership whips: strict cuts rebellions but costs faction satisfaction. */
+  whipRegime: WhipRegime;
+  /** A leadership contest under way (opened last quarter, decided this one), or null. */
+  contest: LeadershipContest | null;
+  /** Candidates chosen for the next election in each jurisdiction, until that election. */
+  slates: Record<JurisdictionId, Slate>;
+  /** Organising campaigns whose effects are still arriving. */
+  initiatives: Initiative[];
+}
+
+export const OFFICIAL_POSTS = ["chair", "treasurer", "campaignDirector", "organiser"] as const;
+export type OfficialPost = (typeof OFFICIAL_POSTS)[number];
+export type WhipRegime = "free" | "normal" | "strict";
+
+export interface LeadershipContest {
+  openedTurn: number;
+  /** Why the contest was called. */
+  reason: string;
+  /** The leader being challenged; null when the post is vacant (an interim leader holds it). */
+  incumbentId: PoliticianId | null;
+  candidateIds: PoliticianId[];
+  /** The candidate the party organisation endorses, if any. */
+  endorsedId: PoliticianId | null;
+}
+
+export const SELECTION_APPROACHES = ["incumbents", "local", "leadership", "open"] as const;
+export type SelectionApproach = (typeof SELECTION_APPROACHES)[number];
+
+/** The outcome of a candidate selection: its quality and who got the nominations. */
+export interface Slate {
+  approach: SelectionApproach;
+  turn: number;
+  /** 0..100; 55 is an ordinary slate. */
+  quality: number;
+  /** Share of nominations won by each faction. */
+  factionShares: Record<string, number>;
+  /** Faction whose members contest the nominations publicly, if any. */
+  disputedBy: string | null;
+}
+
+export const INITIATIVE_KINDS = ["recruitment", "engagement", "investment", "visit"] as const;
+export type InitiativeKind = (typeof INITIATIVE_KINDS)[number];
+
+/** Money spent on organising in a state; it takes effect over the following quarters. */
+export interface Initiative {
+  kind: InitiativeKind;
+  stateId: StateId;
+  amount: number;
+  turn: number;
 }
 
 export interface Politician {
@@ -187,9 +250,23 @@ export interface Politician {
   charisma: number;
   /** 0..100 */
   integrity: number;
-  /** 0..100. How strongly the politician wants top office; drives coalition demands. */
+  /** 0..100. How strongly the politician wants top office; drives coalition demands and leadership challenges. */
   ambition: number;
   factionId: string;
+  /** 0..100, earned in office, in parliament and in the party. */
+  experience: number;
+  /** 0..100, public standing. */
+  popularity: number;
+  /** 0..100, weight within the party. */
+  influence: number;
+  /** 0..100, loyalty to the party leadership. */
+  loyalty: number;
+  /** 0..100, running record of how well the politician's roles went (50 = ordinary). */
+  performance: number;
+  /** Quarter the politician entered politics (age is age at entry plus years since). */
+  enteredTurn: number;
+  /** Quarter the politician retired or resigned from politics; null while active. */
+  retiredTurn: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -717,7 +794,20 @@ export type Action =
   | { type: "criticismCampaign"; partyId: PartyId; jurisdictionId: JurisdictionId; area: PolicyArea; amount: number }
   /** Appoint a shadow cabinet; null appointments means "best available for each portfolio". */
   | { type: "appointShadowCabinet"; partyId: PartyId; jurisdictionId: JurisdictionId; appointments: Record<string, PoliticianId> | null }
-  | { type: "changeLeader"; partyId: PartyId; politicianId: PoliticianId }
+  // --- Party organisation and internal politics
+  /** Call a leadership contest in support of a candidate. */
+  | { type: "challengeLeader"; partyId: PartyId; candidateId: PoliticianId }
+  /** The party organisation endorses a candidate in a running contest (the leader, to support them). */
+  | { type: "endorseCandidate"; partyId: PartyId; candidateId: PoliticianId }
+  /** The leader stands down; the deputy leads in the interim and a contest follows. */
+  | { type: "resignLeader"; partyId: PartyId }
+  /** Concede to a faction: adopt its top priority, or consult it. */
+  | { type: "negotiateFaction"; partyId: PartyId; factionId: string; concession: FactionConcession }
+  | { type: "setDiscipline"; partyId: PartyId; regime: WhipRegime }
+  /** Appoint the deputy leader or a party official. */
+  | { type: "appointOfficial"; partyId: PartyId; post: OfficialPost | "deputy"; politicianId: PoliticianId }
+  | { type: "selectCandidates"; partyId: PartyId; jurisdictionId: JurisdictionId; approach: SelectionApproach }
+  | { type: "organize"; partyId: PartyId; stateId: StateId; kind: InitiativeKind; amount: number }
   // --- Crises
   /** A government responds to a crisis it is responsible for (or the federation helps a state). */
   | { type: "respondToCrisis"; partyId: PartyId; crisisId: string; response: ResponseId }
@@ -736,6 +826,7 @@ export type Action =
   | { type: "challengeFederal"; partyId: PartyId; stateId: StateId; policyId: string | null };
 
 export type ActionType = Action["type"];
+export type FactionConcession = "priority" | "consult";
 
 /** What a whip instruction applies to: a bill, a motion, or any investiture vote in a jurisdiction this quarter. */
 export type WhipTarget =
@@ -794,6 +885,13 @@ export type GameEvent =
       summary: string;
     }
   | { kind: "leaderChanged"; turn: number; partyId: PartyId; politicianId: PoliticianId }
+  | { kind: "leadershipChallenge"; turn: number; partyId: PartyId; challengerId: PoliticianId | null; incumbentId: PoliticianId | null; reason: string }
+  | { kind: "leadershipElection"; turn: number; partyId: PartyId; winnerId: PoliticianId; incumbentId: PoliticianId | null; shares: Record<PoliticianId, number> }
+  | { kind: "leaderResigned"; turn: number; partyId: PartyId; politicianId: PoliticianId; interimId: PoliticianId; reason: string }
+  | { kind: "factionDeal"; turn: number; partyId: PartyId; factionId: string; concession: FactionConcession; detail: string }
+  | { kind: "candidatesSelected"; turn: number; partyId: PartyId; jurisdictionId: JurisdictionId; approach: SelectionApproach; quality: number; disputedBy: string | null; automatic: boolean }
+  | { kind: "careerChange"; turn: number; partyId: PartyId; politicianId: PoliticianId; role: string; started: boolean }
+  | { kind: "politicianRetired"; turn: number; partyId: PartyId; politicianId: PoliticianId; successorId: PoliticianId; reason: string }
   | { kind: "policyMilestone"; turn: number; billId: string; stage: Exclude<PolicyStage, "preparation">; summary: string }
   | { kind: "crisisStarted"; turn: number; crisisId: string; severity: number }
   | { kind: "crisisChanged"; turn: number; crisisId: string; from: CrisisStatus; to: CrisisStatus; severity: number }
@@ -832,9 +930,23 @@ export interface TurnRecord {
   indicators: IndicatorSnapshot;
   /** Federal approval points each demographic group's reaction contributed this quarter (economy and services). */
   groupResponses: Record<GroupId, number>;
+  /** Each party's finances this quarter: national and branch accounts together. */
+  partyFinances: Record<PartyId, PartyLedger>;
 }
 
-export const SCHEMA_VERSION = 5;
+/** A party's income and spending in a quarter, $ (national and branches). Party money only. */
+export interface PartyLedger {
+  dues: number;
+  donations: number;
+  fundraising: number;
+  publicFunding: number;
+  administration: number;
+  seatCosts: number;
+  campaigns: number;
+  organising: number;
+}
+
+export const SCHEMA_VERSION = 6;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;

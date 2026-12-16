@@ -23,6 +23,7 @@ import { approvalOf, governmentOf, ideologicalCentre, jurisdictionIds, lastElect
 import type { TurnContext } from "../../turn/context.js";
 import { ministerPool, validateTerms } from "./agreement.js";
 import { crisisStrain } from "../events/crises.js";
+import { partyUnity } from "../parties/factions.js";
 import { ideologyDistance } from "./formCoalition.js";
 import { assessTerms } from "./negotiation.js";
 import { buildCabinet, governmentKind, INITIAL_PARTNER_SATISFACTION, noteChange, signAgreement } from "../government/formGovernment.js";
@@ -62,7 +63,8 @@ export function updateSatisfaction(ctx: TurnContext): void {
         S.pollSensitivity * polls +
         S.approvalSensitivity * (approval - 45) +
         (S.relationSensitivity * mutualRelation(ctx.next, gov.leadPartyId, p)) / 100 -
-        crisisStrain(ctx.next, j, p);
+        crisisStrain(ctx.next, j, p) -
+        PARAMS.internal.unityCoalition * Math.max(0, 50 - partyUnity(ctx.next, party)) / 50;
       gov.partnerSatisfaction[p] = clamp(s + delta, 0, 100);
     }
   }

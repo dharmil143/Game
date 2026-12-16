@@ -41,6 +41,16 @@ import type { DemographicGroup } from "../../config/schema.js";
 import { clamp, must, normalize, shiftShares, sortedKeys, sum } from "../../core/math.js";
 import type { GameState, Government, PartyId, State } from "../../model/types.js";
 import { organizationFactor } from "../parties/branches.js";
+import { partyUnity } from "../parties/factions.js";
+
+/** Campaign effectiveness from the party's unity and its leader's popularity: 1 for an ordinary party and leader. */
+export function messageFactor(game: GameState, partyId: string): number {
+  const party = game.parties[partyId];
+  if (!party) return 1;
+  const leader = game.politicians[party.leaderId];
+  return Math.max(0.3, 1 + PARAMS.internal.campaignUnity * (partyUnity(game, party) - 55) / 45) *
+    Math.max(0.3, 1 + PARAMS.internal.campaignLeader * ((leader?.popularity ?? 50) - 50) / 50);
+}
 import { areaSalience, nationalDemographics, populationWeights, statesOf } from "../../selectors.js";
 import { stateGroupResponses } from "./groups.js";
 import { crisisGroupResponses } from "../events/crises.js";
@@ -157,7 +167,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
     deltas[p] =
       governmentEffect(ctx.next.federal.government, p, fedChange, O.leadPartyCoupling, O.partnerCoupling) +
       governmentEffect(state.government, p, stateChange, O.stateLeadCoupling, O.statePartnerCoupling) +
-      O.campaignEffect * organizationFactor(ctx.prev as GameState, p, state.id) * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
+      O.campaignEffect * organizationFactor(ctx.prev as GameState, p, state.id) * messageFactor(ctx.prev as GameState, p) * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
       O.supportReversion * (Math.log(baseline) - Math.log(current)) +
       O.credibilityEffect * ((must(ctx.prev.parties, p).credibility - 50) / 50) +
       (parliamentary[p] ?? 0) +

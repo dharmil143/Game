@@ -21,9 +21,10 @@ import { dhondt } from "./apportionment.js";
 export type VoteNoise = (jurisdictionId: string, partyId: PartyId) => number;
 export const noNoise: VoteNoise = () => 0;
 
-function castVotes(intention: Readonly<Record<PartyId, number>>, jurisdictionId: string, noise: VoteNoise) {
+/** Votes: intention shifted by election-day error and by the quality of each party's candidates (candidates.ts). */
+function castVotes(intention: Readonly<Record<PartyId, number>>, jurisdictionId: string, noise: VoteNoise, candidates: Readonly<Record<PartyId, number>>) {
   const deltas: Record<PartyId, number> = {};
-  for (const p of sortedKeys(intention)) deltas[p] = noise(jurisdictionId, p);
+  for (const p of sortedKeys(intention)) deltas[p] = noise(jurisdictionId, p) + (candidates[p] ?? 0);
   return shiftShares(intention, deltas);
 }
 
@@ -32,8 +33,9 @@ export function runStateElection(
   state: State,
   config: ScenarioConfig,
   noise: VoteNoise,
+  candidates: Readonly<Record<PartyId, number>> = {},
 ): ElectionResult {
-  const votes = castVotes(state.support, state.id, noise);
+  const votes = castVotes(state.support, state.id, noise, candidates);
   const threshold = config.states.find((s) => s.id === state.id)?.assemblyThreshold ?? config.country.stateAssemblyThreshold;
   const seats = dhondt(votes, state.assembly.totalSeats, threshold);
   return { id: `${state.id}-${game.turn}`, turn: game.turn, jurisdictionId: state.id, votes, seats, totalSeats: state.assembly.totalSeats };
@@ -44,14 +46,14 @@ export function apportionFederalSeats(game: GameState): Record<string, number> {
   return largestRemainder(populationWeights(game), game.federal.parliament.totalSeats);
 }
 
-export function runFederalElection(game: GameState, config: ScenarioConfig, noise: VoteNoise): ElectionResult {
+export function runFederalElection(game: GameState, config: ScenarioConfig, noise: VoteNoise, candidates: Readonly<Record<PartyId, number>> = {}): ElectionResult {
   const districtSeats = apportionFederalSeats(game);
   const weights = populationWeights(game);
   const seats: Record<PartyId, number> = {};
   const votes: Record<PartyId, number> = {};
 
   for (const state of statesOf(game)) {
-    const stateVotes = castVotes(federalSupportIn(game, state), `${FEDERAL}:${state.id}`, noise);
+    const stateVotes = castVotes(federalSupportIn(game, state), `${FEDERAL}:${state.id}`, noise, candidates);
     const won = dhondt(stateVotes, must(districtSeats, state.id), config.country.federalThreshold);
     for (const p of sortedKeys(won)) seats[p] = (seats[p] ?? 0) + must(won, p);
     for (const p of sortedKeys(stateVotes)) votes[p] = (votes[p] ?? 0) + must(stateVotes, p) * must(weights, state.id);

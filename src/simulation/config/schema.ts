@@ -6,7 +6,7 @@
  * broken configuration fails at start-up instead of producing a wrong world.
  */
 import { z } from "zod";
-import { DEPARTMENTS, POLICY_AREAS, SECTORS, SERVICES } from "../model/types.js";
+import { DEPARTMENTS, FACTION_TYPES, POLICY_AREAS, SECTORS, SERVICES } from "../model/types.js";
 import { sum } from "../core/math.js";
 
 const unit = z.number().min(-1).max(1);
@@ -58,6 +58,8 @@ export const DemographicGroupSchema = z.object({
 export const FactionConfigSchema = z.object({
   id,
   name: z.string(),
+  type: z.enum(FACTION_TYPES),
+  priorities: z.array(PolicyAreaSchema).min(1).max(4),
   ideology: IdeologySchema,
   strength: fraction,
 });

@@ -43,6 +43,7 @@ import {
   supportIn,
 } from "../../selectors.js";
 import { ideologyDistance } from "./formCoalition.js";
+import { factionInfluence } from "../parties/factions.js";
 import { allowedPriorities, ministerPool, MAX_PRIORITIES, portfolioCount, preferredBudget } from "./agreement.js";
 
 const N = PARAMS.negotiation;
@@ -162,6 +163,26 @@ function supportValue(game: GameState, terms: AgreementTerms, partyId: PartyId, 
   return value;
 }
 
+/**
+ * Factions that sit far from the other parties of an agreement make it costlier for their party:
+ *   cost = factionCoalition × Σ influence_f × max(0, distance(f, partners' centre) − 0.6)
+ */
+export function factionResistance(game: GameState, terms: AgreementTerms, partyId: PartyId): { cost: number; name: string } {
+  const party = must(game.parties, partyId);
+  const partners = [...terms.governingPartyIds, ...terms.supportPartyIds].filter((p) => p !== partyId);
+  if (partners.length === 0) return { cost: 0, name: "" };
+  const centre = ideologicalCentre(game, terms.jurisdictionId, partners);
+  const influence = factionInfluence(game, party);
+  let cost = 0;
+  let worst = { name: "", c: 0 };
+  for (const f of party.factions) {
+    const c = (influence[f.id] ?? 0) * Math.max(0, ideologyDistance(f.ideology, centre) - 0.6);
+    cost += c;
+    if (c > worst.c) worst = { name: f.name, c };
+  }
+  return { cost: PARAMS.internal.factionCoalition * cost, name: worst.name };
+}
+
 export function assessTerms(game: GameState, terms: AgreementTerms, partyId: PartyId): Assessment {
   const role: Assessment["role"] =
     partyId === terms.formateurId ? "formateur"
@@ -173,6 +194,11 @@ export function assessTerms(game: GameState, terms: AgreementTerms, partyId: Par
   if (role === "outside") return { partyId, role, value: 0, reservation: 0, accepts: false, reasons: ["not part of the agreement"], demands };
 
   let value = role === "support" ? supportValue(game, terms, partyId, reasons, demands) : governingValue(game, terms, partyId, reasons, demands);
+  const factions = factionResistance(game, terms, partyId);
+  if (factions.cost > 0) {
+    value -= factions.cost;
+    if (factions.cost > 0.05) reasons.push(`the ${factions.name} resist governing with these partners`);
+  }
   const relation = worstRelation(game, terms, partyId);
   value += (N.relationWeight * relation.value) / 100;
   const reservation =
