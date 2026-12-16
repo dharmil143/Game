@@ -61,6 +61,7 @@ import {
   formationOf,
   governmentOf,
   jurisdictionIds,
+  lastElectionShare,
   legislatureOf,
   levelOf,
   nationalGdp,
@@ -70,6 +71,7 @@ import {
   prioritiesIn,
   seatsOf,
   statesOf,
+  supportIn,
 } from "../../selectors.js";
 import { bestProposal } from "../coalition/formation.js";
 import { applyDemand, assessTerms } from "../coalition/negotiation.js";
@@ -265,6 +267,16 @@ function wouldCarryNoConfidence(game: GameState, j: JurisdictionId): boolean {
   return conductVote(game, j, noConfidenceStance(game, j), { turn: game.turn + 1, rule: "absolute", dissent: false }).passed;
 }
 
+/**
+ * Whether bringing the government down serves the party: the fall forces new
+ * talks or an election, so it moves only when it is polling above its last
+ * result or the government is deeply unpopular.
+ */
+function worthToppling(game: GameState, party: Party, j: JurisdictionId): boolean {
+  return supportIn(game, party.id, j) > lastElectionShare(game, party.id, j) + PARAMS.confidence.topplingPollGain ||
+    approvalOf(game, j) < PARAMS.confidence.topplingApproval;
+}
+
 function bestQuestionArea(game: GameState, config: ScenarioConfig, party: Party, j: JurisdictionId): { area: PolicyArea; impact: number } | null {
   const gov = governmentOf(game, j);
   const lvl = level(j);
@@ -288,7 +300,7 @@ function oppositionActionsIn(game: GameState, config: ScenarioConfig, party: Par
   const actions: Action[] = [];
 
   if (isOfficial && !party.shadowCabinets[j]) actions.push({ type: "appointShadowCabinet", partyId: party.id, jurisdictionId: j, appointments: null });
-  const noConfidence = isOfficial && wouldCarryNoConfidence(game, j);
+  const noConfidence = isOfficial && worthToppling(game, party, j) && wouldCarryNoConfidence(game, j);
   if (noConfidence) actions.push({ type: "tableMotion", partyId: party.id, jurisdictionId: j, kind: "noConfidence", area: null });
   for (const bill of Object.values(game.bills).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (bill.status !== "introduced" || bill.jurisdictionId !== j || bill.kind !== "government") continue;
@@ -309,7 +321,7 @@ function oppositionActionsIn(game: GameState, config: ScenarioConfig, party: Par
   }
   if (!supporting) {
     const q = bestQuestionArea(game, config, party, j);
-    if (q && q.impact > 0.05) actions.push({ type: "askQuestion", partyId: party.id, jurisdictionId: j, area: q.area });
+    if (q && q.impact > PARAMS.opposition.npcQuestionThreshold) actions.push({ type: "askQuestion", partyId: party.id, jurisdictionId: j, area: q.area });
     if (isOfficial && deficitRatio(game, j) > (j === FEDERAL ? PARAMS.opposition.federalDeficitLimit : PARAMS.opposition.stateDeficitLimit)) {
       actions.push({ type: "scrutinizeSpending", partyId: party.id, jurisdictionId: j });
     }

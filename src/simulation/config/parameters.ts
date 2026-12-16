@@ -190,8 +190,16 @@ export const PARAMS = {
     /** Same for state governments. */
     stateLeadCoupling: 0.01,
     statePartnerCoupling: 0.005,
-    /** Log-odds gained from campaigning: coefficient × sqrt(dollars per resident). */
+    /**
+     * Log-odds gained from campaigning: coefficient × sqrt(dollars per resident)
+     * × max(0, 1 − lift / campaignLiftCap), lift = ln(support / baseline) when
+     * positive: campaigns persuade the persuadable, not a whole state.
+     */
     campaignEffect: 0.12,
+    campaignLiftCap: 0.5,
+    /** Quarterly drift of the baseline towards current support, and its pull towards the structural support. */
+    baselineDrift: 0.02,
+    structuralPull: 0.01,
     /** Quarterly pull of support towards the baseline, in log-odds. */
     supportReversion: 0.04,
     /** Log-odds per quarter from credibility: credibilityEffect × (credibility − 50) / 50. */
@@ -271,6 +279,11 @@ export const PARAMS = {
     investitureAbstainAbove: 0.0,
     /** No-confidence: an opposition party votes yes when its appetite exceeds this. */
     noConfidenceThreshold: 0.1,
+    /** The official opposition moves no confidence only when polling this far above its last result, or approval is below topplingApproval. */
+    topplingPollGain: 0.01,
+    /** A legislature that has brought down this many governments by no-confidence since its election is dissolved. */
+    defeatsBeforeDissolution: 2,
+    topplingApproval: 30,
   },
   stability: {
     restingSatisfaction: 55,
@@ -335,6 +348,10 @@ export const PARAMS = {
     motionApproval: 1,
     /** Log-odds gained by the questioning party per unit of impact. */
     supportPerImpact: 0.02,
+    /** Question impact when the party asked about the same area there last quarter. */
+    staleQuestion: 0.5,
+    /** NPCs ask a question only when its predicted impact exceeds this (a weak question wastes the leader's time). */
+    npcQuestionThreshold: 0.15,
   },
   /** Events and crises (modules/events/). */
   crises: {

@@ -84,6 +84,8 @@ function checkParliament(game: GameState, out: string[]): void {
 function checkStates(game: GameState, out: string[]): void {
   for (const s of statesOf(game)) {
     if (Math.abs(sum(Object.values(s.support)) - 1) > EPS) out.push(`${s.id}: support does not sum to 1`);
+    if (Math.abs(sum(Object.values(s.structuralSupport)) - 1) > EPS) out.push(`${s.id}: structural support does not sum to 1`);
+    if (sortedKeys(s.structuralSupport).join() !== sortedKeys(s.support).join()) out.push(`${s.id}: structural support covers other parties than support`);
     if (Math.abs(sum(Object.values(s.demographics)) - 1) > EPS) out.push(`${s.id}: demographics do not sum to 1`);
     for (const p of sortedKeys(s.support)) {
       if (!contestsState(must(game.parties, p), s.id)) out.push(`${s.id}: ${p} has support but does not contest it`);

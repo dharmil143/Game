@@ -57,7 +57,7 @@ export { organizeCost, organizeProblem, appointProblem } from "./modules/parties
 export { volunteers } from "./modules/parties/branches.js";
 export { roleMap, rolesOf, roleLabel, careerOf, currentAge, eligibleFor, poolOf, isActive, type Role, type RoleKind } from "./modules/politicians/careers.js";
 export { effectiveDiscipline } from "./modules/parliament/voting.js";
-export { messageFactor } from "./modules/opinion/update.js";
+export { messageFactor, persuadable } from "./modules/opinion/update.js";
 export { factionResistance } from "./modules/coalition/negotiation.js";
 export { internalDecisions, selectionValue } from "./modules/npc/party.js";
 export { actionJurisdiction, actionLimit } from "./modules/actions/validate.js";

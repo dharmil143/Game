@@ -17,14 +17,16 @@
  * a state shift by:
  *   + coupling × ΔA for parties in the federal / state government
  *     (lead parties are coupled more strongly than junior partners)
- *   + c × sqrt(campaign dollars per resident)
+ *   + c × room × sqrt(campaign dollars per resident),
+ *       room = max(0, 1 − ln(current/baseline)⁺ / liftCap)  (campaigns persuade the persuadable)
  *   + ρ × (ln baseline − ln current)         (reversion to the normal vote)
  *   + credibilityEffect × (credibility − 50) / 50   (last quarter's credibility)
  *   + parliamentary effects (how it voted on bills, effective scrutiny)
  *   + ε
  * Losses by governing parties flow to everyone else through renormalisation.
- * The baseline itself drifts slowly towards current support so sustained
- * gains (or losses) become permanent. Campaign effect is scaled by the
+ * The baseline drifts slowly towards current support and is pulled towards the
+ * state's structural support:  b' ∝ b^(1−d−s)·current^d·structural^s,  so
+ * sustained gains (or losses) become partly permanent but cannot ratchet without limit. Campaign effect is scaled by the
  * branch's organisation (parties/branches.ts).
  *
  * Federal vote intention in a state is state support × exp(lean), renormalised
@@ -58,7 +60,6 @@ import type { TurnContext } from "../../turn/context.js";
 
 const O = PARAMS.opinion;
 const S = PARAMS.states;
-const BASELINE_DRIFT = 0.02;
 
 interface ApprovalInputs {
   approval: number;
@@ -142,14 +143,21 @@ function governmentEffect(gov: Government | null, partyId: PartyId, approvalChan
   return gov.partyIds.includes(partyId) ? partner * approvalChange : 0;
 }
 
-function driftBaseline(baseline: Readonly<Record<PartyId, number>>, current: Readonly<Record<PartyId, number>>) {
+/** b' ∝ b^(1 − drift − pull) · current^drift · structural^pull. */
+function driftBaseline(baseline: Readonly<Record<PartyId, number>>, current: Readonly<Record<PartyId, number>>, structural: Readonly<Record<PartyId, number>>) {
   const out: Record<PartyId, number> = {};
   for (const p of sortedKeys(baseline)) {
     const b = must(baseline, p);
     const c = current[p] ?? 0;
-    out[p] = b > 0 && c > 0 ? b ** (1 - BASELINE_DRIFT) * c ** BASELINE_DRIFT : b;
+    const s = structural[p] ?? b;
+    out[p] = b > 0 && c > 0 && s > 0 ? b ** (1 - O.baselineDrift - O.structuralPull) * c ** O.baselineDrift * s ** O.structuralPull : b;
   }
   return normalize(out);
+}
+
+/** Share of the campaign effect still available: campaigns stop working as support rises well above the normal vote. */
+export function persuadable(current: number, baseline: number): number {
+  return Math.max(0, 1 - Math.max(0, Math.log(current / baseline)) / O.campaignLiftCap);
 }
 
 function updateStateSupport(ctx: TurnContext, state: State): void {
@@ -167,14 +175,14 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
     deltas[p] =
       governmentEffect(ctx.next.federal.government, p, fedChange, O.leadPartyCoupling, O.partnerCoupling) +
       governmentEffect(state.government, p, stateChange, O.stateLeadCoupling, O.statePartnerCoupling) +
-      O.campaignEffect * organizationFactor(ctx.prev as GameState, p, state.id) * messageFactor(ctx.prev as GameState, p) * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
+      O.campaignEffect * persuadable(current, baseline) * organizationFactor(ctx.prev as GameState, p, state.id) * messageFactor(ctx.prev as GameState, p) * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
       O.supportReversion * (Math.log(baseline) - Math.log(current)) +
       O.credibilityEffect * ((must(ctx.prev.parties, p).credibility - 50) / 50) +
       (parliamentary[p] ?? 0) +
       ctx.rng("support", state.id, p).normal(0, O.supportNoiseSd);
   }
   state.support = shiftShares(before.support, deltas);
-  state.baselineSupport = driftBaseline(before.baselineSupport, state.support);
+  state.baselineSupport = driftBaseline(before.baselineSupport, state.support, before.structuralSupport);
 
   const lean: Record<PartyId, number> = {};
   for (const p of sortedKeys(before.federalLean)) {

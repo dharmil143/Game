@@ -706,6 +706,12 @@ export interface State {
   /** Long-run "normal vote" that support slowly reverts towards. */
   baselineSupport: Record<PartyId, number>;
   /**
+   * The state's structural political make-up (the opening normal vote; a new
+   * party starts with its entry share). The baseline is pulled towards it, so
+   * sustained gains shift the normal vote only partly.
+   */
+  structuralSupport: Record<PartyId, number>;
+  /**
    * How much more (log-odds) the state's voters favour each party in federal
    * elections than in state elections. Federal vote intention in the state is
    * support × exp(lean), renormalised over federal parties (selectors.ts).
@@ -962,7 +968,7 @@ export interface PartyLedger {
   organising: number;
 }
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;

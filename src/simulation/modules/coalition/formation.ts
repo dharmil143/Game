@@ -24,7 +24,9 @@
  *        A = 0.6 − distance(party, government centre) + relation(party, head party) / 200
  *     yes when A > 0.35, abstain when A > 0, no otherwise.
  *  5. If no government is formed for `maxFormationRounds` quarters, a snap
- *     election is called — unless a regular election is due anyway.
+ *     election is called — unless a regular election is due anyway. The same
+ *     happens at once when a second government in one parliament loses a
+ *     no-confidence vote (parliament/motions.ts).
  */
 import { PARAMS } from "../../config/parameters.js";
 import { sortedKeys, sum } from "../../core/math.js";
@@ -265,16 +267,19 @@ function processJurisdiction(ctx: TurnContext, j: JurisdictionId): void {
     }
   }
 
-  const untilElection = nextElectionOf(ctx.next, j) - ctx.turn;
-  if (formation.rounds >= C.maxFormationRounds && untilElection > C.snapElectionMinGap) {
-    const electionTurn = ctx.turn + 1;
-    if (j === "federal") ctx.next.federal.nextElectionTurn = electionTurn;
-    else {
-      const state = ctx.next.states[j];
-      if (state) state.nextElectionTurn = electionTurn;
-    }
-    ctx.events.push({ kind: "snapElectionCalled", turn: ctx.turn, jurisdictionId: j, electionTurn });
+  if (formation.rounds >= C.maxFormationRounds) callSnapElection(ctx, j);
+}
+
+/** Dissolve the legislature for an election next quarter, unless a regular election is close anyway. */
+export function callSnapElection(ctx: TurnContext, j: JurisdictionId): void {
+  if (nextElectionOf(ctx.next, j) - ctx.turn <= C.snapElectionMinGap) return;
+  const electionTurn = ctx.turn + 1;
+  if (j === "federal") ctx.next.federal.nextElectionTurn = electionTurn;
+  else {
+    const state = ctx.next.states[j];
+    if (state) state.nextElectionTurn = electionTurn;
   }
+  ctx.events.push({ kind: "snapElectionCalled", turn: ctx.turn, jurisdictionId: j, electionTurn });
 }
 
 /** Formation phase: every jurisdiction that is forming a government. */

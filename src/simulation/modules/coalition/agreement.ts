@@ -26,7 +26,7 @@ import {
   type PolicyArea,
   type Politician,
 } from "../../model/types.js";
-import { formationOf, governmentOf, legislatureOf, levelOf, nextElectionOf, prioritiesIn } from "../../selectors.js";
+import { defeatedGovernment, formationOf, governmentOf, legislatureOf, levelOf, nextElectionOf, prioritiesIn } from "../../selectors.js";
 import { standing } from "../politicians/generate.js";
 
 export const MAX_PRIORITIES = 4;
@@ -204,6 +204,13 @@ export function validateTerms(game: GameState, terms: AgreementTerms, mode: "for
     if (current.leadPartyId !== terms.headPartyId) return "a renegotiation cannot change the head of government";
   }
   if (gov.length === 0 || gov[0] !== terms.formateurId) return "the formateur must be the first governing party";
+  if (mode !== "renegotiation") {
+    // Parliament cannot reinstate the government it has just voted out: talks find another or end in an election.
+    const defeated = defeatedGovernment(game, j);
+    // The same parties in any arrangement (lead swapped, partner turned support party) count as the same government.
+    const camp = (parties: readonly string[]) => [...parties].sort().join();
+    if (defeated && camp([...defeated.partyIds, ...defeated.supportPartyIds]) === camp(all)) return "parliament has just withdrawn its confidence from this government";
+  }
   if (new Set(all).size !== all.length) return "a party appears twice in the agreement";
   for (const p of all) {
     if (!game.parties[p]) return `unknown party ${p}`;

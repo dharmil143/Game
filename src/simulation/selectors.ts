@@ -48,6 +48,13 @@ export function formationOf(game: GameState, jurisdictionId: JurisdictionId): Fo
   return jurisdictionId === FEDERAL ? game.federal.formation : must(game.states, jurisdictionId, "state").formation;
 }
 
+/** The government whose defeat on a no-confidence motion opened the current talks, if any. */
+export function defeatedGovernment(game: GameState, jurisdictionId: JurisdictionId) {
+  const formation = formationOf(game, jurisdictionId);
+  if (!formation) return undefined;
+  return game.governmentHistory.find((g) => g.jurisdictionId === jurisdictionId && g.endReason === "noConfidence" && g.endedTurn === formation.startedTurn);
+}
+
 export function setFormation(game: GameState, jurisdictionId: JurisdictionId, formation: Formation | null): void {
   if (jurisdictionId === FEDERAL) game.federal.formation = formation;
   else must(game.states, jurisdictionId, "state").formation = formation;
