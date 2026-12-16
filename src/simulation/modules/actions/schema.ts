@@ -43,6 +43,11 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("withdrawFromGovernment"), partyId, jurisdictionId }),
   z.object({ type: z.literal("renegotiate"), partyId, terms: AgreementTermsSchema }),
   z.object({ type: z.literal("introduceBill"), partyId, jurisdictionId, templateId: z.string() }),
+  z.object({ type: z.literal("introduceRepeal"), partyId, jurisdictionId, policyId: z.string() }),
+  z.object({
+    type: z.literal("setBudgetPackage"), partyId, jurisdictionId,
+    package: z.object({ spendingChange: budgetChange, taxChange: budgetChange, focus: DepartmentSchema.nullable() }),
+  }),
   z.object({ type: z.literal("proposeAmendment"), partyId, billId: z.string(), kind: z.enum(["scaleDown", "expand", "delay"]) }),
   z.object({ type: z.literal("setWhip"), partyId, target: WhipTargetSchema, choice: z.enum(["yes", "no", "abstain"]) }),
   z.object({

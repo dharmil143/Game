@@ -198,14 +198,18 @@ const STAGE_LABELS: Record<PolicyStage, string> = {
   phasingIn: "phasing in",
   inForce: "in force",
   expired: "ended",
+  repealed: "repealed",
 };
 
 function policyLine(g: GameState, p: EnactedPolicy): string[] {
   const stage = policyStage(p, g.turn);
   const strength = policyStrength(p, g.turn);
-  const timeline = stage === "preparation" ? `starts ${date(g, p.startTurn)}` : `${STAGE_LABELS[stage]} ${Math.round(strength * 100)}%`;
+  const ended = p.endedBy ? ` (${g.bills[p.endedBy]?.repeals ? "repealed" : `replaced by ${g.bills[p.endedBy]?.title ?? p.endedBy}`})` : "";
+  const timeline = stage === "preparation" ? `starts ${date(g, p.startTurn)}${p.endTurn !== null ? `, ends ${date(g, p.endTurn)}` : ""}`
+    : stage === "repealed" ? `${STAGE_LABELS[stage]} ${date(g, p.endTurn ?? g.turn)}${ended}`
+    : `${STAGE_LABELS[stage]} ${Math.round(strength * 100)}%${p.endTurn !== null ? `, ends ${date(g, p.endTurn)}` : ""}`;
   return [
-    p.title, place(g, p.jurisdictionId), p.effects.category, date(g, p.enactedTurn), timeline,
+    p.title, place(g, p.jurisdictionId), p.effects.category, date(g, p.enactedTurn), timeline, `${Math.round(p.delivery * 100)}%`,
     money(fiscalImpact(g, p.jurisdictionId, p.effects)), money(p.cumulativeCost),
   ];
 }
@@ -242,7 +246,7 @@ export function renderPolicies(g: GameState, j?: JurisdictionId): string {
   const rows = list.map((p) => policyLine(g, p));
   const detail = list.slice(0, 8).map((p) => `  ${p.title} (${place(g, p.jurisdictionId)})\n${consequences(g, p)}`);
   return section("Enacted policies") + "\n" +
-    table(["Policy", "Where", "Category", "Enacted", "Progress", "Net cost/yr", "Cost so far"], rows) +
+    table(["Policy", "Where", "Category", "Enacted", "Progress", "Delivery", "Net cost/yr", "Cost so far"], rows) +
     "\n\n" + detail.join("\n");
 }
 

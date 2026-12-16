@@ -95,6 +95,18 @@ describe.each(SEEDS)("gameplay health over 25 years (%s)", (seed) => {
     expect(Math.max(...run.approval) - Math.min(...run.approval)).toBeGreaterThan(10);
   });
 
+  it("keeps changing the law: acts after the first decade, repeals or replacements, and budget packages", () => {
+    const g = run.end;
+    const federal = g.policies.filter((p) => p.jurisdictionId === "federal");
+    const template = (id: string) => g.bills[id]?.templateId;
+    const acts = federal.filter((p) => template(p.billId) !== "appropriation");
+    expect(acts.filter((p) => p.enactedTurn >= 40).length).toBeGreaterThanOrEqual(2);
+    expect(acts.filter((p) => p.endedBy !== null).length).toBeGreaterThanOrEqual(1);
+    expect(federal.filter((p) => template(p.billId) === "appropriation").length).toBeGreaterThanOrEqual(5);
+    // Every ended act names the bill that ended it.
+    for (const p of g.policies) if (p.endTurn !== null) expect(g.bills[p.endedBy ?? ""]).toBeDefined();
+  });
+
   it("changes hands: more than one party leads the federal government", () => {
     const leads = new Set(run.end.governmentHistory.filter((g) => g.jurisdictionId === "federal").map((g) => g.leadPartyId));
     expect(leads.size).toBeGreaterThan(1);

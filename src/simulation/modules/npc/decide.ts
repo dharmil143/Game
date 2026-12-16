@@ -74,14 +74,19 @@ import {
   supportIn,
 } from "../../selectors.js";
 import { bestProposal } from "../coalition/formation.js";
+import type { BudgetPackage } from "../../model/types.js";
 import { applyDemand, assessTerms } from "../coalition/negotiation.js";
-import { amendedBill, amendmentStance, billStance, createBill } from "../parliament/bills.js";
+import { amendedBill, amendmentStance, billMerit, billStance, createBill, createBudgetBill, createRepealBill } from "../parliament/bills.js";
+import { supplyStance } from "../parliament/legislation.js";
+import { budgetQuarterNext, packageProblem, repealableActs, repealProblem } from "../parliament/statute.js";
+import { investitureThreshold, toleranceStance } from "../coalition/formation.js";
 import { noConfidenceStance } from "../parliament/motions.js";
 import { areaPerformance, deficitRatio, expectedQuestions, questionImpact } from "../parliament/opposition.js";
 import { conductVote } from "../parliament/voting.js";
-import { fiscalImpact } from "../economy/fiscal.js";
+import { fiscalImpact, revenueRatio } from "../economy/fiscal.js";
 import { AREA_TO_SERVICE } from "../services/update.js";
-import { inForceIn } from "../policies/effects.js";
+import { inForceIn, liveAct } from "../policies/effects.js";
+import { opposedTemplates } from "../../config/bills.js";
 import { crisisDecisions } from "../events/npc.js";
 import { intergovernmentalDecisions } from "../federal-state/npc.js";
 import { actionJurisdiction, actionLimit } from "../actions/validate.js";
@@ -93,6 +98,7 @@ const BRANCH_RESERVE = 50_000;
 const CAMPAIGN_SHARE = 0.3;
 const LOW_APPROVAL = 40;
 const S = PARAMS.stability;
+const P_PARL = PARAMS.parliament;
 
 interface Plan {
   free: Action[];
@@ -181,27 +187,100 @@ function fiscalSituation(game: GameState, j: JurisdictionId): FiscalSituation {
   };
 }
 
+/** The government's fiscal stance: its agreed budget direction, or the lead party's manifesto. */
+function fiscalStanceOf(game: GameState, party: Party, j: JurisdictionId): number {
+  const commitment = governmentOf(game, j)?.agreement.budget;
+  return commitment ? -commitment.spendingChange / 0.6 : party.manifesto.fiscalStance;
+}
+
 /**
- * Budget adjustments follow the coalition's agreed direction (its stance), tempered by the deficit.
- * Consolidation is across the board; a stimulus goes to the department behind the
- * government's headline priority when that department is its to fund.
+ * In-year budget changes are for emergencies only: consolidation when the deficit is past its
+ * limit (across the board for a right-leaning government, half cuts and half taxes otherwise).
+ * Everything else waits for the annual package.
  */
 function chooseBudget(game: GameState, party: Party, j: JurisdictionId): Action | null {
   const f = fiscalSituation(game, j);
+  if (f.deficitRatio <= f.deficitLimit) return null;
+  const stance = fiscalStanceOf(game, party, j);
+  return { type: "adjustBudget", partyId: party.id, jurisdictionId: j, spendingChange: stance >= 0 ? -0.3 : -0.15, taxChange: stance >= 0 ? 0 : 0.15 };
+}
+
+/** The revenue ratio a government of this fiscal stance aims for: the opening ratio, shifted by its stance. */
+export function targetRevenue(config: ScenarioConfig, j: JurisdictionId, stance: number): number {
+  const opening = j === FEDERAL ? config.country.federalBudget.revenueRatio : config.country.stateBudget.revenueRatio;
+  return opening * (1 - PARAMS.budgetPackage.targetSwing * stance);
+}
+
+/**
+ * The year's budget package, from the fiscal situation and the government's stance s, moving revenue
+ * towards the government's target (`targetRevenue`) and stopping there:
+ *   deficit past its limit           consolidation (cuts; cuts and taxes when s < 0)
+ *   s > 0.2, revenue above target    tax cuts with room under ¾ of the limit, otherwise cuts and smaller tax cuts
+ *   s < −0.2, revenue below target   more for the priority's department, paid by taxes (half with room under ½ the limit)
+ *   otherwise, unemployment gap > 1  stimulus to the priority's department
+ * Shrunk (halved, then dropped) until the supply vote is predicted to pass, with the same stance parliament uses.
+ */
+export function choosePackage(game: GameState, config: ScenarioConfig, party: Party, j: JurisdictionId): BudgetPackage | null {
+  const f = fiscalSituation(game, j);
+  const stance = fiscalStanceOf(game, party, j);
   const gov = governmentOf(game, j);
-  const commitment = gov?.agreement.budget;
-  const stance = commitment ? -commitment.spendingChange / 0.6 : party.manifesto.fiscalStance;
-  const make = (spendingChange: number, taxChange: number): Action => ({
-    type: "adjustBudget", partyId: party.id, jurisdictionId: j, spendingChange, taxChange,
-  });
-  if (f.deficitRatio > f.deficitLimit) return stance >= 0 ? make(-0.3, 0) : make(-0.15, 0.15);
-  if (f.unemploymentGap > 1 && stance < 0.3) {
-    const service = gov?.priority ? AREA_TO_SERVICE[gov.priority] : undefined;
-    if (service && canFund(level(j), service)) return { type: "adjustSpending", partyId: party.id, jurisdictionId: j, department: service, change: 0.25 };
-    return make(0.25, 0);
+  const service = gov?.priority ? AREA_TO_SERVICE[gov.priority] : undefined;
+  const focus = service && canFund(level(j), service) ? service : null;
+  const revenue = revenueRatio(game, j);
+  const target = targetRevenue(config, j, stance);
+  let pkg: BudgetPackage | null = null;
+  if (f.deficitRatio > f.deficitLimit) pkg = stance >= 0 ? { spendingChange: -0.6, taxChange: 0, focus: null } : { spendingChange: -0.3, taxChange: 0.3, focus: null };
+  else if (stance > 0.2 && revenue > target) pkg = f.deficitRatio < 0.75 * f.deficitLimit ? { spendingChange: 0, taxChange: -0.3, focus: null } : { spendingChange: -0.3, taxChange: -0.15, focus: null };
+  else if (stance < -0.2 && revenue < target) pkg = { spendingChange: 0.3, taxChange: f.deficitRatio < f.deficitLimit / 2 ? 0.15 : 0.3, focus };
+  else if (f.unemploymentGap > 1) pkg = { spendingChange: 0.3, taxChange: 0, focus };
+  const tolerance = toleranceStance(game, j);
+  for (const scale of [1, 0.5]) {
+    if (!pkg || !tolerance) return null;
+    const scaled = { ...pkg, spendingChange: pkg.spendingChange * scale, taxChange: pkg.taxChange * scale };
+    if (packageProblem(game, party.id, j, scaled)) continue;
+    const bill = createBudgetBill(game, j, game.turn + 1, scaled);
+    const vote = conductVote(game, j, supplyStance(tolerance, bill), { turn: game.turn + 1, rule: "relative", dissent: false, threshold: investitureThreshold() });
+    if (vote.passed) return scaled;
   }
-  if (stance > 0.3 && f.deficitRatio < f.deficitLimit / 2) return make(0, -0.2);
   return null;
+}
+
+/**
+ * A repeal a party would move: an act that stands, older than `repealMinAge`, not enacted by its own
+ * current government, whose repeal is worth more than `npcRepealStance` to the party on its merits
+ * (`billMerit`) and which is predicted to pass (`billStance`, as parliament votes).
+ */
+export function chooseRepeal(game: GameState, config: ScenarioConfig, party: Party, j: JurisdictionId, tight = false): { policyId: string; stance: number } | null {
+  const gov = governmentOf(game, j);
+  let best: { policyId: string; stance: number } | null = null;
+  for (const act of repealableActs(game, j)) {
+    if (game.turn + 1 - act.enactedTurn < P_PARL.repealMinAge) continue;
+    if (gov?.partyIds.includes(party.id) && act.enactedTurn >= gov.formedTurn && game.bills[act.billId]?.sponsorPartyId === party.id) continue;
+    if (repealProblem(game, party.id, j, act.billId)) continue;
+    const bill = createRepealBill(game, j, party.id, act.billId, game.turn + 1);
+    if (tight && bill.fiscalImpact > 0) continue;
+    const own = billMerit(game, config, bill)(party, party.ideology);
+    if (own <= P_PARL.npcRepealStance || (best && own <= best.stance)) continue;
+    if (!conductVote(game, j, billStance(game, config, bill), { turn: game.turn + 1, rule: "relative", dissent: true }).passed) continue;
+    best = { policyId: act.billId, stance: own };
+  }
+  return best;
+}
+
+/** What a new act from a template is worth to a party on its merits. */
+function ownMerit(game: GameState, config: ScenarioConfig, party: Party, j: JurisdictionId, templateId: string): number {
+  return billMerit(game, config, createBill(game, j, party.id, templateId, game.turn + 1))(party, party.ideology);
+}
+
+/** A bill or a repeal, whichever the party backs more. */
+function legislate(game: GameState, config: ScenarioConfig, party: Party, j: JurisdictionId, areas: readonly PolicyArea[]): Action | null {
+  const tight = fiscallyTight(game, j);
+  const templateId = chooseBill(game, config, party, j, areas, tight);
+  const repeal = chooseRepeal(game, config, party, j, tight);
+  if (repeal && (!templateId || repeal.stance > ownMerit(game, config, party, j, templateId))) {
+    return { type: "introduceRepeal", partyId: party.id, jurisdictionId: j, policyId: repeal.policyId };
+  }
+  return templateId ? { type: "introduceBill", partyId: party.id, jurisdictionId: j, templateId } : null;
 }
 
 function recentlyHandled(game: GameState, j: JurisdictionId, templateId: string): boolean {
@@ -222,23 +301,33 @@ function readyToLegislate(game: GameState, partyId: PartyId, j: JurisdictionId):
   return !Object.values(game.bills).some((b) => b.jurisdictionId === j && b.sponsorPartyId === partyId && b.kind !== "budget" && game.turn - b.introducedTurn < 2);
 }
 
-/** When the deficit is above its limit, NPCs only legislate bills that do not cost money. */
+/** When the deficit is past its limit, NPCs only legislate bills that do not cost money. */
 function fiscallyTight(game: GameState, j: JurisdictionId): boolean {
-  return deficitRatio(game, j) > 0.75 * (j === FEDERAL ? PARAMS.opposition.federalDeficitLimit : PARAMS.opposition.stateDeficitLimit);
+  return deficitRatio(game, j) > (j === FEDERAL ? PARAMS.opposition.federalDeficitLimit : PARAMS.opposition.stateDeficitLimit);
 }
 
-/** The bill a party would introduce in a jurisdiction: from its programme, predicted to pass. */
+const OFF_AGENDA_RANK = 5;
+const OFF_AGENDA_DISTANCE = 0.3;
+
+/** The bill a party would introduce in a jurisdiction: from its programme (or close to its position), predicted to pass. */
 function chooseBill(game: GameState, config: ScenarioConfig, party: Party, j: JurisdictionId, areas: readonly PolicyArea[], tight = false): string | null {
   const lvl = level(j);
   let best: { id: string; score: number } | null = null;
   for (const t of BILL_TEMPLATES) {
-    const rank = areas.indexOf(t.area);
-    if (rank < 0 || !canActOn(lvl, t.area) || recentlyHandled(game, j, t.id)) continue;
+    // Off the programme, only acts close to the party's own position.
+    const listed = areas.indexOf(t.area);
+    const rank = listed < 0 ? OFF_AGENDA_RANK : listed;
+    if (!canActOn(lvl, t.area) || recentlyHandled(game, j, t.id)) continue;
+    if (listed < 0 && Math.hypot(t.ideology.economic - party.ideology.economic, t.ideology.social - party.ideology.social) > OFF_AGENDA_DISTANCE) continue;
     if (tight && fiscalImpact(game, j, t.effects) > 0) continue;
+    // Only acts the party values, and better than any opposing act they would replace.
+    const merit = ownMerit(game, config, party, j, t.id);
+    if (merit <= 0) continue;
+    const replaced = opposedTemplates(t.id).map((o) => liveAct(game, j, o, game.turn + 1)).filter((a) => a !== undefined);
+    if (replaced.some((a) => { const old = game.bills[a.billId]; return old !== undefined && billMerit(game, config, old)(party, party.ideology) >= merit; })) continue;
     const margin = predictedMargin(game, config, j, party.id, t.id);
     if (margin <= 0) continue;
-    const fit = 0.6 - Math.hypot(t.ideology.economic - party.ideology.economic, t.ideology.social - party.ideology.social);
-    const score = fit - 0.1 * rank + margin / 1000;
+    const score = merit - 0.1 * rank + margin / 1000;
     if (!best || score > best.score || (score === best.score && t.id < best.id)) best = { id: t.id, score };
   }
   return best?.id ?? null;
@@ -252,11 +341,16 @@ function governmentActions(game: GameState, party: Party, config: ScenarioConfig
     const priority = choosePriority(game, party, j, config);
     if (priority && gov.priority !== priority) actions.push({ type: "setPriority", partyId: party.id, jurisdictionId: j, area: priority });
     if (readyToLegislate(game, party.id, j)) {
-      const templateId = chooseBill(game, config, party, j, [...gov.agreement.priorities, ...prioritiesIn(game, party.id, j)], fiscallyTight(game, j));
-      if (templateId) actions.push({ type: "introduceBill", partyId: party.id, jurisdictionId: j, templateId });
+      const bill = legislate(game, config, party, j, [...gov.agreement.priorities, ...prioritiesIn(game, party.id, j)]);
+      if (bill) actions.push(bill);
     }
-    const budget = chooseBudget(game, party, j);
-    if (budget) actions.push(budget);
+    if (budgetQuarterNext(game)) {
+      const pkg = choosePackage(game, config, party, j);
+      if (pkg) actions.push({ type: "setBudgetPackage", partyId: party.id, jurisdictionId: j, package: pkg });
+    } else {
+      const budget = chooseBudget(game, party, j);
+      if (budget) actions.push(budget);
+    }
   }
   return actions;
 }
@@ -319,8 +413,8 @@ function oppositionActionsIn(game: GameState, config: ScenarioConfig, party: Par
     if (!noConfidence && weakest && areaPerformance(game, game, j, weakest.area) < -0.3) {
       actions.push({ type: "tableMotion", partyId: party.id, jurisdictionId: j, kind: "inquiry", area: weakest.area });
     }
-    const templateId = readyToLegislate(game, party.id, j) ? chooseBill(game, config, party, j, prioritiesIn(game, party.id, j), fiscallyTight(game, j)) : null;
-    if (templateId) actions.push({ type: "introduceBill", partyId: party.id, jurisdictionId: j, templateId });
+    const bill = readyToLegislate(game, party.id, j) ? legislate(game, config, party, j, prioritiesIn(game, party.id, j)) : null;
+    if (bill) actions.push(bill);
   }
   if (!supporting) {
     const q = bestQuestionArea(game, config, party, j);

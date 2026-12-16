@@ -26,6 +26,7 @@ import { challengeProblem } from "../federal-state/relations.js";
 import { challengeLeaderProblem, endorseProblem, resignProblem } from "../parties/leadership.js";
 import { concessionProblem } from "../parties/factions.js";
 import { positionProblem } from "../parties/positioning.js";
+import { packageProblem, repealProblem } from "../parliament/statute.js";
 import { selectionProblem, slateOutcome } from "../parties/candidates.js";
 import { campaignRoom } from "../parties/finance.js";
 import { appointProblem, organizeCost, organizeProblem } from "../parties/organizing.js";
@@ -64,6 +65,8 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "adjustTax":
     case "withdrawFromGovernment":
     case "introduceBill":
+    case "introduceRepeal":
+    case "setBudgetPackage":
     case "tableMotion":
     case "askQuestion":
     case "scrutinizeSpending":
@@ -341,6 +344,10 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
     }
     case "introduceBill":
       return checkBill(game, a) ?? once(budget, `bill:${a.jurisdictionId}`, "introducing a bill");
+    case "introduceRepeal":
+      return repealProblem(game, a.partyId, a.jurisdictionId, a.policyId) ?? once(budget, `bill:${a.jurisdictionId}`, "introducing a bill");
+    case "setBudgetPackage":
+      return packageProblem(game, a.partyId, a.jurisdictionId, a.package) ?? once(budget, `package:${a.jurisdictionId}`, "setting the budget package");
     case "proposeAmendment":
       return checkAmendment(game, a) ?? once(budget, `amend:${a.billId}`, "amending this bill");
     case "setWhip":

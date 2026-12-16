@@ -290,7 +290,7 @@ describe("federal-state relations", () => {
     const policy = {
       billId: "bill-test", title: "Test act", jurisdictionId: "federal", area: "healthcare" as const,
       effects: { category: "healthcare" as const, spending: {}, taxes: {}, targets: { productivity: 0.2 }, sectors: {}, services: { health: 0.05 }, rampQuarters: 0, durationQuarters: null },
-      enactedTurn: g.turn - 3, startTurn: g.turn - 2, atEnactment: { gdp: 0, unemployment: 0, deficitToGdp: 0, serviceQuality: null }, cumulativeCost: 0, resistedBy: [] as string[],
+      enactedTurn: g.turn - 3, startTurn: g.turn - 2, atEnactment: { gdp: 0, unemployment: 0, deficitToGdp: 0, serviceQuality: null }, cumulativeCost: 0, resistedBy: [] as string[], delivery: 1, endTurn: null, endedBy: null,
     };
     g.policies.push(policy);
     const state = statesOf(g).find((s) => s.government?.status === "active" && !g.federal.government!.partyIds.includes(s.government.leadPartyId))!;
@@ -332,7 +332,7 @@ describe("federal-state relations", () => {
     const policy = {
       billId: "bill-expiring", title: "Expiring act", jurisdictionId: "federal", area: "healthcare" as const,
       effects: { category: "healthcare" as const, spending: {}, taxes: {}, targets: {}, sectors: {}, services: { health: 0.05 }, rampQuarters: 0, durationQuarters: 4 },
-      enactedTurn: g.turn - 5, startTurn: g.turn - 3, atEnactment: { gdp: 0, unemployment: 0, deficitToGdp: 0, serviceQuality: null }, cumulativeCost: 0, resistedBy: [] as string[],
+      enactedTurn: g.turn - 5, startTurn: g.turn - 3, atEnactment: { gdp: 0, unemployment: 0, deficitToGdp: 0, serviceQuality: null }, cumulativeCost: 0, resistedBy: [] as string[], delivery: 1, endTurn: null, endedBy: null,
     };
     g.policies.push(policy);
     const lead = state.government!.leadPartyId;
