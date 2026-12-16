@@ -1,13 +1,13 @@
 /**
- * Party organisations: finances, membership and faction mood. One rule for all
- * parties. "Reach" is the share of the national electorate that intends to vote
- * for a party, which treats national and regional parties alike.
+ * Party organisations: finances, branches, factions and careers. One rule for
+ * all parties. "Reach" is the share of the national electorate that intends to
+ * vote for a party, which treats national and regional parties alike.
  *
  *   income  = (1 − branchDuesShare) × members × dues + publicFundingPerPoint × reach (pp)
- *   cost    = baseCost + costPerSeat × federal seats
- *   (state branches keep the rest of the dues and pay for their assembly seats: branches.ts)
- *   members' = members × (1 + elasticity × Δreach (pp))
- *   faction satisfaction' = s + r(60 − s) + governingBonus + 2 × Δreach (pp)
+ *             + donations (finance.ts; capped together with fundraising)
+ *   cost    = baseCost + costPerSeat × federal seats (paid up to the cash available)
+ *   (state branches keep the rest of the dues, recruit, and pay for their assembly seats: branches.ts)
+ *   factions: factions.ts; politicians: politicians/careers.ts
  *   credibility' = c + credibilityReversion × (restingCredibility − c)
  *   relation'    = r + relationReversion × (configured relation − r)   (time heals, and sours)
  *   credibility += reputation × Σ_{state governments it leads} population share × (approval − 50) / 50
@@ -18,11 +18,15 @@
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys, sum } from "../../core/math.js";
 import type { GameState, PartyId } from "../../model/types.js";
-import { governmentOf, jurisdictionIds, partiesOf, populationWeights, statesOf } from "../../selectors.js";
+import { governmentOf, jurisdictionIds, membersOf, partiesOf, populationWeights, statesOf } from "../../selectors.js";
 import { updateBranches } from "./branches.js";
 import type { TurnContext } from "../../turn/context.js";
+import { donationsFor, ledgerOf } from "./finance.js";
+import { leadershipApproval, updateFactions } from "./factions.js";
+import { updateCareers } from "../politicians/careers.js";
 
 const P = PARAMS.parties;
+const I = PARAMS.internal;
 
 /** Share of the national population that supports the party, 0..1. */
 export function partyReach(game: Readonly<GameState>, partyId: PartyId): number {
@@ -62,24 +66,29 @@ export function updatePartyOrganizations(ctx: TurnContext): void {
     const reach = partyReach(ctx.next, party.id) * 100;
     const reachChange = reach - partyReach(ctx.prev, party.id) * 100;
     const before = must(ctx.prev.parties, party.id);
+    const ledger = ledgerOf(ctx, party.id);
 
-    const income = (1 - PARAMS.states.branchDuesShare) * before.members * P.duesPerMember + P.publicFundingPerPoint * reach;
-    const cost = P.baseCost + P.costPerSeat * (ctx.next.federal.parliament.seats[party.id] ?? 0);
-    party.cash = Math.max(0, party.cash + income - cost);
-    party.members = Math.max(100, Math.round(before.members * (1 + P.memberElasticity * reachChange)));
+    const dues = (1 - PARAMS.states.branchDuesShare) * membersOf(before) * P.duesPerMember;
+    const publicFunding = P.publicFundingPerPoint * reach;
+    const donations = Math.max(0, Math.min(donationsFor(ctx.prev as GameState, before), I.donationCap - ledger.fundraising));
+    const admin = P.baseCost;
+    const seats = P.costPerSeat * (ctx.next.federal.parliament.seats[party.id] ?? 0);
+    const available = party.cash + dues + publicFunding + donations;
+    const paid = Math.min(admin + seats, available);
+    party.cash = available - paid;
+    ledger.dues += dues;
+    ledger.publicFunding += publicFunding;
+    ledger.donations += donations;
+    ledger.administration += paid * admin / (admin + seats);
+    ledger.seatCosts += paid * seats / (admin + seats);
 
     party.credibility = clamp(
       party.credibility + P.credibilityReversion * (P.restingCredibility - party.credibility) + stateReputation(ctx.next, party.id),
       0, 100,
     );
 
-    const governing = isGoverningAnywhere(ctx.next, party.id);
-    for (const f of party.factions) {
-      f.satisfaction = clamp(
-        f.satisfaction + P.factionReversion * (60 - f.satisfaction) + (governing ? P.factionGoverningBonus : 0) + 2 * reachChange,
-        0,
-        100,
-      );
-    }
+    updateFactions(ctx.next, party, reachChange, isGoverningAnywhere(ctx.next, party.id));
   }
+  const approval = Object.fromEntries(partiesOf(ctx.next).map((p) => [p.id, leadershipApproval(ctx.next, p)]));
+  updateCareers({ prev: ctx.prev as GameState, next: ctx.next }, approval);
 }

@@ -39,17 +39,20 @@ export function definitionFromConfig(c: PartyConfig): PartyDefinition {
     contestsFederalElections: c.contestsFederalElections,
     ideology: { ...c.ideology },
     manifesto: { priorities: [...c.manifesto.priorities], fiscalStance: c.manifesto.fiscalStance },
-    factions: c.factions.map((f) => ({ ...f, ideology: { ...f.ideology }, satisfaction: 60 })),
-    members: c.members,
+    factions: c.factions.map((f) => ({ ...f, ideology: { ...f.ideology }, priorities: [...f.priorities], satisfaction: 60 })),
     cash: c.cash,
     credibility: STARTING_CREDIBILITY,
     discipline: c.discipline,
     shadowCabinets: {},
     branches: {},
+    ...NEW_ORGANISATION(),
   };
 }
 
 export const STARTING_CREDIBILITY = 55;
+
+/** Party-organisation fields every party starts with; officials are appointed once the world exists. */
+const NEW_ORGANISATION = () => ({ officials: {}, whipRegime: "normal" as const, contest: null, slates: {}, initiatives: [] });
 
 // --- Player-founded parties ---------------------------------------------------
 
@@ -93,13 +96,16 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
       contestsFederalElections: true,
       ideology: def.ideology,
       manifesto: { priorities: def.priorities, fiscalStance: def.fiscalStance },
-      factions: [{ id: `${def.id}-founders`, name: "Founders", ideology: def.ideology, strength: 1, satisfaction: 70 }],
-      members: NEW_PARTY.members,
+      factions: [{
+        id: `${def.id}-founders`, name: "Founders", type: def.scope === "regional" ? "regionalist" : "moderate",
+        ideology: def.ideology, priorities: def.priorities.slice(0, 3), strength: 1, satisfaction: 70,
+      }],
       cash: NEW_PARTY.cash,
       credibility: 50,
       discipline: 0.85,
       shadowCabinets: {},
       branches: {},
+      ...NEW_ORGANISATION(),
     },
     sortedKeys(game.states),
   );
@@ -119,7 +125,7 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
     state.federalLean = Object.fromEntries(sortedKeys({ ...state.federalLean, [party.id]: 0 }).map((p) => [p, state.federalLean[p] ?? 0]));
   }
   game.federal.parliament.seats[party.id] = 0;
-  party.branches = initialBranches(game, getScenario(game.scenarioId), party);
+  party.branches = initialBranches(game, getScenario(game.scenarioId), party, NEW_PARTY.members);
   return party;
 }
 

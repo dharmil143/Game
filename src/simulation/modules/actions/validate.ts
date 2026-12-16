@@ -10,6 +10,10 @@
  * business, maxStateActions for each state, so a party's state branches act
  * alongside its national leadership rather than competing for its time.
  * Money spent in a state comes from the branch first, then the national party.
+ * Campaign spending in a state is capped over four quarters (finance.ts).
+ * Internal party business (leadership, factions, discipline, officials) counts
+ * as federal and party business; candidate selection and organising count in
+ * the jurisdiction concerned.
  */
 import { billTemplate } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
@@ -19,6 +23,11 @@ import { inForceIn } from "../policies/effects.js";
 import { crisisMoveProblem, responseProblem } from "../events/crises.js";
 import { answerProblem, proposeProblem } from "../federal-state/programmes.js";
 import { challengeProblem } from "../federal-state/relations.js";
+import { challengeLeaderProblem, endorseProblem, resignProblem } from "../parties/leadership.js";
+import { concessionProblem } from "../parties/factions.js";
+import { selectionProblem, slateOutcome } from "../parties/candidates.js";
+import { campaignRoom } from "../parties/finance.js";
+import { appointProblem, organizeCost, organizeProblem } from "../parties/organizing.js";
 import { must } from "../../core/math.js";
 import {
   FEDERAL,
@@ -39,6 +48,8 @@ interface PartyBudget {
   cash: number;
   branchCash: Record<string, number>;
   used: Set<string>;
+  /** Campaign spending allowed in each state, left this quarter. */
+  campaignRoom: Record<string, number>;
 }
 
 /** The jurisdiction whose action limit an action counts against. */
@@ -57,12 +68,15 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "appointShadowCabinet":
       return a.jurisdictionId;
     case "campaign":
+    case "organize":
     case "answerProgramme":
     case "challengeFederal":
       return a.stateId;
     case "proposeGovernment":
     case "renegotiate":
       return a.terms.jurisdictionId;
+    case "selectCandidates":
+      return a.jurisdictionId;
     case "proposeAmendment":
       return game.bills[a.billId]?.jurisdictionId ?? FEDERAL;
     case "respondToCrisis": {
@@ -72,7 +86,12 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "crisisOpposition":
       return game.crises.find((c) => c.id === a.crisisId)?.jurisdictionId ?? FEDERAL;
     case "fundraise":
-    case "changeLeader":
+    case "challengeLeader":
+    case "endorseCandidate":
+    case "resignLeader":
+    case "negotiateFaction":
+    case "setDiscipline":
+    case "appointOfficial":
     case "proposeProgramme":
     case "respondToOffer":
     case "setWhip":
@@ -238,14 +257,13 @@ function checkShadowCabinet(game: GameState, a: Extract<Action, { type: "appoint
   return null;
 }
 
-function checkLeader(game: GameState, a: Extract<Action, { type: "changeLeader" }>): Check {
-  const party = must(game.parties, a.partyId);
-  const pol = game.politicians[a.politicianId];
-  if (!pol || pol.partyId !== a.partyId) return "the new leader must be a member of the party";
-  if (party.leaderId === a.politicianId) return "already the leader";
-  const expected = party.scope === "national" ? "federal" : "state";
-  if (pol.level !== expected) return `the leader must be a ${expected}-level politician`;
-  return null;
+/** Campaign money, within the state's spending limit. */
+function campaignSpend(game: GameState, budget: PartyBudget, partyId: PartyId, stateId: string, amount: number): Check {
+  const room = (budget.campaignRoom[stateId] ??= campaignRoom(game, partyId, stateId));
+  if (amount > room) return `over the campaign spending limit in ${stateId} ($${room.toLocaleString("en-US")} left this year)`;
+  const problem = spend(budget, stateId, amount);
+  if (!problem) budget.campaignRoom[stateId] = room - amount;
+  return problem;
 }
 
 function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
@@ -281,7 +299,8 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
         const problem = inOpposition(game, a.partyId, a.jurisdictionId) ?? areaAllowed(a.jurisdictionId, a.area);
         if (problem) return problem;
       }
-      return spend(budget, a.type === "campaign" ? a.stateId : a.jurisdictionId === FEDERAL ? null : a.jurisdictionId, a.amount);
+      const stateId = a.type === "campaign" ? a.stateId : a.jurisdictionId === FEDERAL ? null : a.jurisdictionId;
+      return stateId ? campaignSpend(game, budget, a.partyId, stateId, a.amount) : spend(budget, null, a.amount);
     }
     case "fundraise":
       return once(budget, "fundraise", "fundraising");
@@ -319,8 +338,26 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       return inOpposition(game, a.partyId, a.jurisdictionId) ?? once(budget, `scrutiny:${a.jurisdictionId}`, "scrutinising spending");
     case "appointShadowCabinet":
       return checkShadowCabinet(game, a) ?? once(budget, `shadow:${a.jurisdictionId}`, "appointing a shadow cabinet");
-    case "changeLeader":
-      return checkLeader(game, a) ?? once(budget, "leader", "changing leader");
+    case "challengeLeader":
+      return challengeLeaderProblem(game, a.partyId, a.candidateId) ?? once(budget, "leadership", "acting on the leadership");
+    case "endorseCandidate":
+      return endorseProblem(game, a.partyId, a.candidateId) ?? once(budget, "leadership", "acting on the leadership");
+    case "resignLeader":
+      return resignProblem(game, a.partyId) ?? once(budget, "leadership", "acting on the leadership");
+    case "negotiateFaction":
+      return concessionProblem(game, a.partyId, a.factionId, a.concession) ?? once(budget, `faction:${a.factionId}`, "negotiating with this faction");
+    case "setDiscipline":
+      return (party.whipRegime === a.regime ? `the whip is already ${a.regime}` : null) ?? once(budget, "discipline", "changing discipline");
+    case "appointOfficial":
+      return appointProblem(game, a.partyId, a.post, a.politicianId) ?? once(budget, `appoint:${a.post}`, "this appointment");
+    case "selectCandidates": {
+      const problem = selectionProblem(game, a.partyId, a.jurisdictionId, a.approach) ?? once(budget, `select:${a.jurisdictionId}`, "choosing candidates here");
+      return problem ?? spend(budget, a.jurisdictionId === FEDERAL ? null : a.jurisdictionId, slateOutcome(game, a.partyId, a.jurisdictionId, a.approach).cost);
+    }
+    case "organize": {
+      const problem = organizeProblem(game, a.partyId, a.stateId, a.kind) ?? (a.kind === "visit" ? once(budget, "visit", "a leader's visit") : null);
+      return problem ?? spend(budget, a.stateId, organizeCost(a.kind, a.amount));
+    }
     case "respondToCrisis": {
       const check = responseProblem(game, a.partyId, a.crisisId, a.response);
       return typeof check === "string" ? check : once(budget, `crisis:${a.crisisId}`, "responding to this crisis");
@@ -361,6 +398,7 @@ export function validateActions(game: GameState, submitted: readonly unknown[]):
       budget = {
         counts: new Map(), cash: party?.cash ?? 0, used: new Set(),
         branchCash: Object.fromEntries(Object.entries(party?.branches ?? {}).map(([id, b]) => [id, b.cash])),
+        campaignRoom: {},
       };
       budgets.set(action.partyId, budget);
     }

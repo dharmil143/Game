@@ -42,7 +42,7 @@ import {
   type State,
   type StateId,
 } from "../../model/types.js";
-import { indicatorSnapshot, nationalSupport, statesOf } from "../../selectors.js";
+import { indicatorSnapshot, nationalSupport, partiesOf, statesOf } from "../../selectors.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
 import { openingExportShare, stateConfigOf, stateInterestRate, targetPolicyRate } from "../economy/update.js";
 import { federalAccounts, governmentPurchases, revenueRatio, stateAccounts } from "../economy/fiscal.js";
@@ -50,6 +50,7 @@ import { serviceFunding, settledSatisfaction } from "../services/update.js";
 import { departmentsFor } from "../../config/powers.js";
 import { noNoise, runStateElection } from "../elections/election.js";
 import { initialBranches } from "../parties/branches.js";
+import { fillVacancies, initialiseCareers } from "../politicians/careers.js";
 import { relationsBase } from "../federal-state/relations.js";
 import { seatLegislature } from "../elections/applyResult.js";
 import { formGovernmentNow } from "../coalition/formation.js";
@@ -328,7 +329,7 @@ export function initializeWorld(options: InitOptions): GameState {
     history: [],
   };
   calibrateEconomy(config, game);
-  for (const party of partyList) party.branches = initialBranches(game, config, party);
+  for (const party of partyList) party.branches = initialBranches(game, config, party, config.parties.find((p) => p.id === party.id)?.members ?? 0);
 
   // The opening federal result is the configured seat table; record it as an election so
   // parties' "last election share" is defined. State assemblies come from an opening election.
@@ -349,6 +350,9 @@ export function initializeWorld(options: InitOptions): GameState {
   game.playerPartyId =
     options.player.kind === "existing" ? options.player.partyId : foundParty(game, options.player.party).id;
   if (!game.parties[game.playerPartyId]) throw new Error(`Unknown party: ${game.playerPartyId}`);
+  // Party officials, then careers as they stand at the opening.
+  for (const party of partiesOf(game)) fillVacancies(game, party);
+  initialiseCareers(game);
 
   game.history.push({
     turn: 0,
@@ -357,6 +361,7 @@ export function initializeWorld(options: InitOptions): GameState {
     events: [],
     indicators: indicatorSnapshot(game),
     groupResponses: {},
+    partyFinances: {},
   });
   return game;
 }

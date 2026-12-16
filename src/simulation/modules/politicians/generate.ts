@@ -25,7 +25,7 @@ const SURNAMES = [
 export const FEDERAL_POOL_SIZE = 14;
 export const STATE_POOL_SIZE = 9;
 
-type PartyShape = Pick<Party, "id" | "scope" | "homeStateId" | "factions">;
+export type PartyShape = Pick<Party, "id" | "scope" | "homeStateId" | "factions">;
 
 export interface PartyPoliticians {
   politicians: Politician[];
@@ -55,20 +55,48 @@ function makePolitician(
   index: number,
   level: Politician["level"],
   homeStateId: StateId,
+  entry: { turn: number; minAge: number; maxAge: number } = { turn: 0, minAge: 32, maxAge: 70 },
 ): Politician {
+  const name = `${rng.pick(FIRST_NAMES)} ${rng.pick(SURNAMES)}`;
+  const age = rng.int(entry.minAge, entry.maxAge);
+  const competence = trait(rng);
+  const charisma = trait(rng);
+  const integrity = trait(rng);
+  const ambition = trait(rng);
+  const factionId = pickFaction(rng, party.factions);
   return {
     id: `${party.id}-${index}`,
-    name: `${rng.pick(FIRST_NAMES)} ${rng.pick(SURNAMES)}`,
+    name,
     partyId: party.id,
     homeStateId,
     level,
-    age: rng.int(32, 70),
-    competence: trait(rng),
-    charisma: trait(rng),
-    integrity: trait(rng),
-    ambition: trait(rng),
-    factionId: pickFaction(rng, party.factions),
+    age,
+    competence,
+    charisma,
+    integrity,
+    ambition,
+    factionId,
+    // Careers start from age and charisma; influence and loyalty are set from roles (careers.ts).
+    // No extra draws: existing politicians keep the traits they had before careers were added.
+    experience: round(clamp((age - 30) * 1.2 + (competence - 55) * 0.3, 5, 80), 0),
+    popularity: round(25 + 0.5 * charisma, 0),
+    influence: 30,
+    loyalty: 60,
+    performance: 50,
+    enteredTurn: entry.turn,
+    retiredTurn: null,
   };
+}
+
+/**
+ * A newcomer who takes the place of a politician who left: same party, level
+ * and state, younger and less experienced. Keyed by party and index, so it
+ * does not depend on what else happened this quarter.
+ */
+export function recruitPolitician(seed: string, party: PartyShape, index: number, level: Politician["level"], homeStateId: StateId, turn: number): Politician {
+  const rng = streamFor(seed, "recruit", party.id, index);
+  const p = makePolitician(rng, party, index, level, homeStateId, { turn, minAge: 30, maxAge: 48 });
+  return { ...p, experience: Math.min(p.experience, 25), popularity: Math.min(p.popularity, 45), influence: 10 };
 }
 
 /** Leadership strength used to rank politicians for leadership and cabinet posts. */

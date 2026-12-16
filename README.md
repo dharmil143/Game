@@ -42,7 +42,13 @@ legislature where it holds seats. That depends on your position there:
 - **Opposition:** questions, spending scrutiny, criticism campaigns, opposition
   motions, inquiries, no-confidence motions, amendments, private members' bills,
   and a shadow cabinet.
-- **Party:** campaign, fundraise, change leader.
+- **Party:** campaign and fundraise; organise branches (recruitment, engagement,
+  investment, leader visits); back or challenge the leader, endorse a candidate in
+  a contest, or resign; negotiate with factions; set the whip regime; appoint the
+  deputy and party officials; choose candidates before elections. Screens show
+  the party overview, leadership (national and state), politicians and careers,
+  factions, disputes, candidates, membership, finances and history. Each action
+  shows its expected cost and consequences first.
 
 The main menu's **Economy, budgets, services and policies** item shows:
 

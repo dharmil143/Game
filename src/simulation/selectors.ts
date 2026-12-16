@@ -284,12 +284,14 @@ export function nationalWeight(game: GameState, jurisdictionId: JurisdictionId):
   return jurisdictionId === FEDERAL ? 1 : must(populationWeights(game), jurisdictionId);
 }
 
-/** Members of a party's branch in a state: its members shared out by where its voters are. */
+/** Members of a party's branch in a state. */
 export function branchMembers(game: GameState, partyId: PartyId, stateId: string): number {
-  const party = must(game.parties, partyId, "party");
-  const weight = (s: State) => (s.support[partyId] ?? 0) * s.economy.population;
-  const total = sum(statesOf(game).map(weight));
-  return total > 0 ? party.members * weight(must(game.states, stateId)) / total : 0;
+  return must(game.parties, partyId, "party").branches[stateId]?.members ?? 0;
+}
+
+/** A party's national membership: the sum of its branches. */
+export function membersOf(party: Party): number {
+  return sum(Object.values(party.branches).map((b) => b.members));
 }
 
 /** What a party campaigns and governs on in a jurisdiction: its national manifesto federally, its branch's state manifesto in a state. */

@@ -50,6 +50,7 @@ import { firstQuarterEffects, processCrises } from "../modules/events/crises.js"
 import { triggerEvents } from "../modules/events/triggers.js";
 import { processProgrammes } from "../modules/federal-state/programmes.js";
 import { processChallenges, updateRelations } from "../modules/federal-state/relations.js";
+import { processPartyPolitics, recordCareers } from "../modules/parties/internal.js";
 import { indicatorSnapshot, partiesOf } from "../selectors.js";
 import { createTurnContext, type TurnContext } from "./context.js";
 
@@ -74,11 +75,13 @@ export const PHASES: readonly Phase[] = [
   { name: "demographics", run: updateDemographics },
   { name: "publicServices", run: updateServices },
   { name: "events", run: (ctx) => { triggerEvents(ctx); firstQuarterEffects(ctx); } },
+  { name: "partyPolitics", run: processPartyPolitics },
   { name: "approval", run: updateApproval },
   { name: "voteIntention", run: updateSupport },
   { name: "partyOrganizations", run: updatePartyOrganizations },
   { name: "coalitionSatisfaction", run: updateSatisfaction },
   { name: "elections", run: runScheduledElections },
+  { name: "careers", run: recordCareers },
 ];
 
 export interface TurnOptions {
@@ -132,6 +135,7 @@ export function processTurn(prev: GameState, playerActions: readonly Action[] = 
     events: ctx.events,
     indicators: indicatorSnapshot(ctx.next),
     groupResponses: ctx.effects.groupResponses,
+    partyFinances: ctx.effects.ledgers,
   };
   ctx.next.history.push(record);
   return { state: ctx.next, record };

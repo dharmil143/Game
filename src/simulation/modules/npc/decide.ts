@@ -27,7 +27,10 @@
  *     scrutinise spending when the deficit is high.
  *  6. Party: fundraise when low on cash, otherwise campaign; state branches
  *     with funds campaign in their own state as its election nears.
- *  7. Leadership: after a heavy federal defeat, or a run of state setbacks, replace the leader.
+ *  7. Internal party politics (npc/party.ts): endorse in leadership contests,
+ *     stand down after a heavy defeat, concede to unhappy factions, set the
+ *     whip, choose candidates and invest in branches. Campaigns respect the
+ *     spending limit (parties/finance.ts).
  *
  * Counted actions are kept in this order up to the limit of the jurisdiction
  * each belongs to (actions/validate.ts `actionJurisdiction`), so each state
@@ -65,7 +68,6 @@ import {
   officialOpposition,
   prioritiesIn,
   seatsOf,
-  stateSetbacks,
   statesOf,
 } from "../../selectors.js";
 import { bestProposal } from "../coalition/formation.js";
@@ -77,10 +79,11 @@ import { conductVote } from "../parliament/voting.js";
 import { fiscalImpact } from "../economy/fiscal.js";
 import { AREA_TO_SERVICE } from "../services/update.js";
 import { inForceIn } from "../policies/effects.js";
-import { standing } from "../politicians/generate.js";
 import { crisisDecisions } from "../events/npc.js";
 import { intergovernmentalDecisions } from "../federal-state/npc.js";
 import { actionJurisdiction, actionLimit } from "../actions/validate.js";
+import { campaignRoom } from "../parties/finance.js";
+import { internalDecisions } from "./party.js";
 
 const CASH_RESERVE = 400_000;
 const BRANCH_RESERVE = 50_000;
@@ -338,9 +341,15 @@ function branchCampaigns(game: GameState, party: Party): Action[] {
     const branch = must(party.branches, stateId);
     const s = must(game.states, stateId);
     if (s.nextElectionTurn - game.turn > 4 || branch.cash < BRANCH_RESERVE * 2) continue;
-    out.push({ type: "campaign", partyId: party.id, stateId, amount: Math.floor(branch.cash - BRANCH_RESERVE) });
+    const amount = Math.floor(Math.min(branch.cash - BRANCH_RESERVE, campaignRoom(game, party.id, stateId)));
+    if (amount > 0) out.push({ type: "campaign", partyId: party.id, stateId, amount });
   }
   return out;
+}
+
+/** What the branch itself plans to spend campaigning in a state this quarter. */
+function branchSpend(game: GameState, party: Party, stateId: string): number {
+  return branchCampaigns(game, party).reduce((a, x) => a + (x.type === "campaign" && x.stateId === stateId ? x.amount : 0), 0);
 }
 
 function partyActions(game: GameState, party: Party, rng: Rng): Action[] {
@@ -350,27 +359,8 @@ function partyActions(game: GameState, party: Party, rng: Rng): Action[] {
     .map((s) => ({ id: s.id, value: campaignValue(game, party, s.id, rng) }))
     .sort((a, b) => b.value - a.value || (a.id < b.id ? -1 : 1))[0];
   if (!target) return [];
-  const amount = Math.floor(Math.min(party.cash * CAMPAIGN_SHARE, party.cash - CASH_RESERVE));
+  const amount = Math.floor(Math.min(party.cash * CAMPAIGN_SHARE, party.cash - CASH_RESERVE, campaignRoom(game, party.id, target.id) - branchSpend(game, party, target.id)));
   return amount > 0 ? [{ type: "campaign", partyId: party.id, stateId: target.id, amount }] : [];
-}
-
-// --- 6. Leadership -------------------------------------------------------------------
-
-function leadershipAction(game: GameState, party: Party): Action | null {
-  if (party.scope !== "national") return null;
-  const federal = game.elections.filter((e) => e.jurisdictionId === FEDERAL);
-  const last = federal[federal.length - 1];
-  const before = federal[federal.length - 2];
-  const federalDefeat = !!last && !!before && last.turn === game.turn &&
-    (before.seats[party.id] ?? 0) - (last.seats[party.id] ?? 0) >= Math.max(3, 0.2 * (before.seats[party.id] ?? 0));
-  // A third state setback within the window, suffered this quarter, while not leading the federal government.
-  const stateRout = governmentOf(game, FEDERAL)?.leadPartyId !== party.id &&
-    stateSetbacks(game, party.id) >= 3 && stateSetbacks(game, party.id) > stateSetbacks(game, party.id, game.turn - 1);
-  if (!federalDefeat && !stateRout) return null;
-  const successor = Object.values(game.politicians)
-    .filter((p) => p.partyId === party.id && p.level === "federal" && p.id !== party.leaderId)
-    .sort((a, b) => standing(b) - standing(a) || (a.id < b.id ? -1 : 1))[0];
-  return successor ? { type: "changeLeader", partyId: party.id, politicianId: successor.id } : null;
 }
 
 export function decideForParty(
@@ -384,14 +374,15 @@ export function decideForParty(
   const plan: Plan = { free: [], counted: [] };
   coalitionActions(game, party, humans, plan);
   formationActions(game, party, plan);
-  const leadership = leadershipAction(game, party);
-  if (leadership) plan.counted.push(leadership);
+  const internal = internalDecisions(game, party);
   plan.counted.push(
     ...crisisDecisions(game, config, party),
     ...intergovernmentalDecisions(game, config, party),
     ...governmentActions(game, party, config),
+    ...internal.partyWide,
     ...oppositionActions(game, config, party),
     ...branchCampaigns(game, party),
+    ...internal.local,
   );
 
   // Party work always keeps one federal slot; everything else fits each jurisdiction's limit.

@@ -61,7 +61,7 @@ function computePool(game: GameState, partyId: PartyId, jurisdictionId: Jurisdic
   return sortedKeys(game.politicians)
     .map((id) => must(game.politicians, id))
     .filter((p) =>
-      p.partyId === partyId &&
+      p.partyId === partyId && p.retiredTurn === null &&
       (jurisdictionId === FEDERAL ? p.level === "federal" : p.level === "state" && p.homeStateId === jurisdictionId),
     )
     .sort((a, b) => standing(b) - standing(a) || (a.id < b.id ? -1 : 1));

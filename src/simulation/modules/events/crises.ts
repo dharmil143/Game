@@ -466,8 +466,9 @@ function resign(ctx: TurnContext, c: Crisis, developments: Set<string>): void {
   ctx.events.push({ kind: "ministerResigned", turn: ctx.turn, jurisdictionId: c.jurisdictionId, politicianId: post.politicianId, partyId: post.partyId, crisisId: c.id });
   c.severity *= 0.5;
   developments.add(c.id);
+  // The follow-on story may exceed the crisis cap by one, never more.
   const def = eventDefinition("minister-resignation");
-  if (def) {
+  if (def && ctx.next.crises.filter((x) => x.status !== "resolved").length <= C.maxActive) {
     const place = { ...placeOf(c), key: `${c.jurisdictionId}-${post.politicianId}`, subjectPartyId: post.partyId };
     startCrisis(ctx, def, place, def.severity.base);
   }

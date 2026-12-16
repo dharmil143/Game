@@ -51,9 +51,12 @@ describe("government formation", () => {
   it("forms a minority government sustained by confidence and supply", () => {
     const game = newGame();
     setFederalSeats(game, { sdp: 80, cu: 60, lib: 25, green: 15, wp: 10, nrp: 10 });
-    // Relations between the SDP and WP are only lukewarm (as they stand, they depend on where the two govern together in the states).
-    game.parties.sdp!.relations.wp = 40;
-    game.parties.wp!.relations.sdp = 40;
+    // Relations among the SDP, the Greens and the WP depend on where they govern together in the states;
+    // fix them so that the WP is only lukewarm about the SDP and the Greens are friendly to both.
+    const relate = (a: string, b: string, v: number) => { game.parties[a]!.relations[b] = v; game.parties[b]!.relations[a] = v; };
+    relate("sdp", "wp", 40);
+    relate("sdp", "green", 80);
+    relate("wp", "green", 65);
     openFederalFormation(game);
     const gov = formFederal(game).game.federal.government!;
     expect(gov.kind).toBe("minority");

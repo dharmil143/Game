@@ -73,8 +73,13 @@ describe("action validation", () => {
   });
 
   it("rejects campaigns the party cannot pay for", () => {
-    const cash = game.parties.lib!.cash;
-    const outcomes = validateActions(game, [
+    // Below the campaign spending limit, so only the money matters.
+    const poor = structuredClone(game);
+    const lib = poor.parties.lib!;
+    lib.cash = 1_000_000;
+    for (const b of Object.values(lib.branches)) b.cash = 0;
+    const cash = lib.cash;
+    const outcomes = validateActions(poor, [
       { type: "campaign", partyId: "lib", stateId: "northland", amount: cash * 0.75 },
       { type: "campaign", partyId: "lib", stateId: "eastland", amount: cash * 0.5 },
     ]);

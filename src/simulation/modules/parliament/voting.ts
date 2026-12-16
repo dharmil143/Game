@@ -9,6 +9,7 @@
  * Dissent: each faction whose own view differs from the whip contributes
  *   rebels = seats × strength × (1 − discipline) × min(1, |view| × dissentScale)
  *            × (1 + (60 − satisfaction) / 100)
+ * where discipline includes the whip regime (strict or free vote, factions.ts).
  * who vote the faction's way. Nothing is random: rebellions happen when a
  * faction genuinely disagrees and the party's discipline is not enough.
  */
@@ -43,6 +44,12 @@ export function choiceFrom(utility: number, threshold: number): VoteChoice {
   return "abstain";
 }
 
+/** Discipline with the whip regime: strict whipping holds more MPs, a free vote releases them. */
+export function effectiveDiscipline(party: Party): number {
+  const shift = party.whipRegime === "strict" ? PARAMS.internal.strictDiscipline : party.whipRegime === "free" ? PARAMS.internal.freeDiscipline : 0;
+  return clamp(party.discipline + shift, 0.3, 0.99);
+}
+
 function rebels(party: Party, seats: number, whip: VoteChoice, stance: StanceFn, threshold: number): Record<VoteChoice, number> {
   const out: Record<VoteChoice, number> = { yes: 0, no: 0, abstain: 0 };
   for (const f of party.factions) {
@@ -50,7 +57,7 @@ function rebels(party: Party, seats: number, whip: VoteChoice, stance: StanceFn,
     const preferred = choiceFrom(view, threshold);
     if (preferred === whip) continue;
     const mood = 1 + (60 - f.satisfaction) / 100;
-    const share = f.strength * (1 - party.discipline) * Math.min(1, Math.abs(view) * PARAMS.parliament.dissentScale) * mood;
+    const share = f.strength * (1 - effectiveDiscipline(party)) * Math.min(1, Math.abs(view) * PARAMS.parliament.dissentScale) * mood;
     out[preferred] += Math.round(seats * clamp(share, 0, f.strength));
   }
   return out;

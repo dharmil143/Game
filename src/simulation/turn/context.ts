@@ -1,6 +1,6 @@
 import type { ScenarioConfig } from "../config/schema.js";
 import { streamFor, type Rng } from "../core/rng.js";
-import type { Action, GameEvent, GameState, JurisdictionId, PartyId, StateId, VoteChoice, WhipTarget } from "../model/types.js";
+import type { Action, GameEvent, GameState, JurisdictionId, PartyId, PartyLedger, StateId, VoteChoice, WhipTarget } from "../model/types.js";
 
 /** Effects of this turn's actions and parliamentary business that later phases consume. */
 export interface PendingEffects {
@@ -14,6 +14,8 @@ export interface PendingEffects {
   groupResponses: Record<string, number>;
   /** Bills enacted this quarter. */
   enactedBillIds: string[];
+  /** Party finances this quarter (parties/finance.ts). */
+  ledgers: Record<PartyId, PartyLedger>;
 }
 
 export interface WhipInstruction {
@@ -51,7 +53,7 @@ export function createTurnContext(prev: GameState, config: ScenarioConfig, human
     next,
     turn: next.turn,
     config,
-    effects: { campaignSpend: {}, approvalDelta: {}, supportDelta: {}, groupResponses: {}, enactedBillIds: [] },
+    effects: { campaignSpend: {}, approvalDelta: {}, supportDelta: {}, groupResponses: {}, enactedBillIds: [], ledgers: {} },
     events: [],
     accepted: [],
     humanPartyIds,

@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 5. Saves from earlier milestones are refused, not migrated.
+`SCHEMA_VERSION` is 6. Saves from earlier milestones are refused, not migrated.
 
 ## Layout
 
@@ -53,8 +53,9 @@ src/simulation/
   model/         domain types
   modules/
     world/         initializeWorld
-    parties/       party construction, founding a party, finances/members/factions, credibility and relation drift, state branches (branches.ts)
-    politicians/   seeded generation, leadership ranking
+    parties/       party construction, founding a party, finances/members/factions, credibility and relation drift, state branches (branches.ts),
+                   internal politics: factions.ts, leadership.ts, candidates.ts, finance.ts, organizing.ts, internal.ts (phases)
+    politicians/   seeded generation and recruits, careers (roles, progression, retirement, vacancies)
     elections/     D'Hondt, election engine, applying results, scheduling
     coalition/     agreements (terms, validation), negotiation (assessTerms, demands),
                    formation (proposals, investiture), stability (satisfaction, withdrawal,
@@ -103,12 +104,18 @@ src/simulation/
    9. `policyEffects`: enacted policies whose implementation quarter has come.
    10. `economy`, `publicFinances`, `demographics`, `publicServices`.
    11. `events`: new events emerge from this quarter's conditions.
-   12. `approval`, `voteIntention`, `partyOrganizations` (state branches first, then
-       finances, factions, credibility, relations).
-   13. `coalitionSatisfaction`: partner and support party satisfaction.
-   14. `elections`: any election due this quarter (a state branch renews its
-       manifesto first). Its result ends the sitting government (caretaker) and
+   12. `partyPolitics`: leaders' visits land, politicians retire, leadership contests
+       are decided (opened last quarter), resignations and challenges take effect,
+       disunity costs support and approval.
+   13. `approval`, `voteIntention`, `partyOrganizations` (state branches first, then
+       national finances, factions, careers, credibility, relations).
+   14. `coalitionSatisfaction`: partner and support party satisfaction.
+   15. `elections`: any election due this quarter (a state branch renews its
+       manifesto first; parties without chosen candidates get a local slate, and
+       slate quality shifts support slightly). Its result ends the sitting government (caretaker) and
        starts coalition talks; a state result has national consequences.
+   16. `careers`: incompatible offices are separated, vacant posts filled, and every
+       change of role written as a `careerChange` event.
 5. Append a `TurnRecord` (every action and its outcome, events, headline indicators).
 
 Business is staged across quarters. A bill introduced or a motion tabled in
@@ -389,7 +396,7 @@ and the levels interact. Equations are in the headers of `parties/branches.ts`,
 
 - **State branches** (`Party.branches`): cash, organisation (0–100) and a state
   manifesto drawn from the state's group salience, renewed before each state
-  election. Members are derived. A branch is funded by a share of dues and per
+  election. Members are held per branch; national membership is their sum. A branch is funded by a share of dues and per
   seat and pays for its assembly seats. Campaign effect × (0.5 + org/100).
   `prioritiesIn` is the manifesto that applies in a jurisdiction (agreements,
   bills, satisfaction).
@@ -422,6 +429,50 @@ and the levels interact. Equations are in the headers of `parties/branches.ts`,
   governments add credibility. State scandals spill over at 0.3. Credibility from
   state opposition and rebellions is weighted by `nationalWeight`. All state
   elections due in a quarter are held before their consequences apply.
+
+## Party organisation and internal politics (Milestone 6)
+
+Equations are in the headers of `parties/factions.ts`, `parties/leadership.ts`,
+`parties/candidates.ts`, `parties/branches.ts`, `parties/finance.ts`,
+`parties/internal.ts` and `politicians/careers.ts`. Every rule applies to every
+party; the player only chooses where an NPC would follow its playbook
+(`npc/party.ts`).
+
+- **Politicians** carry experience, popularity, influence, loyalty and performance,
+  which drift each quarter towards targets set by their roles and the party's
+  standing. Roles (`roleMap`) are derived from offices: leader, deputy, heads of
+  government, ministers, state leaders, shadow ministers, party officials
+  (chair, treasurer, campaign director, organiser) and legislators. Careers are
+  derived from `careerChange` events. Politicians retire with an age hazard and a
+  recruit takes their place; a leader retires at 72. Code that changes
+  politicians replaces `game.politicians`, because derived groupings are cached
+  per record.
+- **Factions** have a type and policy priorities. Satisfaction reverts to a rest
+  level and responds to the manifesto, the party line, coalition compromises,
+  the whip regime, standing and leadership. Strength drifts with fortune and the
+  leader's faction; influence mixes strength with the politicians in each
+  faction. Leadership approval and unity are derived from them.
+- **Leadership.** Contests are staged like parliament: opened in *t* (a challenge,
+  a resignation with the deputy as interim, a retirement, or a revolt when
+  approval collapses) and decided in *t + 1*, by influence-weighted faction
+  votes with incumbency and endorsement effects and a run-off. Losing factions
+  resent the result; a change costs credibility; a cooldown limits churn.
+- **Unity** sets rebellion rates (with the whip regime), coalition partner
+  satisfaction and resistance in `assessTerms`, government approval, support,
+  and campaign effectiveness.
+- **Candidates** are chosen in the four quarters before an election (incumbents,
+  local, leadership or open primaries). Approaches differ in quality, cost and
+  faction balance; aggrieved factions may dispute a slate. Slate quality shifts
+  the result modestly. Regional parties' branches always choose locally.
+- **Membership and organising.** Branch members move with support, member
+  satisfaction and organising. Recruitment, engagement, investment and leader
+  visits are paid now and take effect over the following quarters.
+- **Finances.** Dues, donations (capped, higher when governing and before
+  elections), fundraising (with fatigue), public funding, administration, seat
+  costs, campaigns and organising, recorded per quarter in
+  `TurnRecord.partyFinances`. Campaign spending is capped per state at
+  `campaignLimitPerResident` per resident over four quarters. Party money never
+  touches government budgets.
 
 ## Key decisions (and alternatives considered)
 
@@ -506,5 +557,5 @@ Each module's header comment gives its equations, and every coefficient is in
 Individual citizens (demographic groups are used instead), changes in group
 composition, financial markets and bond yields beyond a debt premium, exchange
 rates, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies, party splits and mergers,
-internal leadership contests (leaders change by party decision only), courts, the upper house, and AI-generated text. No LLM is involved
+courts, the upper house, and AI-generated text. No LLM is involved
 in any numerical outcome.

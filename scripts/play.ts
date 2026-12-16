@@ -5,7 +5,10 @@
  * PARAMS.actions.maxActionsPerParty federal and party actions, plus
  * PARAMS.states.maxStateActions in each state (answering coalition offers and
  * programme invitations and whipping your MPs are free), then advance the quarter and read what
- * happened. The menus offer only what your position allows, and every
+ * happened. The party menu explains your party's internal politics (leadership,
+ * factions, candidates, members, money) and offers the actions open to you,
+ * each with its predicted cost and consequences; you lead the party, but its
+ * factions and politicians follow the same rules as everyone else's. The menus offer only what your position allows, and every
  * queued action is checked by the engine's own validator before you commit.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -82,6 +85,7 @@ import {
   renderTurnReport,
   MOVE_LABELS,
   money,
+  person,
   short,
   statusLabel,
 } from "./render.js";
@@ -97,6 +101,19 @@ import {
 import { crisisLabel, renderCrisis, renderCrises, renderEventHistory, renderNews, renderPoliticalReport } from "./render-events.js";
 import { renderBranches, renderElectionCalendar, renderFederalRelations, renderStateDetail, renderStatesOverview } from "./render-states.js";
 import {
+  renderCandidates,
+  renderDisputes,
+  renderFactions,
+  renderFinances,
+  renderLeadership,
+  renderMembership,
+  renderPartyHistory,
+  renderPartyOverview,
+  renderPoliticianCareer,
+  renderPoliticians,
+  renderStateLeadership,
+} from "./render-party.js";
+import {
   PROGRAMME_AREAS,
   actionJurisdiction,
   actionLimit,
@@ -108,7 +125,40 @@ import {
   programmeStance,
   proposeProblem,
   type DepartmentId,
+  backing,
+  campaignRoom,
+  challengeLeaderProblem,
+  concessionEffects,
+  concessionProblem,
+  consultedRecently,
+  contenders,
+  contestShares,
+  effectiveDiscipline,
+  eligibleFor,
+  fundraisingYield,
+  ideologyDistance,
+  likelyChallenger,
+  messageFactor,
+  OFFICIAL_POSTS,
+  organizationFactor,
+  resignProblem,
+  SELECTION_APPROACHES,
+  selectionProblem,
+  slateOutcome,
+  wantedPriority,
+  type InitiativeKind,
+  type OfficialPost,
+  type Party,
 } from "../src/simulation/index.js";
+
+/** A flag on the party menu when something inside the party needs attention. */
+function partyAlert(g: GameState): string {
+  const party = g.parties[g.playerPartyId]!;
+  if (party.contest) return " — LEADERSHIP CONTEST";
+  if (likelyChallenger(g, party)) return " — a challenge is brewing";
+  const window = [...(party.contestsFederalElections ? ["federal"] : []), ...Object.keys(party.branches)].some((j) => SELECTION_APPROACHES.some((a) => !selectionProblem(g, g.playerPartyId, j, a)));
+  return window ? " — candidates to choose" : "";
+}
 
 const { values } = parseArgs({ options: { seed: { type: "string", default: "veridia" }, load: { type: "string" } } });
 const rl = createInterface({ input: process.stdin, terminal: false });
@@ -586,35 +636,201 @@ function queueSummary(g: GameState, queued: Action[]): string {
   return parts.join(" · ");
 }
 
-async function partyAction(g: GameState): Promise<Action | null> {
+const pp = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}`;
+
+/** Satisfaction changes per faction, in words. */
+function factionDeltas(party: Party, deltas: Readonly<Record<string, number>>): string {
+  return party.factions.map((f) => `${f.name} ${pp(deltas[f.id] ?? 0)}`).join(", ");
+}
+
+async function campaignAction(g: GameState): Promise<Action | null> {
   const me = g.playerPartyId;
   const party = g.parties[me]!;
-  const kind = await choose("Party action", [
-    { label: "Campaign in a state", value: "campaign" },
-    { label: "Fundraise", value: "fundraise" },
-    { label: "Change party leader", value: "leader" },
+  const stateId = await choose("State", [...statesOf(g).filter((s) => party.branches[s.id]).map((s) => ({ label: `${s.name} (limit left ${money(campaignRoom(g, me, s.id))})`, value: s.id })), back]);
+  if (stateId === BACK) return null;
+  const room = campaignRoom(g, me, stateId);
+  console.log(`  Funds: ${money(party.branches[stateId]?.cash ?? 0)} in the branch (spent first), ${money(party.cash)} nationally. Spending limit left this year: ${money(room)}.`);
+  console.log(`  Effectiveness ×${(organizationFactor(g, me, stateId) * messageFactor(g, me)).toFixed(2)} (branch organisation, party unity and the leader's popularity).`);
+  const max = Math.floor(Math.min(fundsInState(party, stateId), room));
+  if (max < 1) return null;
+  return { type: "campaign", partyId: me, stateId, amount: await askNumber("Amount in dollars", 1, max) };
+}
+
+async function organizeAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const party = g.parties[me]!;
+  const stateId = await choose("Branch", [...Object.keys(party.branches).sort().map((s) => {
+    const b = party.branches[s]!;
+    return { label: `${place(g, s)}: ${b.members.toLocaleString("en-US")} members, mood ${Math.round(b.memberSatisfaction)}, organisation ${Math.round(b.organization)}, cash ${money(b.cash)}`, value: s };
+  }), back]);
+  if (stateId === BACK) return null;
+  const leader = g.politicians[party.leaderId];
+  const visit = PARAMS.internal.visitSupport * ((leader?.popularity ?? 50) - 40) / 50;
+  const kind = await choose<InitiativeKind | typeof BACK>("Organise", [
+    { label: `Recruitment drive (~$${PARAMS.internal.recruitCost} per new member, over ${PARAMS.internal.initiativeQuarters} quarters)`, value: "recruitment" },
+    { label: "Member engagement (raises member mood, so more volunteers and fewer leavers)", value: "engagement" },
+    { label: "Organisational investment (offices and staff: raises organisation)", value: "investment" },
+    { label: `Leader's visit (${money(PARAMS.internal.visitCost)}; ${leader?.name ?? "the leader"} is ${visit >= 0 ? "an asset" : "a liability"}: support ${pp(visit * 100)} log-odds ×100 next quarter)`, value: "visit" },
     back,
   ]);
-  if (kind === "fundraise") return { type: "fundraise", partyId: me };
-  if (kind === "campaign") {
-    const stateId = await choose("State", statesOf(g).filter((s) => party.scope === "national" || party.homeStateId === s.id).map((s) => ({ label: s.name, value: s.id })));
-    console.log(`  Funds: ${money(party.branches[stateId]?.cash ?? 0)} in the ${stateId} branch (spent first), ${money(party.cash)} nationally.`);
-    const amount = await askNumber("Amount in dollars", 1, Math.max(1, Math.floor(fundsInState(party, stateId))));
-    return { type: "campaign", partyId: me, stateId, amount };
+  if (kind === BACK) return null;
+  if (kind === "visit") return { type: "organize", partyId: me, stateId, kind, amount: PARAMS.internal.visitCost };
+  const amount = await askNumber("Amount in dollars", 10_000, Math.max(10_000, Math.floor(fundsInState(party, stateId))));
+  return { type: "organize", partyId: me, stateId, kind, amount };
+}
+
+async function leadershipAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const party = g.parties[me]!;
+  console.log(renderLeadership(g, me));
+  if (party.contest) {
+    const options = party.contest.candidateIds.map((c) => {
+      const shares = contestShares(g, party, party.contest!.candidateIds, c);
+      return { label: `Endorse ${person(g, c)}${c === party.leaderId ? " (support the leader)" : ""}: predicted ${Math.round((shares[c] ?? 0) * 100)}% with your endorsement`, value: c };
+    });
+    const c = await choose("Leadership contest", [...options, back]);
+    return c === BACK ? null : { type: "endorseCandidate", partyId: me, candidateId: c };
   }
-  if (kind === "leader") {
-    const level = party.scope === "national" ? "federal" : "state";
-    const candidates = Object.values(g.politicians)
-      .filter((p) => p.partyId === me && p.level === level && p.id !== party.leaderId)
-      .sort((a, b) => b.competence + b.charisma - (a.competence + a.charisma))
-      .slice(0, 6);
-    const id = await choose("New leader", [
-      ...candidates.map((p) => ({ label: `${p.name} (competence ${Math.round(p.competence)}, charisma ${Math.round(p.charisma)})`, value: p.id })),
+  const challengers = contenders(g, party).slice(0, 6).map((p) => {
+    const problem = challengeLeaderProblem(g, me, p.id);
+    const win = contestShares(g, party, [party.leaderId, p.id], p.id)[p.id] ?? 0;
+    return { label: `Challenge with ${p.name}: backing ${Math.round(backing(g, party, p.id) * 100)}%, ~${Math.round(win * 100)}% with your endorsement${problem ? ` — not possible: ${problem}` : ""}`, value: p.id };
+  });
+  const resign = resignProblem(g, me);
+  const c = await choose("Leadership", [
+    ...challengers,
+    { label: `Leader stands down: ${person(g, party.deputyLeaderId)} leads in the interim, a contest follows next quarter; credibility −${PARAMS.internal.contestCredibility + PARAMS.internal.changeCredibility}${resign ? ` — not possible: ${resign}` : ""}`, value: "resign" },
+    back,
+  ]);
+  if (c === BACK) return null;
+  if (c === "resign") return { type: "resignLeader", partyId: me };
+  console.log(`  A contest costs credibility (−${PARAMS.internal.contestCredibility}, −${PARAMS.internal.changeCredibility} more if the leader falls) and factions on the losing side resent it.`);
+  return { type: "challengeLeader", partyId: me, candidateId: c };
+}
+
+async function factionAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const party = g.parties[me]!;
+  console.log(renderFactions(g, me));
+  const options: Option<Action | null>[] = [];
+  for (const f of party.factions) {
+    for (const concession of ["consult", "priority"] as const) {
+      const problem = concessionProblem(g, me, f.id, concession);
+      if (problem) continue;
+      const { satisfaction, priorities } = concessionEffects(g, me, f.id, concession);
+      const what = concession === "priority" ? `adopt ${wantedPriority(party, f)} (manifesto becomes ${priorities.join(", ")})` : `consult${consultedRecently(g, me, f.id, g.turn + 1) ? " again (half effect)" : ""}`;
+      options.push({ label: `${f.name}: ${what} → ${factionDeltas(party, satisfaction)}`, value: { type: "negotiateFaction", partyId: me, factionId: f.id, concession } });
+    }
+  }
+  return choose("Negotiate", [...options, { label: "Back", value: null }]);
+}
+
+async function disciplineAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const party = g.parties[me]!;
+  const lf = party.factions.find((f) => f.id === g.politicians[party.leaderId]?.factionId);
+  const options = (["free", "normal", "strict"] as const).filter((r) => r !== party.whipRegime).map((regime) => {
+    const discipline = effectiveDiscipline({ ...party, whipRegime: regime });
+    const cost = party.factions.map((f) => {
+      const d = lf ? ideologyDistance(f.ideology, lf.ideology) : 0;
+      return `${f.name} ${pp(regime === "strict" ? -PARAMS.internal.strictCost * (0.2 + d) : regime === "free" ? PARAMS.internal.freeGain : 0)}/quarter`;
+    }).join(", ");
+    return { label: `${regime}: discipline ${Math.round(discipline * 100)}% (now ${Math.round(effectiveDiscipline(party) * 100)}%); faction mood ${cost}`, value: { type: "setDiscipline", partyId: me, regime } as Action };
+  });
+  return choose("Whip", [...options, { label: "Back", value: null }]);
+}
+
+async function appointAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const party = g.parties[me]!;
+  const post = await choose<OfficialPost | "deputy" | typeof BACK>("Post", [
+    { label: `Deputy leader (now ${person(g, party.deputyLeaderId)}; leads in the interim if the leader goes)`, value: "deputy" },
+    ...OFFICIAL_POSTS.map((p) => ({ label: `Party ${p} (now ${person(g, party.officials[p] ?? "")})${p === "treasurer" ? ": competence raises fundraising" : ""}`, value: p })),
+    back,
+  ]);
+  if (post === BACK) return null;
+  const pool = eligibleFor(g, party, post).slice(0, 8);
+  const id = await choose("Appoint", [...pool.map((p) => ({ label: `${p.name}: competence ${p.competence}, influence ${Math.round(p.influence)}, faction ${party.factions.find((f) => f.id === p.factionId)?.name ?? p.factionId}`, value: p.id })), back]);
+  return id === BACK ? null : { type: "appointOfficial", partyId: me, post, politicianId: id };
+}
+
+async function selectAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  console.log(renderCandidates(g, me));
+  const options: Option<Action | null>[] = [];
+  const party = g.parties[me]!;
+  for (const j of [...(party.contestsFederalElections ? ["federal"] : []), ...Object.keys(party.branches).sort()]) {
+    for (const approach of SELECTION_APPROACHES) {
+      if (selectionProblem(g, me, j, approach)) continue;
+      const o = slateOutcome(g, me, j, approach);
+      options.push({
+        label: `${place(g, j)}: ${approach} — quality ${Math.round(o.quality)}; ${factionDeltas(party, o.satisfaction)}${o.disputedBy ? "; DISPUTED" : ""}${o.cost ? `; costs ${money(o.cost)}` : ""}`,
+        value: { type: "selectCandidates", partyId: me, jurisdictionId: j, approach },
+      });
+    }
+  }
+  if (!options.length) console.log("  No selection is open now.");
+  return choose("Choose candidates", [...options, { label: "Back", value: null }]);
+}
+
+/**
+ * Party management. The screens explain what is happening inside the party;
+ * each action shows its predicted cost and consequences before it is queued.
+ */
+async function partyMenu(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  for (;;) {
+    const party = g.parties[me]!;
+    const cmd = await choose<string>("Party", [
+      { label: "Overview: leader, unity and what is going on", value: "overview" },
+      { label: "Leadership and its approval", value: "leadership" },
+      { label: "State leaders", value: "stateLeaders" },
+      { label: "Important politicians", value: "politicians" },
+      { label: "A politician's career", value: "career" },
+      { label: "Factions", value: "factions" },
+      { label: "Internal disputes", value: "disputes" },
+      { label: "Candidate selection", value: "candidates" },
+      { label: "Membership and branches", value: "membership" },
+      { label: "Finances", value: "finances" },
+      { label: "Party history", value: "history" },
+      { label: "▸ Campaign in a state", value: "campaign" },
+      { label: `▸ Fundraise (about ${money(Math.min(fundraisingYield(g, party), PARAMS.internal.donationCap))})`, value: "fundraise" },
+      { label: "▸ Organise in a state: recruit, engage members, invest, leader's visit", value: "organize" },
+      { label: party.contest ? "▸ Leadership contest: endorse a candidate" : "▸ Leadership: challenge, or stand down", value: "lead" },
+      { label: "▸ Negotiate with a faction", value: "faction" },
+      { label: `▸ Party discipline (whip now ${party.whipRegime})`, value: "discipline" },
+      { label: "▸ Appoint the deputy or a party official", value: "appoint" },
+      { label: "▸ Choose candidates", value: "select" },
       back,
     ]);
-    return id === BACK ? null : { type: "changeLeader", partyId: me, politicianId: id };
+    switch (cmd) {
+      case "overview": console.log(renderPartyOverview(g, me)); break;
+      case "leadership": console.log(renderLeadership(g, me)); break;
+      case "stateLeaders": console.log(renderStateLeadership(g, me)); break;
+      case "politicians": console.log(renderPoliticians(g, me)); break;
+      case "career": {
+        const top = Object.values(g.politicians).filter((p) => p.partyId === me && p.retiredTurn === null).sort((a, b) => b.influence - a.influence).slice(0, 12);
+        const id = await choose("Whose career", [...top.map((p) => ({ label: p.name, value: p.id })), back]);
+        if (id !== BACK) console.log(renderPoliticianCareer(g, id));
+        break;
+      }
+      case "factions": console.log(renderFactions(g, me)); break;
+      case "disputes": console.log(renderDisputes(g, me)); break;
+      case "candidates": console.log(renderCandidates(g, me)); break;
+      case "membership": console.log(renderMembership(g, me)); break;
+      case "finances": console.log(renderFinances(g, me)); break;
+      case "history": console.log(renderPartyHistory(g, me)); break;
+      case "campaign": return campaignAction(g);
+      case "fundraise": return { type: "fundraise", partyId: me };
+      case "organize": return organizeAction(g);
+      case "lead": return leadershipAction(g);
+      case "faction": return factionAction(g);
+      case "discipline": return disciplineAction(g);
+      case "appoint": return appointAction(g);
+      case "select": return selectAction(g);
+      default: return null;
+    }
   }
-  return null;
 }
 
 /**
@@ -756,7 +972,7 @@ async function main(): Promise<void> {
         ...seated.map((j) => ({ label: `Act in the ${place(game, j)} legislature`, value: `j:${j}` })),
         ...(unresolved(game).length ? [{ label: `Respond to a crisis or take a stand (${unresolved(game).length} running)`, value: "crisis" }] : []),
         ...(fedState.length ? [{ label: `Federal-state relations: programmes and challenges (${fedState.length} options)`, value: "fedstate" }] : []),
-        { label: "Party organisation (campaign, fundraise, leadership)", value: "party" },
+        { label: `Your party: leadership, factions, candidates, members, money${partyAlert(game)}`, value: "party" },
         { label: "Crises, news and public attention", value: "crises" },
         { label: "Economy, budgets, services and policies", value: "economy" },
         { label: "Inspect a legislature, government or bill", value: "inspect" },
@@ -780,8 +996,11 @@ async function main(): Promise<void> {
           checkQueue(game, [a]);
         }
       } else if (cmd === "party") {
-        const a = await partyAction(game);
-        if (a) queued.push(a);
+        const a = await partyMenu(game);
+        if (a) {
+          queued.push(a);
+          checkQueue(game, [a]);
+        }
       } else if (cmd === "crisis") {
         const a = await crisisAction(game);
         if (a) {

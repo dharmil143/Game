@@ -149,7 +149,8 @@ let session = startNegotiation(draftTerms(game, "federal", ME, ["lib"]));
 if (attempt("You want a stable majority, so you open talks with the Liberals (SDP + LIB):", session.terms)) terms = session.terms;
 else if (!assessTerms(game, session.terms, "lib").accepts) {
   session = acceptCounter(game, session, "lib");
-  if (attempt(`The Liberals make demands; you accept them (${session.log.at(-1)}):`, session.terms)) terms = session.terms;
+  // The script follows an SDP-led government, so a demand to lead it is refused.
+  if (session.terms.headPartyId === ME && attempt(`The Liberals make demands; you accept them (${session.log.at(-1)}):`, session.terms)) terms = session.terms;
 }
 if (!terms) {
   const old = draftTerms(game, "federal", ME, ["wp"], ["green"]);
