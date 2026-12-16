@@ -36,6 +36,16 @@ export {
 } from "./modules/events/crises.js";
 export { blocked, chanceOf, crisesByJurisdiction, placesFor, pressureAt, pressureOf, readMetric, unresolved } from "./modules/events/triggers.js";
 export { emergencyGrants } from "./modules/events/grants.js";
+export { targetedGrants } from "./modules/federal-state/grants.js";
+export { transferShares } from "./modules/federal-state/transfers.js";
+export {
+  PROGRAMME_AREAS, answerProblem, commitment, findProgramme, isRunningProgramme, programmeGrants, programmeStance, proposeProblem,
+} from "./modules/federal-state/programmes.js";
+export { challengeImpact, challengeProblem, grievance, relationsBase } from "./modules/federal-state/relations.js";
+export { intergovernmentalDecisions } from "./modules/federal-state/npc.js";
+export { fundsInState, organizationFactor, statePriorities } from "./modules/parties/branches.js";
+export { stateReputation } from "./modules/parties/organization.js";
+export { actionJurisdiction, actionLimit } from "./modules/actions/validate.js";
 export { crisisDecisions } from "./modules/events/npc.js";
 export { mediaProfile, newsOf, politicalReport, recentNews, type MediaProfile, type NewsItem } from "./modules/events/news.js";
 export { dhondt } from "./modules/elections/apportionment.js";

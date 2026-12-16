@@ -49,6 +49,8 @@ import { federalAccounts, governmentPurchases, revenueRatio, stateAccounts } fro
 import { serviceFunding, settledSatisfaction } from "../services/update.js";
 import { departmentsFor } from "../../config/powers.js";
 import { noNoise, runStateElection } from "../elections/election.js";
+import { initialBranches } from "../parties/branches.js";
+import { relationsBase } from "../federal-state/relations.js";
 import { seatLegislature } from "../elections/applyResult.js";
 import { formGovernmentNow } from "../coalition/formation.js";
 import { transferShares } from "../federal-state/transfers.js";
@@ -128,6 +130,8 @@ function buildStates(config: ScenarioConfig, parties: readonly Party[]): Record<
       nextElectionTurn: s.nextElectionTurn,
       support: {},
       baselineSupport: {},
+      federalLean: {},
+      federalRelations: 0,
     };
   }
   return states;
@@ -241,6 +245,7 @@ function regionalSupport(config: ScenarioConfig, parties: readonly Party[], stat
     }
     st.support = normalize(s);
     st.baselineSupport = { ...st.support };
+    st.federalLean = Object.fromEntries(Object.keys(st.support).sort().map((p) => [p, 0]));
   }
 }
 
@@ -319,9 +324,11 @@ export function initializeWorld(options: InitOptions): GameState {
     policies: [],
     governmentHistory: [],
     crises: [],
+    programmes: [],
     history: [],
   };
   calibrateEconomy(config, game);
+  for (const party of partyList) party.branches = initialBranches(game, config, party);
 
   // The opening federal result is the configured seat table; record it as an election so
   // parties' "last election share" is defined. State assemblies come from an opening election.
@@ -337,6 +344,7 @@ export function initializeWorld(options: InitOptions): GameState {
   // Opening governments predate the player, so every party negotiates by NPC rules.
   formGovernmentNow(game, FEDERAL, 0);
   for (const state of statesOf(game)) formGovernmentNow(game, state.id, 0);
+  for (const state of statesOf(game)) state.federalRelations = relationsBase(game, state.id);
 
   game.playerPartyId =
     options.player.kind === "existing" ? options.player.partyId : foundParty(game, options.player.party).id;

@@ -2,7 +2,8 @@
  * Election engine, shared by federal and state elections.
  *
  * Electoral system (see docs/DECISIONS.md):
- * - State assemblies: one statewide multi-member district, D'Hondt, 5 % threshold.
+ * - State assemblies: one statewide multi-member district, D'Hondt, with the
+ *   country's threshold unless the state sets its own (assemblyThreshold).
  * - Federal parliament: each state is a multi-member district. Seats are
  *   apportioned to states by population (largest remainder) at every election;
  *   within a state, seats are allocated by D'Hondt with a 3 % threshold.
@@ -33,7 +34,8 @@ export function runStateElection(
   noise: VoteNoise,
 ): ElectionResult {
   const votes = castVotes(state.support, state.id, noise);
-  const seats = dhondt(votes, state.assembly.totalSeats, config.country.stateAssemblyThreshold);
+  const threshold = config.states.find((s) => s.id === state.id)?.assemblyThreshold ?? config.country.stateAssemblyThreshold;
+  const seats = dhondt(votes, state.assembly.totalSeats, threshold);
   return { id: `${state.id}-${game.turn}`, turn: game.turn, jurisdictionId: state.id, votes, seats, totalSeats: state.assembly.totalSeats };
 }
 

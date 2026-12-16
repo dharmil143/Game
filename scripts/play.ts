@@ -2,8 +2,9 @@
  * npm run play -- [--seed <text>] [--load <file>]
  *
  * Interactive CLI. You lead one party. Each quarter you may queue up to
- * PARAMS.actions.maxActionsPerParty actions (answering coalition offers and
- * whipping your MPs are free), then advance the quarter and read what
+ * PARAMS.actions.maxActionsPerParty federal and party actions, plus
+ * PARAMS.states.maxStateActions in each state (answering coalition offers and
+ * programme invitations and whipping your MPs are free), then advance the quarter and read what
  * happened. The menus offer only what your position allows, and every
  * queued action is checked by the engine's own validator before you commit.
  */
@@ -94,6 +95,20 @@ import {
   renderStateEconomy,
 } from "./render-economy.js";
 import { crisisLabel, renderCrisis, renderCrises, renderEventHistory, renderNews, renderPoliticalReport } from "./render-events.js";
+import { renderBranches, renderElectionCalendar, renderFederalRelations, renderStateDetail, renderStatesOverview } from "./render-states.js";
+import {
+  PROGRAMME_AREAS,
+  actionJurisdiction,
+  actionLimit,
+  challengeImpact,
+  challengeProblem,
+  commitment,
+  fundsInState,
+  grievance,
+  programmeStance,
+  proposeProblem,
+  type DepartmentId,
+} from "../src/simulation/index.js";
 
 const { values } = parseArgs({ options: { seed: { type: "string", default: "veridia" }, load: { type: "string" } } });
 const rl = createInterface({ input: process.stdin, terminal: false });
@@ -509,6 +524,68 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
   }
 }
 
+/** Federal-state business open to the player: offering a programme, answering one, or challenging the federation. */
+function federalStateOptions(g: GameState): Option<Action | null>[] {
+  const me = g.playerPartyId;
+  const config = getScenario(g.scenarioId);
+  const out: Option<Action | null>[] = [];
+  for (const d of Object.keys(PROGRAMME_AREAS) as DepartmentId[]) {
+    if (proposeProblem(g, me, d, 0.3)) continue;
+    out.push({ label: `Offer the states a ${d} programme: grant 0.3pp of each member's GDP a year for 12 quarters, states add ${(0.15).toFixed(2)}pp of their own`, value: { type: "proposeProgramme", partyId: me, department: d, grant: 0.3 } });
+  }
+  for (const p of g.programmes) {
+    if (p.endedTurn !== null || p.proposedTurn !== g.turn) continue;
+    for (const part of p.participants) {
+      if (part.status !== "invited" || g.states[part.stateId]?.government?.leadPartyId !== me) continue;
+      const stance = programmeStance(g, config, p, part.stateId, me);
+      const note = `the state adds ${commitment(p).toFixed(2)}pp of GDP to ${p.department}, ${p.match.toFixed(2)}pp of it its own money (your advisers: ${stance > 0 ? "worth joining" : "not worth it"})`;
+      out.push({ label: `${place(g, part.stateId)}: join the federal ${p.department} programme — ${note} (free)`, value: { type: "answerProgramme", partyId: me, programmeId: p.id, stateId: part.stateId, accept: true } });
+      out.push({ label: `${place(g, part.stateId)}: decline the federal ${p.department} programme (free)`, value: { type: "answerProgramme", partyId: me, programmeId: p.id, stateId: part.stateId, accept: false } });
+    }
+  }
+  for (const st of statesOf(g)) {
+    if (challengeProblem(g, me, st.id, null)) continue;
+    const c = grievance(g, me, st.id, null);
+    out.push({ label: `${st.name}: take on the federal government over funding — ${c.credible ? "credible" : "weak"} (${c.reason}); predicted impact ${challengeImpact(g, me, st.id, null).toFixed(2)}`, value: { type: "challengeFederal", partyId: me, stateId: st.id, policyId: null } });
+    for (const pol of g.policies) {
+      if (challengeProblem(g, me, st.id, pol.billId)) continue;
+      out.push({ label: `${st.name}: refuse to implement ${pol.title} — ${grievance(g, me, st.id, pol.billId).reason}; predicted impact ${challengeImpact(g, me, st.id, pol.billId).toFixed(2)}`, value: { type: "challengeFederal", partyId: me, stateId: st.id, policyId: pol.billId } });
+    }
+  }
+  return out;
+}
+
+async function statesMenu(g: GameState): Promise<void> {
+  const what = await choose("Show", [
+    { label: "All states: governments, approval, elections, relations", value: "overview" },
+    { label: "One state in full: parties and polls, government and cabinet, business, budget, federal relations", value: "state" },
+    { label: "Election calendar and polls", value: "calendar" },
+    { label: "Federal-state relations and programmes", value: "relations" },
+    { label: "Your party's positions and state branches", value: "branches" },
+    { label: "State economies (population, GDP, debt)", value: "economies" },
+    back,
+  ]);
+  if (what === "overview") console.log(renderStatesOverview(g));
+  else if (what === "state") console.log(renderStateDetail(g, await choose("State", statesOf(g).map((s) => ({ label: s.name, value: s.id })))));
+  else if (what === "calendar") console.log(renderElectionCalendar(g));
+  else if (what === "relations") console.log(renderFederalRelations(g));
+  else if (what === "branches") console.log(renderBranches(g));
+  else if (what === "economies") console.log(renderStates(g));
+}
+
+/** Counted actions queued, by jurisdiction, against each limit. */
+function queueSummary(g: GameState, queued: Action[]): string {
+  const counts = new Map<string, number>();
+  for (const a of queued) {
+    if (a.type === "respondToOffer" || a.type === "setWhip" || a.type === "answerProgramme") continue;
+    const j = actionJurisdiction(g, a);
+    counts.set(j, (counts.get(j) ?? 0) + 1);
+  }
+  const parts = [`federal & party ${counts.get("federal") ?? 0}/${actionLimit("federal")}`,
+    ...[...counts.keys()].filter((j) => j !== "federal").sort().map((j) => `${place(g, j)} ${counts.get(j)}/${actionLimit(j)}`)];
+  return parts.join(" · ");
+}
+
 async function partyAction(g: GameState): Promise<Action | null> {
   const me = g.playerPartyId;
   const party = g.parties[me]!;
@@ -521,7 +598,8 @@ async function partyAction(g: GameState): Promise<Action | null> {
   if (kind === "fundraise") return { type: "fundraise", partyId: me };
   if (kind === "campaign") {
     const stateId = await choose("State", statesOf(g).filter((s) => party.scope === "national" || party.homeStateId === s.id).map((s) => ({ label: s.name, value: s.id })));
-    const amount = await askNumber("Amount in dollars", 1, Math.max(1, Math.floor(party.cash)));
+    console.log(`  Funds: ${money(party.branches[stateId]?.cash ?? 0)} in the ${stateId} branch (spent first), ${money(party.cash)} nationally.`);
+    const amount = await askNumber("Amount in dollars", 1, Math.max(1, Math.floor(fundsInState(party, stateId))));
     return { type: "campaign", partyId: me, stateId, amount };
   }
   if (kind === "leader") {
@@ -670,17 +748,19 @@ async function main(): Promise<void> {
     const queued: Action[] = [];
     console.log(renderPosition(game));
     for (;;) {
-      const counted = queued.filter((a) => a.type !== "respondToOffer" && a.type !== "setWhip").length;
-      console.log(`\n${short(game, game.playerPartyId)} · ${game.turn === 0 ? "opening" : `turn ${game.turn}`} · ${counted}/${PARAMS.actions.maxActionsPerParty} actions queued${queued.length > counted ? ` (+${queued.length - counted} free)` : ""}`);
+      const free = queued.filter((a) => a.type === "respondToOffer" || a.type === "setWhip" || a.type === "answerProgramme").length;
+      console.log(`\n${short(game, game.playerPartyId)} · ${game.turn === 0 ? "opening" : `turn ${game.turn}`} · queued: ${queueSummary(game, queued)}${free ? ` (+${free} free)` : ""}`);
+      const fedState = federalStateOptions(game);
       const seated = seatedIn(game);
       const cmd = await choose<string>("Command", [
         ...seated.map((j) => ({ label: `Act in the ${place(game, j)} legislature`, value: `j:${j}` })),
         ...(unresolved(game).length ? [{ label: `Respond to a crisis or take a stand (${unresolved(game).length} running)`, value: "crisis" }] : []),
+        ...(fedState.length ? [{ label: `Federal-state relations: programmes and challenges (${fedState.length} options)`, value: "fedstate" }] : []),
         { label: "Party organisation (campaign, fundraise, leadership)", value: "party" },
         { label: "Crises, news and public attention", value: "crises" },
         { label: "Economy, budgets, services and policies", value: "economy" },
         { label: "Inspect a legislature, government or bill", value: "inspect" },
-        { label: "Show states", value: "states" },
+        { label: "States: politics, elections, governments and federal relations", value: "states" },
         { label: "Show your party", value: "me" },
         ...(queued.length ? [{ label: "Review queued actions", value: "review" }, { label: "Clear queued actions", value: "clear" }] : []),
         { label: "End the quarter", value: "end" },
@@ -689,6 +769,12 @@ async function main(): Promise<void> {
       ]);
       if (cmd.startsWith("j:")) {
         const a = await jurisdictionAction(game, cmd.slice(2));
+        if (a) {
+          queued.push(a);
+          checkQueue(game, [a]);
+        }
+      } else if (cmd === "fedstate") {
+        const a = await choose("Do", [...fedState, { label: "Back", value: null }]);
         if (a) {
           queued.push(a);
           checkQueue(game, [a]);
@@ -705,7 +791,7 @@ async function main(): Promise<void> {
       } else if (cmd === "crises") await crisesMenu(game);
       else if (cmd === "economy") await economyMenu(game);
       else if (cmd === "inspect") await inspect(game);
-      else if (cmd === "states") console.log(renderStates(game));
+      else if (cmd === "states") await statesMenu(game);
       else if (cmd === "me") console.log(renderPlayerStatus(game));
       else if (cmd === "review") checkQueue(game, queued);
       else if (cmd === "clear") queued.length = 0;

@@ -38,6 +38,7 @@ import {
   nationalGdp,
   nationalUnemployment,
   officialOpposition,
+  nationalWeight,
   populationOf,
   statesIn,
 } from "../../selectors.js";
@@ -131,13 +132,14 @@ export function applyImpact(
 ): void {
   const party = must(ctx.next.parties, partyId);
   const stateIds = statesIn(ctx.next, j).map((s) => s.id);
+  const weight = nationalWeight(ctx.next, j);
   if (impact > 0) {
     addApproval(ctx, j, -approvalScale * impact);
-    party.credibility = clamp(party.credibility + O.questionCredibility * impact, 0, 100);
+    party.credibility = clamp(party.credibility + O.questionCredibility * impact * weight, 0, 100);
     addSupport(ctx, stateIds, partyId, O.supportPerImpact * impact);
   } else {
     addApproval(ctx, j, 0.5 * Math.abs(impact));
-    party.credibility = clamp(party.credibility - O.backfireCredibility * Math.abs(impact), 0, 100);
+    party.credibility = clamp(party.credibility - O.backfireCredibility * Math.abs(impact) * weight, 0, 100);
   }
   if (emit) ctx.events.push({ kind: "parliamentaryActivity", turn: ctx.turn, jurisdictionId: j, partyId, activity, area, impact, summary });
 }

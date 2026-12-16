@@ -387,6 +387,64 @@ export const PARAMS = {
     alternativeCredibility: 2,
     supportCredibility: 1.5,
   },
+  /** State politics and federal-state relations (Milestone 5). */
+  states: {
+    /** Counted actions a party may take per quarter in each state (federal and party-wide actions use maxActionsPerParty). */
+    maxStateActions: 2,
+    /** Share of members' dues kept by the state branch; the branch pays the running cost of its assembly seats. */
+    branchDuesShare: 0.4,
+    /** Quarterly public funding per state assembly seat, $. */
+    branchFundingPerSeat: 4_000,
+    /** Organisation (0..100): target = base + range × tanh(branch members / (population × memberScale)), quarterly adjustment. */
+    organizationBase: 20,
+    organizationRange: 60,
+    organizationMemberScale: 0.002,
+    organizationAdjustment: 0.1,
+    /** Organisation added by campaigning: coefficient × sqrt(dollars per resident). */
+    organizationCampaign: 15,
+    /** Federal lean (log-odds): federal intention follows federal approval more (+fedExtra × coupling) and state approval less (−stateDiscount × coupling) than state intention; it decays. */
+    leanFederalExtra: 1,
+    leanStateDiscount: 0.6,
+    leanDecay: 0.03,
+    leanNoiseSd: 0.01,
+    /** Published polls: sampling error, log-odds. */
+    pollSd: 0.05,
+    /** After a state election: log-odds shift elsewhere per unit of vote swing, scaled by the state's population relative to the average state. */
+    momentum: 0.5,
+    /** Credibility per pp of swing, scaled the same way. */
+    swingCredibility: 0.15,
+    /** A swing against a party of at least this much (pp) is a setback; several within setbackWindow quarters hurt the leadership. */
+    setbackSwing: 4,
+    setbackWindow: 8,
+    setbackFaction: 4,
+    setbackCredibility: 1.5,
+    /** Quarterly credibility per unit of (approval − 50)/50 of the state governments a party leads, weighted by population. */
+    reputation: 0.5,
+    /** Share of a state scandal's damage that reaches the party in other states. */
+    scandalSpillover: 0.3,
+    /** Federal-state relations (−100..100): quarterly reversion to the partisan baseline, and shocks. */
+    relationsReversion: 0.1,
+    sameParty: 60,
+    federalPartnerInState: 35,
+    relationsPerPartyRelation: 0.5,
+    programmeJoined: 8,
+    programmeSuspended: -10,
+    federalAssistanceRelations: 10,
+    ignoredRequestRelations: -3,
+    challengeRelations: -20,
+    resistanceRelations: -30,
+    /** Federal approval per quarter per unit of (negative relations / 100), times the state's population share. */
+    relationsApproval: 1,
+    /** Federal programmes: grant range (pp of state GDP a year), state matching per grant point, length, and spacing. */
+    minGrant: 0.1,
+    maxGrant: 0.5,
+    matchRatio: 0.5,
+    programmeQuarters: 12,
+    /** A state's challenge to the federal government: approval points at stake, and how often. */
+    challengeApproval: 1.5,
+    challengeFederalApproval: 2,
+    challengeCooldown: 4,
+  },
   actions: {
     maxActionsPerParty: 4,
     /** Largest change in a budget ratio per action, pp of GDP. */

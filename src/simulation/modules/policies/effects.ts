@@ -16,6 +16,8 @@
  *   effect arrives `ramp` quarters later.
  * - Effects reach every state the legislating jurisdiction governs, and only
  *   its own taxes and departments (constitutional powers, `withinFiscalPowers`).
+ *   A state may refuse to implement a federal policy in a shared area: its
+ *   non-budget effects then skip that state (the federal budget is unchanged).
  *
  * The stage and strength are derived from the schedule, never stored. The
  * economy and service phases read `policyImpulse`, so a policy cannot act
@@ -68,8 +70,9 @@ function zeros<K extends string>(keys: readonly K[]): Record<K, number> {
   return Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
 }
 
+/** A policy reaches the states its jurisdiction governs, except states refusing to implement a federal policy (federal-state/relations.ts). */
 export function reachesState(p: EnactedPolicy, stateId: StateId): boolean {
-  return p.jurisdictionId === FEDERAL || p.jurisdictionId === stateId;
+  return (p.jurisdictionId === FEDERAL && !p.resistedBy.includes(stateId)) || p.jurisdictionId === stateId;
 }
 
 export function policyImpulse(game: GameState, stateId: StateId, turn: number): PolicyImpulse {

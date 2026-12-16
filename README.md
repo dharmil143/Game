@@ -27,8 +27,9 @@ party takes no actions in `simulate`.
 
 ## Playing
 
-Each quarter you may take up to four actions. Answering coalition offers and
-whipping your MPs are free. The menu lists what your party can do in each
+Each quarter you may take up to four federal or party actions, plus two in each
+state. Answering coalition offers and programme invitations and whipping your MPs
+are free. The menu lists what your party can do in each
 legislature where it holds seats. That depends on your position there:
 
 - **Coalition talks:** negotiate with other parties and see each party's verdict
@@ -52,6 +53,14 @@ The main menu's **Economy, budgets, services and policies** item shows:
 - enacted policies with their implementation progress, cost and consequences
   since enactment;
 - how each demographic group reacted last quarter.
+
+The **States** menu shows each state's overview, the election calendar and
+polls, party standings (state and federal polls, branch organisation, cash and
+manifesto), the government and cabinet, legislative business, the budget and
+services, and federal relations. **Federal-state relations** lets a federal
+government offer states a joint programme (a conditional grant). A state
+government can join or decline it, or challenge federal funding or a federal
+policy, with the predicted impact shown first.
 
 The **Crises, news and public attention** item lists running crises (where,
 status, severity, duration, attention, handling, responses), each crisis in full,

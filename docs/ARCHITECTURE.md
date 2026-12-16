@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 4. Saves from earlier milestones are refused, not migrated.
+`SCHEMA_VERSION` is 5. Saves from earlier milestones are refused, not migrated.
 
 ## Layout
 
@@ -53,7 +53,7 @@ src/simulation/
   model/         domain types
   modules/
     world/         initializeWorld
-    parties/       party construction, founding a party, finances/members/factions, credibility and relation drift
+    parties/       party construction, founding a party, finances/members/factions, credibility and relation drift, state branches (branches.ts)
     politicians/   seeded generation, leadership ranking
     elections/     D'Hondt, election engine, applying results, scheduling
     coalition/     agreements (terms, validation), negotiation (assessTerms, demands),
@@ -65,7 +65,8 @@ src/simulation/
     policies/      enacted policies: stages, phase-in, budget changes, expiry
     economy/       demand-side macro model and sectors (update.ts), tax bases,
                    outlays and accounts (fiscal.ts), the finances phase (finances.ts)
-    federal-state/ equalisation transfers
+    federal-state/ equalisation, targeted grants (grants.ts), joint programmes
+                   (programmes.ts), relations and challenges (relations.ts), NPC rules
     demographics/  population
     opinion/       demographic group responses (groups.ts), approval and vote intention
     services/      public services: capacity, quality, satisfaction
@@ -97,13 +98,17 @@ src/simulation/
    6. `scrutiny`: questions, spending scrutiny, criticism campaigns.
    7. `crises`: this quarter's crisis responses and opposition stands, then every
       running crisis moves on (severity, handling, attention, resolution).
-   8. `policyEffects`: enacted policies whose implementation quarter has come.
-   9. `economy`, `publicFinances`, `demographics`, `publicServices`.
-   10. `events`: new events emerge from this quarter's conditions.
-   11. `approval`, `voteIntention`, `partyOrganizations` (finances, factions, credibility, relations).
-   12. `coalitionSatisfaction`: partner and support party satisfaction.
-   13. `elections`: any election due this quarter. Its result ends the sitting
-       government (caretaker) and starts coalition talks.
+   8. `intergovernmental`: programme answers, offers, conditions and expiry;
+      challenges and resistance; federal-state relations.
+   9. `policyEffects`: enacted policies whose implementation quarter has come.
+   10. `economy`, `publicFinances`, `demographics`, `publicServices`.
+   11. `events`: new events emerge from this quarter's conditions.
+   12. `approval`, `voteIntention`, `partyOrganizations` (state branches first, then
+       finances, factions, credibility, relations).
+   13. `coalitionSatisfaction`: partner and support party satisfaction.
+   14. `elections`: any election due this quarter (a state branch renews its
+       manifesto first). Its result ends the sitting government (caretaker) and
+       starts coalition talks; a state result has national consequences.
 5. Append a `TurnRecord` (every action and its outcome, events, headline indicators).
 
 Business is staged across quarters. A bill introduced or a motion tabled in
@@ -374,6 +379,49 @@ definitions and responses are data in `config/events.ts`.
   history events: one per headline, with variants chosen by hash. Nothing is
   stored, so news cannot contradict the record. `mediaProfile` derives
   coverage, sentiment, salience and the regions concerned from a crisis.
+
+## Federalism and state politics (Milestone 5)
+
+Every state already had its own assembly, term, calendar, formation, budget and
+opposition under the federal rules (Milestones 1–4). Milestone 5 makes the parties
+and the levels interact. Equations are in the headers of `parties/branches.ts`,
+`federal-state/*.ts`, `elections/consequences.ts` and `opinion/update.ts`.
+
+- **State branches** (`Party.branches`): cash, organisation (0–100) and a state
+  manifesto drawn from the state's group salience, renewed before each state
+  election. Members are derived. A branch is funded by a share of dues and per
+  seat and pays for its assembly seats. Campaign effect × (0.5 + org/100).
+  `prioritiesIn` is the manifesto that applies in a jurisdiction (agreements,
+  bills, satisfaction).
+- **Two levels of support.** Federal vote intention in a state is state support
+  × exp(`federalLean`), renormalised. The lean follows the difference between
+  federal and state approval, so a party can poll differently at each level.
+  Polls (`pollOf`) are derived with keyed noise.
+- **Actions per jurisdiction.** Federal and party-wide actions share four slots,
+  and each state has `maxStateActions` slots, so a party with many positions can
+  act in each of them. Every limit is the same for NPCs and the player.
+- **Programmes** (`proposeProgramme`, `answerProgramme`): the federal lead offers
+  a conditional grant for a shared service. A state joins the next quarter by
+  raising its own spending by the grant plus a match (through
+  `applyBudgetChanges`), and is paid only while it keeps that spending. The
+  increase is reversed once at expiry. Grants and emergency assistance go through
+  `targetedGrants`, so each is counted once as federal outlay and once as state
+  receipt, never as G twice.
+- **Relations and disputes.** `State.federalRelations` (−100..100) reverts to a
+  base set by party ties, with shocks from programmes, assistance, ignored
+  requests and challenges. Negative relations cost the federal government
+  approval in proportion to population. `challengeFederal` raises a funding
+  grievance (a poorer-than-average state receiving less than average per
+  resident, a deficit above 2%, or an ignored request for help) or refuses a federal policy in a shared area (`resistedBy`, so the
+  policy stops reaching that state). A credible challenge helps the state
+  government and hurts the federal one; an unfounded one backfires.
+- **National consequences** (`elections/consequences.ts`): a state election swing
+  moves the party's support in other states (momentum) and its credibility, both
+  scaled by the state's population share. Repeated setbacks (falls of 4+ points) within 8 quarters, this one included, cost
+  faction satisfaction and can force a leadership change. Popular state
+  governments add credibility. State scandals spill over at 0.3. Credibility from
+  state opposition and rebellions is weighted by `nationalWeight`. All state
+  elections due in a quarter are held before their consequences apply.
 
 ## Key decisions (and alternatives considered)
 

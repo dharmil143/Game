@@ -8,6 +8,8 @@ import { must, normalize, sortedKeys } from "../../core/math.js";
 import type { GameState, Party, PartyId, Politician, StateId } from "../../model/types.js";
 import { contestsState, statesOf } from "../../selectors.js";
 import { generatePartyPoliticians } from "../politicians/generate.js";
+import { getScenario } from "../../config/index.js";
+import { initialBranches } from "./branches.js";
 
 type PartyDefinition = Omit<Party, "leaderId" | "deputyLeaderId" | "stateLeaderIds" | "relations">;
 
@@ -43,6 +45,7 @@ export function definitionFromConfig(c: PartyConfig): PartyDefinition {
     credibility: STARTING_CREDIBILITY,
     discipline: c.discipline,
     shadowCabinets: {},
+    branches: {},
   };
 }
 
@@ -96,6 +99,7 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
       credibility: 50,
       discipline: 0.85,
       shadowCabinets: {},
+      branches: {},
     },
     sortedKeys(game.states),
   );
@@ -112,8 +116,10 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
     if (!contestsState(party, state.id)) continue;
     state.support = withNewParty(state.support, party.id);
     state.baselineSupport = withNewParty(state.baselineSupport, party.id);
+    state.federalLean = Object.fromEntries(sortedKeys({ ...state.federalLean, [party.id]: 0 }).map((p) => [p, state.federalLean[p] ?? 0]));
   }
   game.federal.parliament.seats[party.id] = 0;
+  party.branches = initialBranches(game, getScenario(game.scenarioId), party);
   return party;
 }
 

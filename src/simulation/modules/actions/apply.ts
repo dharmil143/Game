@@ -6,6 +6,7 @@ import { governmentOf, jurisdictionIds, levelOf } from "../../selectors.js";
 import { headIdFor, ministerPool } from "../coalition/agreement.js";
 import { applyBudgetChanges, budgetOf, proportionalChanges } from "../economy/fiscal.js";
 import type { TurnContext } from "../../turn/context.js";
+import { spendInState } from "../parties/branches.js";
 
 /** Fundraising yield for a party with the given membership. */
 export function fundraisingYield(members: number): number {
@@ -37,7 +38,7 @@ export function applyAction(ctx: TurnContext, action: Action): void {
       applyBudgetChanges(budgetOf(next, action.jurisdictionId), {}, { [action.tax]: action.change });
       return;
     case "campaign": {
-      must(next.parties, action.partyId).cash -= action.amount;
+      spendInState(must(next.parties, action.partyId), action.stateId, action.amount);
       const byParty = (ctx.effects.campaignSpend[action.stateId] ??= {});
       byParty[action.partyId] = (byParty[action.partyId] ?? 0) + action.amount;
       return;
@@ -47,7 +48,7 @@ export function applyAction(ctx: TurnContext, action: Action): void {
       return;
     }
     case "criticismCampaign":
-      must(next.parties, action.partyId).cash -= action.amount;
+      spendInState(must(next.parties, action.partyId), action.jurisdictionId === FEDERAL ? null : action.jurisdictionId, action.amount);
       return;
     case "appointShadowCabinet":
       must(next.parties, action.partyId).shadowCabinets[action.jurisdictionId] =

@@ -103,6 +103,8 @@ export const StateConfigSchema = z.object({
   initialDeficitRatio: z.number().min(-0.05).max(0.05),
   approval: z.number().min(0).max(100),
   assemblySeats: z.number().int().min(11),
+  /** The state's own electoral threshold for its assembly; the country's when absent. */
+  assemblyThreshold: fraction.optional(),
   termQuarters: z.number().int().min(4),
   nextElectionTurn: z.number().int().min(1),
   /** Opening quality of each public service, 0..100. */

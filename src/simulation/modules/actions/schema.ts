@@ -55,4 +55,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("changeLeader"), partyId, politicianId: z.string() }),
   z.object({ type: z.literal("respondToCrisis"), partyId, crisisId: z.string(), response: z.enum(RESPONSE_IDS) }),
   z.object({ type: z.literal("crisisOpposition"), partyId, crisisId: z.string(), move: z.enum(CRISIS_MOVES) }),
+  z.object({ type: z.literal("proposeProgramme"), partyId, department: DepartmentSchema, grant: z.number().positive().max(5) }),
+  z.object({ type: z.literal("answerProgramme"), partyId, programmeId: z.string(), stateId: z.string().min(1), accept: z.boolean() }),
+  z.object({ type: z.literal("challengeFederal"), partyId, stateId: z.string().min(1), policyId: z.string().nullable() }),
 ]);

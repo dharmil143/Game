@@ -32,7 +32,7 @@ import {
   type Party,
   type PartyId,
 } from "../../model/types.js";
-import { demographicsOf, governmentOf, ideologicalCentre, levelOf, mutualRelation } from "../../selectors.js";
+import { demographicsOf, governmentOf, ideologicalCentre, levelOf, mutualRelation, prioritiesIn } from "../../selectors.js";
 import { fiscalImpact, revenueChangePp, spendingChangePp } from "../economy/fiscal.js";
 import { headIdFor } from "../coalition/agreement.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
@@ -213,7 +213,7 @@ export function billStance(game: GameState, config: ScenarioConfig, bill: Bill):
   const demographics = demographicsOf(game, bill.jurisdictionId);
   return (party: Party, ideology: Ideology) => {
     const policy = P.policyBase - ideologyDistance(ideology, bill.ideology) +
-      (bill.kind !== "budget" && party.manifesto.priorities.includes(bill.area) ? P.manifestoBonus : 0);
+      (bill.kind !== "budget" && prioritiesIn(game, party.id, bill.jurisdictionId).includes(bill.area) ? P.manifestoBonus : 0);
     const electoral = bill.kind === "budget" ? 0 : P.electoralWeight * votersView(demographics, config.groups, party, bill.ideology);
     const relation = bill.sponsorPartyId === party.id ? 0 : mutualRelation(game, party.id, bill.sponsorPartyId) / 400;
     return policy + roleTerm(game, bill, party) + electoral + relation;
