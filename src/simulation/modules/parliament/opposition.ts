@@ -11,10 +11,14 @@
  *     indicator areas: mean (index − 50)/25 over the jurisdiction's states + 2 × last quarter's change
  *     economic areas:  (growth − trend)/2 − (unemployment − natural rate)/3
  *     foreign affairs: Veridia's diplomatic record (international/world.ts foreignAffairsPerformance)
- *     other areas:     (approval − 45)/30
+ *     other areas:     0 (no indicator: only the people involved decide the exchange; using
+ *                      approval here would let falling approval feed ever more successful attacks)
  *   weight      = 0.5 + 3 × salience(area)
  *   skill(x)    = (competence + charisma)/2
- *   question    I = weight × (−0.6 × performance + 0.8 × (skill(spokesperson) − skill(minister))/100)
+ *   question    I = weight × fresh/√n × (−0.6 × performance + 0.8 × (skill(spokesperson) − skill(minister))/100)
+ *               fresh = staleQuestion when the party asked about the same area there last quarter, else 1
+ *   Questions in one legislature share the public's attention: n is the number asked
+ *   there in the quarter (parties predict with last quarter's number, expectedQuestions).
  *   scrutiny    I = −0.6 × fiscalPerformance + 0.8 × skill gap (shadow vs actual finance minister)/100,
  *               fiscalPerformance = (limit − deficit/GDP)/limit
  *   criticism   I = weight × (−performance) × criticismEffect × sqrt(dollars per resident)
@@ -30,7 +34,6 @@ import { clamp, must } from "../../core/math.js";
 import type {
   State, Bill, GameState, JurisdictionId, PartyId, PolicyArea, Politician } from "../../model/types.js";
 import {
-  approvalOf,
   areaSalience,
   demographicsOf,
   gdpOf,
@@ -69,7 +72,7 @@ export function areaPerformance(game: GameState, prev: GameState, j: Jurisdictio
       : must(game.states, j).economy.unemployment - must(game.states, j).economy.naturalUnemployment;
     return clamp((growth - PARAMS.economy.trendGrowth) / 2 - gap / 3, -1, 1);
   }
-  return clamp((approvalOf(game, j) - 45) / 30, -1, 1);
+  return 0;
 }
 
 export function deficitRatio(game: GameState, j: JurisdictionId): number {
@@ -104,9 +107,26 @@ export function areaWeight(game: GameState, groups: TurnContext["config"]["group
   return 0.5 + 3 * areaSalience(demographicsOf(game, j), groups, area);
 }
 
-export function questionImpact(game: GameState, prev: GameState, groups: TurnContext["config"]["groups"], partyId: PartyId, j: JurisdictionId, area: PolicyArea): number {
+/** Whether the party asked about this area in this legislature last quarter (a stale line of attack). */
+function askedLastQuarter(game: GameState, partyId: PartyId, j: JurisdictionId, area: PolicyArea): boolean {
+  return game.history.at(-1)?.actions.some((o) => o.status === "applied" && o.action.type === "askQuestion" &&
+    o.action.partyId === partyId && o.action.jurisdictionId === j && o.action.area === area) ?? false;
+}
+
+/**
+ * Questions asked in a legislature last quarter: what parties expect this quarter's
+ * crowd to be, since they decide at the same time and cannot see each other's moves.
+ */
+export function expectedQuestions(game: GameState, j: JurisdictionId): number {
+  const n = game.history.at(-1)?.actions.filter((o) => o.status === "applied" && o.action.type === "askQuestion" && o.action.jurisdictionId === j).length ?? 0;
+  return Math.max(1, n);
+}
+
+/** `asked` is the number of questions in the legislature that quarter (the engine's count; NPCs and the CLI pass `expectedQuestions`). */
+export function questionImpact(game: GameState, prev: GameState, groups: TurnContext["config"]["groups"], partyId: PartyId, j: JurisdictionId, area: PolicyArea, asked = 1): number {
   const gap = (skill(spokesperson(game, partyId, j, area)) - skill(ministerFor(game, j, area))) / 100;
-  return areaWeight(game, groups, j, area) * (-0.6 * areaPerformance(game, prev, j, area) + 0.8 * gap);
+  const fresh = askedLastQuarter(game, partyId, j, area) ? O.staleQuestion : 1;
+  return (fresh / Math.sqrt(Math.max(1, asked))) * areaWeight(game, groups, j, area) * (-0.6 * areaPerformance(game, prev, j, area) + 0.8 * gap);
 }
 
 export function scrutinyImpact(game: GameState, partyId: PartyId, j: JurisdictionId): number {
@@ -150,10 +170,13 @@ export function applyImpact(
 /** Questions, scrutiny and criticism campaigns submitted this quarter. */
 export function processScrutiny(ctx: TurnContext): void {
   const groups = ctx.config.groups;
+  const asked = new Map<JurisdictionId, number>();
+  for (const a of ctx.accepted) if (a.type === "askQuestion") asked.set(a.jurisdictionId, (asked.get(a.jurisdictionId) ?? 0) + 1);
   for (const a of ctx.accepted) {
     if (a.type === "askQuestion") {
       const minister = ministerFor(ctx.next, a.jurisdictionId, a.area);
-      const impact = questionImpact(ctx.next, ctx.prev, groups, a.partyId, a.jurisdictionId, a.area);
+      // History is read from the frozen snapshot: next.history has not been appended to yet.
+      const impact = questionImpact(ctx.next, ctx.prev, groups, a.partyId, a.jurisdictionId, a.area, asked.get(a.jurisdictionId) ?? 1);
       applyImpact(ctx, a.jurisdictionId, a.partyId, impact, O.questionApproval, "question", a.area,
         `${impact > 0 ? "landed blows on" : "was rebuffed by"} ${minister?.name ?? "the government"} over ${a.area}`);
     } else if (a.type === "scrutinizeSpending") {

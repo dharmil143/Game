@@ -3,8 +3,10 @@
  * (including the human's) sees them coming and can instruct its MPs.
  *
  * - No-confidence: needs an absolute majority of the house. If carried, the
- *   government becomes caretaker and formation begins (an alternative
- *   government may be formed; otherwise a snap election follows).
+ *   government becomes caretaker and formation begins. The defeated government
+ *   cannot be reinstated in those talks (coalition/agreement.ts validateTerms):
+ *   an alternative government forms, or a snap election follows. A second
+ *   successful no-confidence motion in one parliament dissolves it at once.
  * - Confidence (called by the lead party): needs more yes than no. If lost,
  *   the government falls; if won, partners' satisfaction rises.
  * - Opposition motion (non-binding): if carried, the government is embarrassed.
@@ -35,6 +37,7 @@ import { whipsOf } from "../../turn/context.js";
 import { ideologyDistance } from "../coalition/formCoalition.js";
 import { toleranceStance } from "../coalition/formation.js";
 import { endGovernment, noteChange } from "../government/formGovernment.js";
+import { callSnapElection } from "../coalition/formation.js";
 import { recordDefections } from "../coalition/stability.js";
 import { applyImpact, areaPerformance, areaWeight } from "./opposition.js";
 import { emergencyVoteResult, findCrisis } from "../events/crises.js";
@@ -139,6 +142,16 @@ function voteOn(ctx: TurnContext, motion: Motion): void {
   consequences(ctx, motion, result.passed);
 }
 
+/**
+ * Governments brought down by no-confidence since the legislature was last elected.
+ * Motions are decided before the elections phase, so a defeat in the very quarter
+ * of an election belongs to the old parliament: only later defeats count.
+ */
+function noConfidenceDefeatsThisTerm(game: GameState, j: JurisdictionId): number {
+  const elected = game.elections.filter((e) => e.jurisdictionId === j).at(-1)?.turn ?? -1;
+  return game.governmentHistory.filter((g) => g.jurisdictionId === j && g.endReason === "noConfidence" && (g.endedTurn ?? -1) > elected).length;
+}
+
 function consequences(ctx: TurnContext, motion: Motion, passed: boolean): void {
   const j = motion.jurisdictionId;
   const gov = governmentOf(ctx.next, j);
@@ -146,6 +159,7 @@ function consequences(ctx: TurnContext, motion: Motion, passed: boolean): void {
   if (motion.kind === "noConfidence" && passed) {
     if (motion.vote) recordDefections(ctx.next, j, motion.vote, "yes");
     ctx.events.push(...endGovernment(ctx.next, j, "noConfidence", ctx.turn));
+    if (noConfidenceDefeatsThisTerm(ctx.next, j) >= PARAMS.confidence.defeatsBeforeDissolution) callSnapElection(ctx, j);
   }
   if (motion.kind === "confidence") {
     if (!passed) {

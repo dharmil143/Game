@@ -122,6 +122,7 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
     if (!contestsState(party, state.id)) continue;
     state.support = withNewParty(state.support, party.id);
     state.baselineSupport = withNewParty(state.baselineSupport, party.id);
+    state.structuralSupport = withNewParty(state.structuralSupport, party.id);
     state.federalLean = Object.fromEntries(sortedKeys({ ...state.federalLean, [party.id]: 0 }).map((p) => [p, state.federalLean[p] ?? 0]));
   }
   game.federal.parliament.seats[party.id] = 0;

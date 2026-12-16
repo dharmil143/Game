@@ -132,6 +132,7 @@ function buildStates(config: ScenarioConfig, parties: readonly Party[]): Record<
       nextElectionTurn: s.nextElectionTurn,
       support: {},
       baselineSupport: {},
+      structuralSupport: {},
       federalLean: {},
       federalRelations: 0,
     };
@@ -247,6 +248,7 @@ function regionalSupport(config: ScenarioConfig, parties: readonly Party[], stat
     }
     st.support = normalize(s);
     st.baselineSupport = { ...st.support };
+    st.structuralSupport = { ...st.support };
     st.federalLean = Object.fromEntries(Object.keys(st.support).sort().map((p) => [p, 0]));
   }
 }

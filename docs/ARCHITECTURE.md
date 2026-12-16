@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 7. Saves from earlier milestones are refused, not migrated.
+`SCHEMA_VERSION` is 8. Saves from earlier milestones are refused, not migrated.
 
 ## Layout
 
@@ -226,7 +226,11 @@ turn on it when its approval falls or their own polling rises. Partners and
 support parties turn on it when their satisfaction is below the walk-out
 threshold. A carried no-confidence motion, a lost confidence vote or a lost
 budget makes the government caretaker and opens talks. An alternative government
-may form without an election.
+may form without an election, but not the government that was just voted out
+(the same parties in any arrangement), and a second successful no-confidence
+motion in one parliament dissolves it for a snap election. The official
+opposition moves no confidence only when it would gain: its polling is above its
+last result, or the government's approval is below 30.
 
 ### Opposition (`parliament/opposition.ts`)
 
@@ -594,9 +598,17 @@ Each module's header comment gives its equations, and every coefficient is in
   incumbency fatigue + salience of the government's priority + soft-capped
   parliamentary effects.
 - **Vote intention:** multinomial logit per state. Governing parties' log-odds
-  follow changes in approval, campaigns add `c·√($ per resident)`, credibility
-  adds `0.02·(c − 50)/50`, parliamentary votes and scrutiny shift support, and
-  support reverts to a slowly drifting baseline.
+  follow changes in approval, campaigns add `c·room·√($ per resident)` with
+  `room = 1 − ln(support/baseline)⁺/liftCap` (campaigns persuade the persuadable),
+  credibility adds `0.02·(c − 50)/50`, parliamentary votes and scrutiny shift
+  support, and support reverts to a baseline that drifts towards current support
+  and is pulled towards the state's structural support
+  (`b' ∝ b^(1−d−s)·current^d·structural^s`), so a sustained lead shifts the
+  normal vote partly but cannot ratchet without limit.
+- **Scrutiny balance:** areas without an indicator are judged on the people
+  alone (no approval feedback); a question repeated from last quarter has half
+  the force; questions in one legislature in a quarter share attention (1/√n).
+  `tests/gameplay-health.test.ts` guards these properties over decades.
 - **Regional calibration at start:** demographic affinity to each party, then
   raking so the population-weighted national shares match the configured polls.
 - **Parliament:** see the sections above and the headers of

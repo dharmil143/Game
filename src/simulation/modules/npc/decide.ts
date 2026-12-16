@@ -61,6 +61,7 @@ import {
   formationOf,
   governmentOf,
   jurisdictionIds,
+  lastElectionShare,
   legislatureOf,
   levelOf,
   nationalGdp,
@@ -70,12 +71,13 @@ import {
   prioritiesIn,
   seatsOf,
   statesOf,
+  supportIn,
 } from "../../selectors.js";
 import { bestProposal } from "../coalition/formation.js";
 import { applyDemand, assessTerms } from "../coalition/negotiation.js";
 import { amendedBill, amendmentStance, billStance, createBill } from "../parliament/bills.js";
 import { noConfidenceStance } from "../parliament/motions.js";
-import { areaPerformance, deficitRatio, questionImpact } from "../parliament/opposition.js";
+import { areaPerformance, deficitRatio, expectedQuestions, questionImpact } from "../parliament/opposition.js";
 import { conductVote } from "../parliament/voting.js";
 import { fiscalImpact } from "../economy/fiscal.js";
 import { AREA_TO_SERVICE } from "../services/update.js";
@@ -265,6 +267,19 @@ function wouldCarryNoConfidence(game: GameState, j: JurisdictionId): boolean {
   return conductVote(game, j, noConfidenceStance(game, j), { turn: game.turn + 1, rule: "absolute", dissent: false }).passed;
 }
 
+/**
+ * Whether bringing the government down serves the party: the fall forces new
+ * talks or an election, so it moves only when it is polling above its last
+ * result or the government is deeply unpopular.
+ */
+export function worthToppling(game: GameState, party: Party, j: JurisdictionId): boolean {
+  // Before a jurisdiction's first election there is no result to beat: its opening seat share stands in for one.
+  const leg = legislatureOf(game, j);
+  const result = game.elections.some((e) => e.jurisdictionId === j) ? lastElectionShare(game, party.id, j) : (leg.seats[party.id] ?? 0) / leg.totalSeats;
+  return supportIn(game, party.id, j) > result + PARAMS.confidence.topplingPollGain ||
+    approvalOf(game, j) < PARAMS.confidence.topplingApproval;
+}
+
 function bestQuestionArea(game: GameState, config: ScenarioConfig, party: Party, j: JurisdictionId): { area: PolicyArea; impact: number } | null {
   const gov = governmentOf(game, j);
   const lvl = level(j);
@@ -272,7 +287,7 @@ function bestQuestionArea(game: GameState, config: ScenarioConfig, party: Party,
     .filter((a) => canActOn(lvl, a));
   let best: { area: PolicyArea; impact: number } | null = null;
   for (const area of areas) {
-    const impact = questionImpact(game, game, config.groups, party.id, j, area);
+    const impact = questionImpact(game, game, config.groups, party.id, j, area, expectedQuestions(game, j));
     if (!best || impact > best.impact) best = { area, impact };
   }
   return best;
@@ -288,7 +303,7 @@ function oppositionActionsIn(game: GameState, config: ScenarioConfig, party: Par
   const actions: Action[] = [];
 
   if (isOfficial && !party.shadowCabinets[j]) actions.push({ type: "appointShadowCabinet", partyId: party.id, jurisdictionId: j, appointments: null });
-  const noConfidence = isOfficial && wouldCarryNoConfidence(game, j);
+  const noConfidence = isOfficial && worthToppling(game, party, j) && wouldCarryNoConfidence(game, j);
   if (noConfidence) actions.push({ type: "tableMotion", partyId: party.id, jurisdictionId: j, kind: "noConfidence", area: null });
   for (const bill of Object.values(game.bills).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (bill.status !== "introduced" || bill.jurisdictionId !== j || bill.kind !== "government") continue;
@@ -309,7 +324,7 @@ function oppositionActionsIn(game: GameState, config: ScenarioConfig, party: Par
   }
   if (!supporting) {
     const q = bestQuestionArea(game, config, party, j);
-    if (q && q.impact > 0.05) actions.push({ type: "askQuestion", partyId: party.id, jurisdictionId: j, area: q.area });
+    if (q && q.impact > PARAMS.opposition.npcQuestionThreshold) actions.push({ type: "askQuestion", partyId: party.id, jurisdictionId: j, area: q.area });
     if (isOfficial && deficitRatio(game, j) > (j === FEDERAL ? PARAMS.opposition.federalDeficitLimit : PARAMS.opposition.stateDeficitLimit)) {
       actions.push({ type: "scrutinizeSpending", partyId: party.id, jurisdictionId: j });
     }
