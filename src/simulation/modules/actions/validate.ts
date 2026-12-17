@@ -42,8 +42,10 @@ import {
   type Action,
   type ActionOutcome,
   type ActionType,
+  type DepartmentId,
   type GameState,
   type JurisdictionId,
+  type TaxId,
   type PartyId,
 } from "../../model/types.js";
 import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, levelOf } from "../../selectors.js";
@@ -186,12 +188,54 @@ function once(budget: PartyBudget, key: string, what: string): Check {
   return null;
 }
 
+// --- Amount bounds ---------------------------------------------------------------------------------
+// The ranges the checks below accept for a budget or tax change now, in the action's units (pp of GDP, rate points),
+// within the schema's per-action limits. The catalogue offers exactly these; the checks use them, so the two agree.
+
+export interface Bounds {
+  min: number;
+  max: number;
+}
+
+/** Room for rounding: a change that lands exactly on a bound is accepted. */
+const SLACK = 1e-9;
+const within = (x: number, b: Bounds) => x >= b.min - SLACK && x <= b.max + SLACK;
+
+/** Changes to the total spending ratio that keep it within [minRatio, maxRatio], pp of GDP. */
+export function spendingRatioBounds(game: GameState, j: JurisdictionId): Bounds {
+  const { minRatio, maxRatio, maxBudgetChange } = PARAMS.actions;
+  const total = totalSpendingRatio(budgetOf(game, j));
+  return { min: Math.max(-maxBudgetChange, (minRatio - total) * 100), max: Math.min(maxBudgetChange, (maxRatio - total) * 100) };
+}
+
+/** Changes to the revenue ratio that keep it within [minRatio, maxRatio], pp of GDP. */
+export function revenueRatioBounds(game: GameState, j: JurisdictionId): Bounds {
+  const { minRatio, maxRatio, maxBudgetChange } = PARAMS.actions;
+  const revenue = revenueRatio(game, j);
+  return { min: Math.max(-maxBudgetChange, (minRatio - revenue) * 100), max: Math.min(maxBudgetChange, (maxRatio - revenue) * 100) };
+}
+
+/** Changes `adjustSpending` accepts for a department: it cannot go below zero, nor the total past maxRatio. */
+export function spendingChangeBounds(game: GameState, j: JurisdictionId, department: DepartmentId): Bounds {
+  const { maxRatio, maxBudgetChange } = PARAMS.actions;
+  const budget = budgetOf(game, j);
+  return {
+    min: Math.max(-maxBudgetChange, -(budget.spending[department] ?? 0) * 100),
+    max: Math.min(maxBudgetChange, (maxRatio - totalSpendingRatio(budget)) * 100),
+  };
+}
+
+/** Changes `adjustTax` accepts: the rate stays within 0 and its maximum. */
+export function taxChangeBounds(game: GameState, j: JurisdictionId, tax: TaxId): Bounds {
+  const rate = taxRate(budgetOf(game, j), tax);
+  const { maxTaxChange } = PARAMS.actions;
+  return { min: Math.max(-maxTaxChange, -rate * 100), max: Math.min(maxTaxChange, (PARAMS.taxes.maxRates[tax] - rate) * 100) };
+}
+
 function checkBudgetRatios(game: GameState, a: Extract<Action, { type: "adjustBudget" }>): Check {
   if (a.spendingChange === 0 && a.taxChange === 0) return "budget change is empty";
   const { minRatio, maxRatio } = PARAMS.actions;
-  const budget = budgetOf(game, a.jurisdictionId);
-  const inRange = (r: number) => r >= minRatio && r <= maxRatio;
-  if (!inRange(totalSpendingRatio(budget) + a.spendingChange / 100) || !inRange(revenueRatio(game, a.jurisdictionId) + a.taxChange / 100)) {
+  if (!within(a.spendingChange, spendingRatioBounds(game, a.jurisdictionId)) || !within(a.taxChange, revenueRatioBounds(game, a.jurisdictionId))) {
     return `budget ratios must stay between ${minRatio * 100}% and ${maxRatio * 100}% of GDP`;
   }
   return null;
@@ -202,9 +246,9 @@ function checkSpending(game: GameState, a: Extract<Action, { type: "adjustSpendi
   if (a.change === 0) return "spending change is empty";
   const level = levelOf(a.jurisdictionId);
   if (!canFund(level, a.department)) return `${a.department} is not a ${level} responsibility`;
-  const budget = budgetOf(game, a.jurisdictionId);
-  if ((budget.spending[a.department] ?? 0) + a.change / 100 < 0) return `${a.department} spending cannot go below zero`;
-  if (totalSpendingRatio(budget) + a.change / 100 > PARAMS.actions.maxRatio) return `spending cannot exceed ${PARAMS.actions.maxRatio * 100}% of GDP`;
+  const b = spendingChangeBounds(game, a.jurisdictionId, a.department);
+  if (a.change < b.min - SLACK) return `${a.department} spending cannot go below zero`;
+  if (a.change > b.max + SLACK) return `spending cannot exceed ${PARAMS.actions.maxRatio * 100}% of GDP`;
   return null;
 }
 
@@ -213,9 +257,7 @@ function checkTax(game: GameState, a: Extract<Action, { type: "adjustTax" }>): C
   if (a.change === 0) return "tax change is empty";
   const level = levelOf(a.jurisdictionId);
   if (!canLevy(level, a.tax)) return `${a.tax} is not a ${level} tax`;
-  const rate = taxRate(budgetOf(game, a.jurisdictionId), a.tax) + a.change / 100;
-  const max = PARAMS.taxes.maxRates[a.tax];
-  return rate < 0 || rate > max + 1e-9 ? `the ${a.tax} rate must stay between 0% and ${max * 100}%` : null;
+  return within(a.change, taxChangeBounds(game, a.jurisdictionId, a.tax)) ? null : `the ${a.tax} rate must stay between 0% and ${PARAMS.taxes.maxRates[a.tax] * 100}%`;
 }
 
 function checkPendingOffer(game: GameState, a: Extract<Action, { type: "respondToOffer" }>): Check {

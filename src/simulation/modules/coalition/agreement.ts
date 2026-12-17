@@ -253,4 +253,11 @@ export function agreementId(terms: AgreementTerms, turn: number): string {
   return `agr-${terms.jurisdictionId}-${turn}-${terms.formateurId}`;
 }
 
+/** The formateur of an agreement, read back from its id (the inverse of `agreementId`). */
+export function formateurOf(id: string, jurisdictionId: JurisdictionId): PartyId | null {
+  const prefix = `agr-${jurisdictionId}-`;
+  if (!id.startsWith(prefix)) return null;
+  return /^\d+-(.+)$/.exec(id.slice(prefix.length))?.[1] ?? null;
+}
+
 export const NEGOTIATION = PARAMS.negotiation;

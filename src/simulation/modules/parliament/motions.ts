@@ -25,7 +25,7 @@
  */
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
-import type { GameState, JurisdictionId, Motion, Party, PolicyArea, VoteChoice } from "../../model/types.js";
+import type { GameState, JurisdictionId, Motion, Party, PolicyArea, VoteChoice, VoteResult } from "../../model/types.js";
 import {
   approvalOf,
   governmentOf,
@@ -100,6 +100,26 @@ function emergencyStance(game: GameState, motion: Motion): StanceFn {
   };
 }
 
+/** The vote on a motion: each kind's stance and rule. `prev` is the quarter's opening snapshot (inquiries judge performance with it). */
+export function motionVote(game: GameState, prev: GameState, motion: Motion, turn: number, whips: Record<string, VoteChoice> = {}): VoteResult {
+  const j = motion.jurisdictionId;
+  const opts = { turn, whips };
+  switch (motion.kind) {
+    case "noConfidence":
+      return conductVote(game, j, noConfidenceStance(game, j), { ...opts, rule: "absolute", dissent: false });
+    case "confidence": {
+      const against = noConfidenceStance(game, j);
+      return conductVote(game, j, (p, i) => -against(p, i), { ...opts, rule: "relative", dissent: false });
+    }
+    case "opposition":
+      return conductVote(game, j, oppositionMotionStance(game, motion), { ...opts, rule: "relative", dissent: true });
+    case "inquiry":
+      return conductVote(game, j, inquiryStance(game, prev, motion), { ...opts, rule: "relative", dissent: true });
+    case "emergency":
+      return conductVote(game, j, emergencyStance(game, motion), { ...opts, rule: "relative", dissent: true });
+  }
+}
+
 function motionWhips(ctx: TurnContext, motionId: string): Record<string, VoteChoice> {
   const out: Record<string, VoteChoice> = {};
   for (const w of whipsOf(ctx)) if (w.target.kind === "motion" && w.target.motionId === motionId) out[w.partyId] = w.choice;
@@ -114,28 +134,7 @@ function voteOn(ctx: TurnContext, motion: Motion): void {
     if (motion.kind === "emergency") emergencyVoteResult(ctx, motion, null);
     return;
   }
-  const whips = motionWhips(ctx, motion.id);
-  const opts = { turn: ctx.turn, whips };
-  let result;
-  switch (motion.kind) {
-    case "noConfidence":
-      result = conductVote(ctx.next, j, noConfidenceStance(ctx.next, j), { ...opts, rule: "absolute", dissent: false });
-      break;
-    case "confidence": {
-      const against = noConfidenceStance(ctx.next, j);
-      result = conductVote(ctx.next, j, (p, i) => -against(p, i), { ...opts, rule: "relative", dissent: false });
-      break;
-    }
-    case "opposition":
-      result = conductVote(ctx.next, j, oppositionMotionStance(ctx.next, motion), { ...opts, rule: "relative", dissent: true });
-      break;
-    case "inquiry":
-      result = conductVote(ctx.next, j, inquiryStance(ctx.next, ctx.prev, motion), { ...opts, rule: "relative", dissent: true });
-      break;
-    case "emergency":
-      result = conductVote(ctx.next, j, emergencyStance(ctx.next, motion), { ...opts, rule: "relative", dissent: true });
-      break;
-  }
+  const result = motionVote(ctx.next, ctx.prev, motion, ctx.turn, motionWhips(ctx, motion.id));
   motion.vote = result;
   motion.status = result.passed ? "passed" : "defeated";
   ctx.events.push({ kind: "motionVote", turn: ctx.turn, motionId: motion.id, result });

@@ -115,5 +115,23 @@ export { primaryDeficitToGdp } from "./modules/economy/markets.js";
 export { lean, temperamentLabel, temperamentOf, type Temperament } from "./modules/npc/strategy.js";
 export { portfolioCredit } from "./modules/opinion/update.js";
 export { availableActions, type ActionOption, type ActionCategory, type AmountRange, type ActionChoice } from "./modules/actions/catalogue.js";
+export {
+  predictAction,
+  type ActionPrediction,
+  type EffectMeasure,
+  type PredictedEffect,
+  type PredictedVerdict,
+  type PredictedVote,
+  type PredictionCertainty,
+} from "./modules/actions/predict.js";
+export { spendingChangeBounds, taxChangeBounds, spendingRatioBounds, revenueRatioBounds, type Bounds } from "./modules/actions/validate.js";
+export { visitSupport } from "./modules/parties/branches.js";
+export { regimeMood } from "./modules/parties/factions.js";
+export { campaignShift, priorityApproval } from "./modules/opinion/update.js";
+export { impactEffects } from "./modules/parliament/opposition.js";
+export { motionVote } from "./modules/parliament/motions.js";
+export { billVote } from "./modules/parliament/legislation.js";
+export { actImpact, aidLimit, type ActImpact } from "./modules/international/diplomacy.js";
+export { draftProgramme } from "./modules/federal-state/programmes.js";
 export { defaultStandingOrders, plannedCampaigns, plannedQuestions, standingActions, standingOrdersProblem, campaignUrgency } from "./modules/parties/standing.js";
 export { challengerShift, establishedIn } from "./modules/opinion/challengers.js";

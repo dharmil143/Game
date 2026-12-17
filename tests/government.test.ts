@@ -92,6 +92,21 @@ describe("government formation", () => {
     expect(r.state.federal.government?.partyIds).not.toEqual(["lib", "green", "sdp"]);
   });
 
+  it("records every partner that refuses an offer, not only the first", () => {
+    const game = newGame();
+    setFederalSeats(game, { lib: 60, cu: 45, sdp: 40, green: 25, wp: 15, nrp: 15 });
+    openFederalFormation(game);
+    for (const p of ["green", "sdp"]) {
+      game.parties[p]!.relations.lib = -100;
+      game.parties.lib!.relations[p] = -100;
+    }
+    const terms = draftTerms(game, "federal", "lib", ["green", "sdp"]);
+    expect(["green", "sdp"].filter((p) => !assessTerms(game, terms, p).accepts)).toEqual(["green", "sdp"]);
+    const r = processTurn(game, [{ type: "proposeGovernment", partyId: "lib", terms }]);
+    const declined = r.record.events.filter((e) => e.kind === "offerDeclined" && e.agreementId === "agr-federal-1-lib");
+    expect(declined.map((e) => (e.kind === "offerDeclined" ? e.partyId : "")).sort()).toEqual(["green", "sdp"]);
+  });
+
   it("requires more yes than no votes at the investiture", () => {
     const game = newGame();
     openFederalFormation(game);

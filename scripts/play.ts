@@ -17,6 +17,8 @@ import { parseArgs } from "node:util";
 import {
   acceptCounter,
   availableActions,
+  regimeMood,
+  visitSupport,
   plannedCampaigns,
   plannedQuestions,
   type CampaignPlan,
@@ -197,7 +199,6 @@ import {
   effectiveDiscipline,
   eligibleFor,
   fundraisingYield,
-  ideologyDistance,
   likelyChallenger,
   messageFactor,
   OFFICIAL_POSTS,
@@ -878,7 +879,7 @@ async function organizeAction(g: GameState): Promise<Action | null> {
   }), back]);
   if (stateId === BACK) return null;
   const leader = g.politicians[party.leaderId];
-  const visit = PARAMS.internal.visitSupport * ((leader?.popularity ?? 50) - 40) / 50;
+  const visit = visitSupport(g, me);
   const kind = await choose<InitiativeKind | typeof BACK>("Organise", [
     { label: `Recruitment drive (~$${PARAMS.internal.recruitCost} per new member, over ${PARAMS.internal.initiativeQuarters} quarters)`, value: "recruitment" },
     { label: "Member engagement (raises member mood, so more volunteers and fewer leavers)", value: "engagement" },
@@ -960,13 +961,9 @@ async function courtAction(g: GameState): Promise<Action | null> {
 async function disciplineAction(g: GameState): Promise<Action | null> {
   const me = g.playerPartyId;
   const party = g.parties[me]!;
-  const lf = party.factions.find((f) => f.id === g.politicians[party.leaderId]?.factionId);
   const options = (["free", "normal", "strict"] as const).filter((r) => r !== party.whipRegime).map((regime) => {
     const discipline = effectiveDiscipline({ ...party, whipRegime: regime });
-    const cost = party.factions.map((f) => {
-      const d = lf ? ideologyDistance(f.ideology, lf.ideology) : 0;
-      return `${f.name} ${pp(regime === "strict" ? -PARAMS.internal.strictCost * (0.2 + d) : regime === "free" ? PARAMS.internal.freeGain : 0)}/quarter`;
-    }).join(", ");
+    const cost = party.factions.map((f) => `${f.name} ${pp(regimeMood(g, party, f, regime))}/quarter`).join(", ");
     return { label: `${regime}: discipline ${Math.round(discipline * 100)}% (now ${Math.round(effectiveDiscipline(party) * 100)}%); faction mood ${cost}`, value: { type: "setDiscipline", partyId: me, regime } as Action };
   });
   return choose("Whip", [...options, { label: "Back", value: null }]);

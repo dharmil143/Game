@@ -285,7 +285,7 @@ export function consolidatedSpending(game: GameState): number {
 // --- Policy fiscal effects ------------------------------------------------------------
 
 /** Annual cost of a policy's budget changes, $ (positive = worsens the balance), on current bases. */
-export function fiscalImpact(game: GameState, j: JurisdictionId, effects: PolicyEffects): number {
+export function fiscalImpact(game: GameState, j: JurisdictionId, effects: Pick<PolicyEffects, "spending" | "taxes">): number {
   const gdp = sum(statesIn(game, j).map((s) => s.economy.gdp));
   const spending = (total(effects.spending) / 100) * gdp;
   const revenue = sum(Object.entries(effects.taxes).map(([tax, change]) => ((change ?? 0) / 100) * taxBase(game, j, tax as TaxId)));

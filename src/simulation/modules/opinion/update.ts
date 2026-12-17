@@ -25,7 +25,8 @@
  *                                              party's position and manifesto: opinion/appeal.ts)
  *   + credibilityEffect × (credibility − 50) / 50   (last quarter's credibility)
  *   + endorseEffect × base share of each interest endorsing it before an election (interests/interests.ts)
- *   + protest against unpopular governments it is not part of, and ownership of issues in the news (opinion/challengers.ts)
+ *   + protest against an unpopular state government it is not part of, and ownership of the state's issues in the
+ *     news (opinion/challengers.ts; the federal counterparts move the lean below)
  *   + parliamentary effects (how it voted on bills, effective scrutiny)
  *   + ε
  * Losses by governing parties flow to everyone else through renormalisation.
@@ -39,14 +40,15 @@
  * judge a party federally rather than in state politics:
  *   lean' = (1 − leanDecay) × lean
  *         + leanFederalExtra × (federal government coupling × ΔA_federal)
- *         − leanStateDiscount × (state government coupling × ΔA_state) + ε
+ *         − leanStateDiscount × (state government coupling × ΔA_state)
+ *         + protest against an unpopular federal government, and ownership of federal issues (opinion/challengers.ts) + ε
  * so a popular state government helps its party less federally, and a federal
  * government's record weighs more in federal than in state elections.
  */
 import { PARAMS } from "../../config/parameters.js";
 import type { DemographicGroup } from "../../config/schema.js";
 import { clamp, must, normalize, shiftShares, sortedKeys, sum } from "../../core/math.js";
-import type { GameState, Government, PartyId, State } from "../../model/types.js";
+import type { GameState, Government, PartyId, PolicyArea, State } from "../../model/types.js";
 import { organizationFactor } from "../parties/branches.js";
 import { partyUnity } from "../parties/factions.js";
 
@@ -90,8 +92,13 @@ export function softCap(x: number, cap: number): number {
   return Math.sign(x) * cap * (1 - Math.exp(-Math.abs(x) / cap));
 }
 
+/** Approval points a quarter a government earns from its headline priority: a_p × salience(priority) for these voters. */
+export function priorityApproval(demographics: Readonly<Record<string, number>>, groups: readonly DemographicGroup[], area: PolicyArea): number {
+  return O.priorityEffect * areaSalience(demographics, groups, area);
+}
+
 export function nextApproval(i: ApprovalInputs): number {
-  const priority = i.government?.priority ? O.priorityEffect * areaSalience(i.demographics, i.groups, i.government.priority) : 0;
+  const priority = i.government?.priority ? priorityApproval(i.demographics, i.groups, i.government.priority) : 0;
   const delta =
     i.response +
     O.approvalReversion * (O.approvalRestingLevel - i.approval) -
@@ -191,6 +198,21 @@ export function persuadable(current: number, baseline: number): number {
   return Math.max(0, 1 - Math.max(0, Math.log(current / baseline)) / O.campaignLiftCap);
 }
 
+/**
+ * Log-odds a campaign of `dollars` moves the party's support in a state this quarter:
+ *   campaignEffect × persuadable × organisation × message × sqrt(dollars per resident)
+ * (the campaign term of the support equation above), from the state at the start of the quarter. The turn passes the
+ * quarter's updated population; a prediction uses the current one.
+ */
+export function campaignShift(game: GameState, partyId: PartyId, stateId: string, dollars: number, population?: number): number {
+  const state = must(game.states, stateId);
+  const current = state.support[partyId] ?? 0;
+  if (current <= 0 || dollars <= 0) return 0;
+  const baseline = state.baselineSupport[partyId] ?? current;
+  return O.campaignEffect * persuadable(current, baseline) * organizationFactor(game, partyId, stateId) * messageFactor(game, partyId) *
+    Math.sqrt(dollars / (population ?? state.economy.population));
+}
+
 function updateStateSupport(ctx: TurnContext, state: State): void {
   const before = must(ctx.prev.states, state.id);
   const fedChange = ctx.next.federal.approval - ctx.prev.federal.approval;
@@ -211,11 +233,11 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
       governmentEffect(state.government, p, stateChange, O.stateLeadCoupling, O.statePartnerCoupling) +
       portfolioCredit(ctx.next as GameState, ctx.prev as GameState, ctx.config.groups, ctx.next.federal.government, p, state) +
       portfolioCredit(ctx.next as GameState, ctx.prev as GameState, ctx.config.groups, state.government, p, state) +
-      O.campaignEffect * persuadable(current, baseline) * organizationFactor(ctx.prev as GameState, p, state.id) * messageFactor(ctx.prev as GameState, p) * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
+      campaignShift(ctx.prev as GameState, p, state.id, spend[p] ?? 0, state.economy.population) +
       O.supportReversion * (Math.log(baseline) + (shift[p] ?? 0) - Math.log(current)) +
       O.credibilityEffect * ((must(ctx.prev.parties, p).credibility - 50) / 50) +
       (endorsed[p] ?? 0) +
-      (challengers[p] ?? 0) +
+      (challengers.support[p] ?? 0) +
       (parliamentary[p] ?? 0) +
       ctx.rng("support", state.id, p).normal(0, O.supportNoiseSd);
   }
@@ -227,6 +249,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
     lean[p] = (1 - S.leanDecay) * must(before.federalLean, p) +
       S.leanFederalExtra * governmentEffect(ctx.next.federal.government, p, fedChange, O.leadPartyCoupling, O.partnerCoupling) -
       S.leanStateDiscount * governmentEffect(state.government, p, stateChange, O.stateLeadCoupling, O.statePartnerCoupling) +
+      (challengers.lean[p] ?? 0) +
       ctx.rng("lean", state.id, p).normal(0, S.leanNoiseSd);
   }
   state.federalLean = lean;

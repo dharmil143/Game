@@ -160,6 +160,18 @@ export function criticismImpact(game: GameState, prev: GameState, groups: TurnCo
   return areaWeight(game, groups, j, area) * -areaPerformance(game, prev, j, area) * O.criticismEffect * reach;
 }
 
+/**
+ * What an activity's impact does: approval points for the government (−approvalScale × I when it lands, +0.5|I| when
+ * it backfires), the party's credibility (scaled by the jurisdiction's national weight), and log-odds of support in
+ * each of the jurisdiction's states (supportPerImpact × I, only when it lands).
+ */
+export function impactEffects(game: GameState, j: JurisdictionId, impact: number, approvalScale: number): { approval: number; credibility: number; support: number } {
+  const weight = nationalWeight(game, j);
+  return impact > 0
+    ? { approval: -approvalScale * impact, credibility: O.questionCredibility * impact * weight, support: O.supportPerImpact * impact }
+    : { approval: 0.5 * Math.abs(impact), credibility: -O.backfireCredibility * Math.abs(impact) * weight, support: 0 };
+}
+
 /** Apply an activity's impact to the government, the party and public opinion. */
 export function applyImpact(
   ctx: TurnContext,
@@ -175,15 +187,10 @@ export function applyImpact(
 ): void {
   const party = must(ctx.next.parties, partyId);
   const stateIds = statesIn(ctx.next, j).map((s) => s.id);
-  const weight = nationalWeight(ctx.next, j);
-  if (impact > 0) {
-    addApproval(ctx, j, -approvalScale * impact);
-    party.credibility = clamp(party.credibility + O.questionCredibility * impact * weight, 0, 100);
-    addSupport(ctx, stateIds, partyId, O.supportPerImpact * impact);
-  } else {
-    addApproval(ctx, j, 0.5 * Math.abs(impact));
-    party.credibility = clamp(party.credibility - O.backfireCredibility * Math.abs(impact) * weight, 0, 100);
-  }
+  const e = impactEffects(ctx.next, j, impact, approvalScale);
+  addApproval(ctx, j, e.approval);
+  party.credibility = clamp(party.credibility + e.credibility, 0, 100);
+  if (impact > 0) addSupport(ctx, stateIds, partyId, e.support);
   if (emit) ctx.events.push({ kind: "parliamentaryActivity", turn: ctx.turn, jurisdictionId: j, partyId, activity, area, impact, summary });
 }
 

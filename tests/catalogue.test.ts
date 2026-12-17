@@ -4,17 +4,63 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  ActionSchema,
   actionCost,
   actionJurisdiction,
   availableActions,
+  campaignRoom,
+  getScenario,
+  PARAMS,
+  VERIDIA,
+  type ActionOption,
   partiesOf,
   processTurn,
   validateActions,
   type GameState,
 } from "../src/simulation/index.js";
-import { breathe, newGame } from "./helpers.js";
+import { aidLimit } from "../src/simulation/modules/international/diplomacy.js";
+import { breathe, installFederal, newGame } from "./helpers.js";
 
 const fresh = (seed = "catalogue") => newGame(seed, { kind: "existing", partyId: "sdp" });
+
+function setPath(target: Record<string, unknown>, path: string, value: unknown): void {
+  const keys = path.split(".");
+  let o = target;
+  for (const k of keys.slice(0, -1)) o = o[k] as Record<string, unknown>;
+  o[keys.at(-1)!] = value;
+}
+
+/**
+ * Every open option with amounts or choices, tried at each amount's ends and middle (and 0 where allowed),
+ * in every combination with the other amounts and every choice: what the validator rejects.
+ */
+function rangeFailures(game: GameState, partyId: string, seen: Set<string>): string[] {
+  const out: string[] = [];
+  for (const o of availableActions(game, partyId, { available: true }) as ActionOption[]) {
+    if (!o.amounts.length && !o.choices.length) continue;
+    seen.add(o.action.type);
+    const amountValues = o.amounts.map((r) => {
+      const values = new Set([r.min, r.max, Math.round((r.min + r.step * Math.floor((r.max - r.min) / r.step / 2)) * 1e6) / 1e6]);
+      if (r.min <= 0 && r.max >= 0) values.add(0);
+      return [...values].filter((v) => !(v === 0 && r.zero === "excluded"));
+    });
+    const fields = [...o.amounts.map((r) => r.field), ...o.choices.map((c) => c.field)];
+    const combos = [...amountValues, ...o.choices.map((c) => c.values)].reduce<unknown[][]>((acc, vs) => acc.flatMap((c) => vs.map((v) => [...c, v])), [[]]);
+    for (const combo of combos) {
+      const together = o.amounts.flatMap((r, i) => (r.zero === "notAll" ? [combo[i]] : []));
+      if (together.length > 0 && together.every((v) => v === 0)) continue;
+      const action = structuredClone(o.action) as unknown as Record<string, unknown>;
+      fields.forEach((f, i) => setPath(action, f, combo[i]));
+      const verdict = validateActions(game, [action as unknown as ActionOption["action"]])[0]!;
+      if (verdict.status !== "applied") out.push(`q${game.turn} ${partyId} ${o.key} ${JSON.stringify(combo)}: ${verdict.reason}`);
+    }
+    for (const r of o.amounts) {
+      expect(r.min).toBeLessThanOrEqual(r.max);
+      expect(r.step).toBeGreaterThan(0);
+    }
+  }
+  return out;
+}
 
 describe("action catalogue", () => {
   it("lists every option once, with the validator's verdict and the action's cost", () => {
@@ -43,19 +89,50 @@ describe("action catalogue", () => {
     expect(open.map((o) => o.key)).toEqual(all.filter((o) => o.problem === null).map((o) => o.key));
   });
 
-  it("describes ranges and choices that stay valid at their ends", () => {
-    const game = fresh();
-    const options = availableActions(game, "sdp", { available: true });
-    const withAmounts = options.filter((o) => o.amounts.length > 0);
-    expect(withAmounts.length).toBeGreaterThan(0);
-    for (const o of withAmounts) {
-      for (const r of o.amounts) {
-        expect(r.min).toBeLessThanOrEqual(r.max);
-        expect(r.step).toBeGreaterThan(0);
-        expect(typeof (o.action as Record<string, unknown>)[r.field]).toBe("number");
+  it("offers ranges in which every value passes, with any choice, as the game moves on", async () => {
+    const failures: string[] = [];
+    const seen = new Set<string>();
+    for (const seed of ["range-a", "range-b"]) {
+      let game: GameState = fresh(seed);
+      for (let q = 0; q <= 24; q++) {
+        // Every quarter of the year in turn, so budget quarters (packages) are covered.
+        if (q % 3 === 0) for (const party of partiesOf(game)) failures.push(...rangeFailures(game, party.id, seen));
+        game = processTurn(game, [], { autopilot: true }).state;
+        await breathe();
       }
     }
-    for (const o of options) for (const c of o.choices) expect(c.values).toContain((o.action as Record<string, unknown>)[c.field]);
+    expect(failures).toEqual([]);
+    for (const type of ["adjustSpending", "adjustTax", "adjustBudget", "setBudgetPackage", "criticismCampaign", "campaign", "organize", "humanitarianAid", "proposeProgramme"]) {
+      expect(seen, type).toContain(type);
+    }
+  }, 240_000);
+
+  it("narrows budget, tax and money ranges to the state of the game", () => {
+    const game = fresh("range-edges");
+    installFederal(game, "sdp");
+    const budget = game.federal.budget;
+    budget.spending.defence = 0.002; // 0.2 pp of GDP left to cut
+    budget.taxRates.customs = PARAMS.taxes.maxRates.customs; // at its legal maximum
+    const room = campaignRoom(game, "sdp", "northland");
+    game.parties.sdp!.cash = 50_000;
+    const options = availableActions(game, "sdp");
+    const range = (type: string, match: (a: Record<string, unknown>) => boolean) =>
+      options.find((o) => o.action.type === type && match(o.action as unknown as Record<string, unknown>))!.amounts[0]!;
+    const defence = range("adjustSpending", (a) => a.department === "defence");
+    expect(defence.min).toBeCloseTo(-0.2, 9);
+    expect(range("adjustTax", (a) => a.tax === "customs").max).toBe(0);
+    const northland = range("campaign", (a) => a.stateId === "northland");
+    expect(northland.max).toBe(Math.floor(Math.min(50_000 + (game.parties.sdp!.branches.northland?.cash ?? 0), room)));
+    expect(rangeFailures(game, "sdp", new Set())).toEqual([]);
+  });
+
+  it("accepts aid pledges above $1 billion when the government can afford them", () => {
+    const action = { type: "humanitarianAid", partyId: "sdp", countryId: "x", amount: 2.5e9 };
+    expect(ActionSchema.safeParse(action).success).toBe(true);
+    const game = fresh("aid");
+    installFederal(game, "sdp");
+    const aid = availableActions(game, "sdp").find((o) => o.action.type === "humanitarianAid")!;
+    expect(aid.amounts[0]!.max).toBe(Math.floor(aidLimit(game, getScenario(game.scenarioId), VERIDIA)));
   });
 
   it("covers every action the NPC playbook takes", async () => {

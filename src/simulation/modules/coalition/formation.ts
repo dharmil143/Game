@@ -12,6 +12,7 @@
  *  3. Every partner must accept. NPC parties decide with `assessTerms`
  *     against the previous-quarter snapshot; a human party's answer is
  *     awaited for one quarter, and lower-ranked proposals wait with it.
+ *     Every partner that refuses is recorded (an offerDeclined event each; opinion/challengers.ts reads them).
  *     A human party that declines (or does not answer) is recorded as having
  *     rebuffed that formateur, which then does not court it again in the same
  *     talks. (NPC refusals need no record: NPCs predict them exactly.) Each formation round also lowers every party's
@@ -21,8 +22,10 @@
  *     no votes, so a minority government can be installed if enough parties
  *     abstain. Members and support parties vote yes. Others judge the
  *     proposed government's acceptability:
- *        A = 0.6 − distance(party, government centre) + relation(party, head party) / 200
- *     yes when A > 0.35, abstain when A > 0, no otherwise.
+ *        A = 0.6 − distance(party, government centre) + relation(party, government) / 200
+ *     where relation(party, government) is the seat-weighted mean of its relations with the governing parties:
+ *     a government is judged by who makes it up, so a small party fronting a large one's government gains it
+ *     no goodwill the large party lacks. Yes when A > 0.35, abstain when A > 0, no otherwise.
  *  5. If no government is formed for `maxFormationRounds` quarters, a snap
  *     election is called — unless a regular election is due anyway. The same
  *     happens at once when a second government in one parliament loses a
@@ -57,9 +60,13 @@ export function investitureStance(game: GameState, terms: AgreementTerms): Stanc
   const members = new Set([...terms.governingPartyIds, ...terms.supportPartyIds]);
   const centre = ideologicalCentre(game, terms.jurisdictionId, terms.governingPartyIds);
   const mid = (C.investitureYesAbove + C.investitureAbstainAbove) / 2;
+  const seats = legislatureOf(game, terms.jurisdictionId).seats;
+  const weights = terms.governingPartyIds.map((p) => Math.max(seats[p] ?? 0, 1));
+  const total = sum(weights);
   return (party: Party, ideology) => {
     if (members.has(party.id)) return 1;
-    const a = 0.6 - ideologyDistance(ideology, centre) + mutualRelation(game, party.id, terms.headPartyId) / 200;
+    const relation = terms.governingPartyIds.reduce((r, p, i) => r + weights[i]! * mutualRelation(game, party.id, p), 0) / total;
+    const a = 0.6 - ideologyDistance(ideology, centre) + relation / 200;
     return a - mid;
   };
 }
@@ -199,21 +206,29 @@ function investitureWhips(ctx: TurnContext, j: JurisdictionId): Record<PartyId, 
   return out;
 }
 
-type PartnerVerdict = { status: "accepted" } | { status: "declined"; partyId: PartyId; reason: string } | { status: "awaiting"; partyIds: PartyId[] };
+interface Refusal {
+  partyId: PartyId;
+  reason: string;
+}
+
+/** Every partner that refuses is recorded (one offerDeclined each, in list order), so the record does not depend on party order. */
+type PartnerVerdict = { status: "accepted" } | { status: "declined"; refusals: Refusal[] } | { status: "awaiting"; partyIds: PartyId[] };
 
 function partnerVerdict(ctx: TurnContext, c: Candidate, answers: ReadonlyMap<string, boolean>): PartnerVerdict {
   const awaiting: PartyId[] = [];
+  const refusals: Refusal[] = [];
   for (const p of [...c.terms.governingPartyIds.slice(1), ...c.terms.supportPartyIds]) {
     if (ctx.humanPartyIds.has(p)) {
       if (c.awaiting?.includes(p)) {
         const answer = answers.get(`${p}|${c.offerId}`);
-        if (answer !== true) return { status: "declined", partyId: p, reason: answer === false ? "declined the offer" : "did not respond" };
+        if (answer !== true) refusals.push({ partyId: p, reason: answer === false ? "declined the offer" : "did not respond" });
       } else awaiting.push(p);
       continue;
     }
     const a = assessTerms(ctx.prev, c.terms, p);
-    if (!a.accepts) return { status: "declined", partyId: p, reason: a.reasons[0] ?? "the terms are not good enough" };
+    if (!a.accepts) refusals.push({ partyId: p, reason: a.reasons[0] ?? "the terms are not good enough" });
   }
+  if (refusals.length) return { status: "declined", refusals };
   return awaiting.length ? { status: "awaiting", partyIds: awaiting } : { status: "accepted" };
 }
 
@@ -251,8 +266,10 @@ function processJurisdiction(ctx: TurnContext, j: JurisdictionId): void {
       continue; // this formateur has already been turned down by that party in these talks
     }
     if (verdict.status === "declined") {
-      if (ctx.humanPartyIds.has(verdict.partyId)) formation.rebuffs.push({ formateurId: c.terms.formateurId, partyId: verdict.partyId });
-      ctx.events.push({ kind: "offerDeclined", turn: ctx.turn, jurisdictionId: j, agreementId: c.offerId, partyId: verdict.partyId, reason: verdict.reason });
+      for (const r of verdict.refusals) {
+        if (ctx.humanPartyIds.has(r.partyId)) formation.rebuffs.push({ formateurId: c.terms.formateurId, partyId: r.partyId });
+        ctx.events.push({ kind: "offerDeclined", turn: ctx.turn, jurisdictionId: j, agreementId: c.offerId, partyId: r.partyId, reason: r.reason });
+      }
       continue;
     }
     if (verdict.status === "awaiting") {
