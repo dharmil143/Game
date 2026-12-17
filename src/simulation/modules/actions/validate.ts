@@ -475,14 +475,24 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
 
 /** Canonical order: by party id; within a party, submission order. */
 export function canonicalOrder(actions: readonly Action[]): Action[] {
-  return actions
-    .map((action, index) => ({ action, index }))
-    .sort((x, y) => (x.action.partyId < y.action.partyId ? -1 : x.action.partyId > y.action.partyId ? 1 : x.index - y.index))
-    .map((x) => x.action);
+  return canonicalPairs(actions.map((action, index) => ({ action, index }))).map((x) => x.action);
 }
 
+function canonicalPairs<T extends { action: Action; index: number }>(pairs: readonly T[]): T[] {
+  return [...pairs].sort((x, y) => (x.action.partyId < y.action.partyId ? -1 : x.action.partyId > y.action.partyId ? 1 : x.index - y.index));
+}
+
+/** Outcomes in the validator's canonical order (malformed submissions first), as the turn records them. */
 export function validateActions(game: GameState, submitted: readonly unknown[]): ActionOutcome[] {
   return check(game, submitted).outcomes;
+}
+
+/**
+ * The same verdicts as `validateActions`, one per submitted item and in submission order, for a front end that
+ * shows a queue: outcome i is the verdict on submitted[i] when the whole queue is submitted together.
+ */
+export function validateQueue(game: GameState, submitted: readonly unknown[]): ActionOutcome[] {
+  return check(game, submitted).bySubmission;
 }
 
 /**
@@ -504,17 +514,18 @@ function newBudget(game: GameState, partyId: PartyId): PartyBudget {
   };
 }
 
-function check(game: GameState, submitted: readonly unknown[]): { outcomes: ActionOutcome[]; budgets: Map<PartyId, PartyBudget> } {
+function check(game: GameState, submitted: readonly unknown[]): { outcomes: ActionOutcome[]; bySubmission: ActionOutcome[]; budgets: Map<PartyId, PartyBudget> } {
   const budgets = new Map<PartyId, PartyBudget>();
   const outcomes: ActionOutcome[] = [];
-  const valid: Action[] = [];
-  for (const raw of submitted) {
+  const bySubmission: ActionOutcome[] = new Array(submitted.length);
+  const valid: Array<{ action: Action; index: number }> = [];
+  submitted.forEach((raw, index) => {
     const result = ActionSchema.safeParse(raw);
-    if (result.success) valid.push(result.data as Action);
-    else outcomes.push({ status: "rejected", action: raw as Action, reason: `invalid action: ${result.error.issues[0]?.message ?? "malformed"}` });
-  }
+    if (result.success) valid.push({ action: result.data as Action, index });
+    else outcomes.push(bySubmission[index] = { status: "rejected", action: raw as Action, reason: `invalid action: ${result.error.issues[0]?.message ?? "malformed"}` });
+  });
 
-  for (const action of canonicalOrder(valid)) {
+  for (const { action, index } of canonicalPairs(valid)) {
     let budget = budgets.get(action.partyId);
     if (!budget) {
       budget = newBudget(game, action.partyId);
@@ -522,17 +533,17 @@ function check(game: GameState, submitted: readonly unknown[]): { outcomes: Acti
     }
     const problem = checkAction(game, action, budget);
     if (problem) {
-      outcomes.push({ status: "rejected", action, reason: problem });
+      outcomes.push(bySubmission[index] = { status: "rejected", action, reason: problem });
     } else {
       const cost = actionCost(action);
       if (cost > 0) {
         const j = actionJurisdiction(game, action);
         budget.counts.set(j, (budget.counts.get(j) ?? 0) + cost);
       }
-      outcomes.push({ status: "applied", action });
+      outcomes.push(bySubmission[index] = { status: "applied", action });
     }
   }
-  return { outcomes, budgets };
+  return { outcomes, bySubmission, budgets };
 }
 
 /** A player may only submit actions on behalf of their own party. */

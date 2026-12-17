@@ -774,15 +774,29 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   closed groups and their `problem`. Options of one `group` share a picker. Amounts are sliders over the
   catalogue's own ranges and choices are its own values; composed parts (`editable`: terms, packages,
   appointments, orders) are submitted as the engine drafted them for now. Predictions are `predictAction`
-  worded by `describePrediction`. The queue is checked whole with `validateActions` after every change; its
-  outcomes come back in canonical order and are matched to the queue by content.
+  worded by `describePrediction`. `src/server/queue.ts` checks the queue after every change by the rules the
+  quarter will apply, in the same order: an item that does not parse blocks the whole queue (End the quarter is
+  disabled), an action in another party's name is rejected (as `checkPlayerOwnership` does; predictions refuse
+  it too), and the player's own actions get `validateQueue`'s verdicts: `validateActions`' outcomes, one per item
+  in submission order. Slots count accepted moves only.
 - **Server actions are the only way in** (`src/app/actions.ts`), and treat their input as untrusted: save ids
   must be server-made UUIDs, a queue must parse with `ActionSchema` or is refused whole, and `processTurn`
   then checks ownership and validity as for any player. `advanceGame` takes the turn the page showed and
   refuses a stale one, and runs one quarter at a time per game, so a double click plays one quarter.
-- **Saves and cache.** A save is `serializeGame` plus a small metadata file (party, turn, date, seed), each
-  written to a temporary file and renamed into place. The last few parsed games are cached in memory (on
-  `globalThis`, which survives dev reloads), since parsing and checking a late save costs more than a quarter.
+- **Local play only, for now.** There are no accounts: any visitor can list, play and delete any game. Before
+  hosting, saves need an owner (a Supabase user id) checked by every server action.
+- **Saves.** One file per game: the metadata (party, turn, date, seed) as a JSON line, then `serializeGame`'s
+  JSON, written to a temporary file and renamed into place, so the list and the game never disagree. Saving is
+  compare-and-set on the turn (`save(meta, json, expectedTurn)`, `StaleSaveError`). The file store checks and
+  then renames, which is atomic only within one process; a database store must do both in one statement.
+- **Cache (one process).** The last few parsed games are cached on `globalThis` (which survives dev reloads),
+  since parsing and checking a late save costs more than a quarter. A cached game is used only while the store
+  holds the same turn (a cheap read of the metadata line). Cached games are shared between requests and never
+  changed; outside production they are deep-frozen so a stray write throws. Locks are per process too, so
+  several instances need a store with an atomic compare-and-set.
+- **Framework-free layers, checked twice.** `tsconfig.engine.json` type-checks src/simulation and
+  src/presentation with ES2022 only (no DOM or Node types; `structuredClone` is the one host global, declared in
+  types/engine-globals.d.ts), and the purity test bans framework, Node and browser globals there.
 - **Build.** The engine imports its modules ESM-style (`./format.js`) for tsx and Node. Turbopack, Next 16's
   default, cannot map those to `.ts`, so `dev` and `build` run with `--webpack` and `next.config.ts` sets
   webpack's `extensionAlias`.

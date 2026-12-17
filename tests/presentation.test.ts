@@ -18,7 +18,11 @@ function sources(dir: string): string[] {
   });
 }
 
-const FORBIDDEN = [/from "react/, /from "next/, /supabase/, /from "node:/, /from "fs"/, /Math\.random/, /\bconsole\./, /\bprocess\./, /\bDate\.now/];
+const FORBIDDEN = [
+  /from "react/, /from "next/, /supabase/, /from "node:/, /from "fs"/, /Math\.random/, /\bconsole\./, /\bprocess\./, /\bDate\.now/,
+  // Browser globals (tsconfig.engine.json also checks these layers without DOM types).
+  /\bwindow\.[A-Za-z_$]/, /\bdocument\.[A-Za-z_$]/, /\blocalStorage\b/, /\bsessionStorage\b/, /\bfetch\(/, /\bnavigator\.[A-Za-z_$]/,
+];
 
 describe("purity", () => {
   it("keeps the engine and the presentation layer framework-free and deterministic", () => {

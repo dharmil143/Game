@@ -6,7 +6,7 @@ export type { ScenarioConfig } from "./config/index.js";
 export { initializeWorld, type InitOptions, type PlayerChoice } from "./modules/world/initialize.js";
 export { NewPartySchema, type NewPartyInput } from "./modules/parties/createParty.js";
 export { ActionSchema } from "./modules/actions/schema.js";
-export { validateActions } from "./modules/actions/validate.js";
+export { validateActions, validateQueue } from "./modules/actions/validate.js";
 export { decideForParty } from "./modules/npc/decide.js";
 export { ideologyDistance } from "./core/ideology.js";
 export { draftTerms, validateTerms, responsibilities, allowedPriorities, ministerPool, headIdFor, portfolioCount } from "./modules/coalition/agreement.js";

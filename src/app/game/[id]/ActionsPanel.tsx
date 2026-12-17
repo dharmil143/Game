@@ -120,8 +120,9 @@ export function ActionsPanel({ gameId, turn, categories }: { gameId: string; tur
           <p className="small muted">Slots used: {check.slots.map((s) => `${s.place} ${s.used}/${s.limit}`).join(" · ")}</p>
         )}
         {check?.error && <p className="error small">{check.error}</p>}
+        {check?.blocked && <p className="error small">{check.blocked}</p>}
         <div className="form-row" style={{ marginTop: "0.75rem" }}>
-          <button type="button" onClick={endQuarter} disabled={ending}>
+          <button type="button" onClick={endQuarter} disabled={ending || check?.blocked != null}>
             {ending ? "Playing the quarter…" : "End the quarter"}
           </button>
           {queue.length > 0 && <button type="button" className="secondary" onClick={() => setQueue([])} disabled={ending}>Clear</button>}

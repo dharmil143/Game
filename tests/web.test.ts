@@ -1,12 +1,29 @@
 /**
- * The web front end's server layer (src/server): saves round-trip through the store, a quarter is played once
- * per page (a stale turn is refused), and a queue the engine's schema does not accept is refused whole.
+ * The web front end's server layer (src/server): saves round-trip through the store with compare-and-set on the
+ * turn, a quarter is played once per page, the queue check and predictions follow processTurn's rules, and the
+ * catalogue view carries every option the engine offers.
  */
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { availableActions, serializeGame, type GameState } from "../src/simulation/index.js";
+import {
+  ActionSchema,
+  SaveError,
+  availableActions,
+  checkInvariants,
+  serializeGame,
+  validateActions,
+  validateQueue,
+  type Action,
+  type ActionOption,
+  type GameState,
+} from "../src/simulation/index.js";
+import { CATEGORY_ORDER } from "../src/presentation/index.js";
+import { FileStore, StaleSaveError, type SaveMeta } from "../src/server/store.js";
+import { NOT_YOURS, checkQueue, predictFor } from "../src/server/queue.js";
+import { catalogueView } from "../src/server/views.js";
+import { newGame } from "./helpers.js";
 
 const dir = mkdtempSync(join(tmpdir(), "veridia-web-"));
 let games: typeof import("../src/server/games.js");
@@ -17,22 +34,41 @@ beforeAll(async () => {
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-describe("web server layer", () => {
-  it("creates, lists, plays and deletes a game", async () => {
-    const id = await games.createGame("web", "lib");
-    const listed = (await games.listGames()).find((m) => m.id === id)!;
-    expect(listed).toMatchObject({ partyId: "lib", turn: 0, seed: "web" });
+const clean = (text: string) => text.length > 0 && !/undefined|NaN|Infinity/.test(text);
+const federalSlot = (o: ActionOption) => !o.problem && o.cost === 1 && o.jurisdictionId === "federal";
+
+/** Federal one-slot moves that the engine accepts together, built up one at a time, until the slots run out. */
+function fullFederalQueue(game: GameState): { queue: Action[]; spare: Action[] } {
+  const queue: Action[] = [];
+  const spare: Action[] = [];
+  const used = new Set<string>();
+  for (const o of availableActions(game, game.playerPartyId).filter(federalSlot)) {
+    if (used.has(o.group)) continue;
+    used.add(o.group);
+    if (queue.length < 4 && checkQueue(game, [...queue, o.action]).items.every((i) => i.ok)) queue.push(o.action);
+    else if (queue.length === 4 && spare.length < 2) spare.push(o.action);
+  }
+  return { queue, spare };
+}
+
+describe("saves and quarters", () => {
+  it("creates, lists, plays a full queue and deletes a game, with the invariants intact", async () => {
+    const id = await games.createGame("web", "sdp");
+    expect((await games.listGames()).find((m) => m.id === id)).toMatchObject({ partyId: "sdp", turn: 0, seed: "web" });
 
     const game = (await games.loadGame(id))!;
-    const option = availableActions(game, "lib").find((o) => !o.problem && o.cost > 0)!;
-    const next = await games.advanceGame(id, 0, [option.action]);
+    const { queue } = fullFederalQueue(game);
+    expect(queue.length).toBe(4);
+    const next = await games.advanceGame(id, 0, queue);
     expect(next.turn).toBe(1);
-    expect(next.history[1]!.actions.some((o) => o.action.partyId === "lib" && o.action.type === option.action.type)).toBe(true);
+    const own = next.history[1]!.actions.filter((o) => o.action.partyId === "sdp" && !("standing" in o.action && o.action.standing));
+    expect(own.length).toBe(4);
+    expect(own.every((o) => o.status === "applied")).toBe(true);
+    expect(checkInvariants(next)).toEqual([]);
     expect((await games.listGames()).find((m) => m.id === id)!.turn).toBe(1);
 
     // A second submission for the turn the page showed is refused rather than playing another quarter.
     await expect(games.advanceGame(id, 0, [])).rejects.toThrow(/already at turn 1/);
-    await expect(games.advanceGame(id, 0, [])).rejects.toThrow();
     expect((await games.loadGame(id))!.turn).toBe(1);
 
     await games.deleteGame(id);
@@ -47,7 +83,23 @@ describe("web server layer", () => {
     expect((await games.loadGame(id))!.turn).toBe(1);
   }, 60_000);
 
-  it("refuses a queue holding something that is not an action, and ids that are not save ids", async () => {
+  it("sees a quarter played by another process, and refuses to overwrite it", async () => {
+    const id = await games.createGame("web", "lib");
+    const cached = (await games.loadGame(id))!;
+    // Another server process plays the quarter and saves it through its own store.
+    const other = new FileStore(dir);
+    const advanced = (await import("../src/simulation/index.js")).processTurn(cached, []).state;
+    const meta: SaveMeta = { ...(await other.head(id))!, turn: 1, savedAt: new Date().toISOString() };
+    await other.save(meta, serializeGame(advanced), 0);
+    // This process's cache is stale: loading sees turn 1, and a submission for turn 0 is refused.
+    expect((await games.loadGame(id))!.turn).toBe(1);
+    await expect(games.advanceGame(id, 0, [])).rejects.toThrow(/already at turn 1/);
+    // The store itself refuses a write that expects an older turn, or a new game over an existing one.
+    await expect(other.save(meta, serializeGame(advanced), 0)).rejects.toBeInstanceOf(StaleSaveError);
+    await expect(other.save(meta, serializeGame(advanced), null)).rejects.toBeInstanceOf(StaleSaveError);
+  }, 60_000);
+
+  it("refuses a queue holding something that is not an action, ids that are not save ids, and unknown parties", async () => {
     const id = await games.createGame("web", "sdp");
     await expect(games.advanceGame(id, 0, [null])).rejects.toThrow(/does not recognise/);
     await expect(games.advanceGame(id, 0, [{ type: "noSuchAction", partyId: "sdp" }])).rejects.toThrow(/does not recognise/);
@@ -58,12 +110,95 @@ describe("web server layer", () => {
 
   it("records another party's action as rejected rather than acting for it", async () => {
     const id = await games.createGame("web", "sdp");
-    const game = (await games.loadGame(id)) as GameState;
+    const game = (await games.loadGame(id))!;
     const theirs = availableActions(game, "lib").find((o) => !o.problem && o.cost > 0)!.action;
     const next = await games.advanceGame(id, 0, [theirs]);
-    const outcome = next.history[1]!.actions.find((o) => o.status === "rejected" && o.reason === "you can only act for your own party");
-    expect(outcome).toBeDefined();
-    // The stored game is the engine's own save format.
-    expect(() => JSON.parse(serializeGame(next))).not.toThrow();
+    expect(next.history[1]!.actions.some((o) => o.status === "rejected" && o.reason === NOT_YOURS)).toBe(true);
   }, 60_000);
+
+  it("keeps cached games read-only outside production", async () => {
+    const id = await games.createGame("web", "sdp");
+    const game = (await games.loadGame(id))!;
+    expect(Object.isFrozen(game) && Object.isFrozen(game.parties.sdp)).toBe(true);
+    expect(() => {
+      (game.parties.sdp as { cash: number }).cash = 0;
+    }).toThrow();
+  });
+
+  it("reports a damaged save with the engine's SaveError, and leaves unreadable files out of the list", async () => {
+    const store = new FileStore(dir);
+    const id = "00000000-0000-4000-8000-000000000001";
+    await store.save({ id, partyId: "sdp", partyName: "Damaged", turn: 3, date: "Q4 2027", seed: "x", savedAt: new Date().toISOString() }, "{not json", null);
+    await expect(games.loadGame(id)).rejects.toBeInstanceOf(SaveError);
+    writeFileSync(join(dir, "00000000-0000-4000-8000-000000000002.json"), "garbage with no header");
+    writeFileSync(join(dir, "notes.json"), "{}\n{}");
+    const listed = (await games.listGames()).map((m) => m.id);
+    expect(listed).toContain(id);
+    expect(listed).not.toContain("00000000-0000-4000-8000-000000000002");
+  });
+});
+
+describe("queue check and predictions", () => {
+  const game = newGame("web-queue", { kind: "existing", partyId: "sdp" });
+
+  it("answers per item, in queue order, as processTurn will: slots, duplicates, other parties, malformed items", () => {
+    const { queue, spare } = fullFederalQueue(game);
+    const foreign = availableActions(game, "lib").find((o) => !o.problem && o.cost > 0)!.action;
+    const submitted: unknown[] = [foreign, ...queue, spare[0]!, queue[0]!];
+    const check = checkQueue(game, submitted);
+    expect(check.items.map((i) => i.ok)).toEqual([false, true, true, true, true, false, false]);
+    expect(check.items[0]!.reason).toBe(NOT_YOURS);
+    expect(check.items[5]!.reason).toMatch(/action|slot|limit/i);
+    expect(check.items.every((i) => i.reason !== "no verdict from the engine" && clean(i.text))).toBe(true);
+    // Only accepted moves use slots: four of four, though six federal moves were queued.
+    expect(check.slots).toEqual([{ place: "Federal", used: 4, limit: 4 }]);
+    expect(check.blocked).toBeNull();
+
+    const blocked = checkQueue(game, [queue[0]!, { type: "noSuchAction" }]);
+    expect(blocked.items.map((i) => i.ok)).toEqual([true, false]);
+    expect(blocked.blocked).toMatch(/Remove it/);
+  });
+
+  it("gives validateQueue the same verdicts as validateActions, aligned with the submission", () => {
+    const { queue, spare } = fullFederalQueue(game);
+    const foreign = availableActions(game, "lib").filter((o) => !o.problem && o.cost > 0).slice(0, 2).map((o) => o.action);
+    const submitted: unknown[] = [spare[0]!, foreign[0]!, ...queue.slice().reverse(), { type: "nonsense" }, foreign[1]!, queue[1]!];
+    const aligned = validateQueue(game, submitted);
+    expect(aligned.length).toBe(submitted.length);
+    submitted.forEach((raw, i) => {
+      const parsed = ActionSchema.safeParse(raw);
+      if (parsed.success) expect(aligned[i]!.action).toEqual(parsed.data);
+      else expect(aligned[i]!.status).toBe("rejected");
+    });
+    const key = (o: { status: string; action: unknown }) => `${o.status}:${JSON.stringify(o.action)}`;
+    expect(aligned.map(key).sort()).toEqual(validateActions(game, submitted).map(key).sort());
+  });
+
+  it("predicts the player's own moves only", () => {
+    const own = availableActions(game, "sdp").find((o) => !o.problem && o.cost > 0)!.action;
+    const p = predictFor(game, own);
+    expect(p.error).toBeNull();
+    expect(p.prediction!.ok).toBe(true);
+    expect(clean(p.text)).toBe(true);
+    const theirs = availableActions(game, "lib").find((o) => !o.problem && o.cost > 0)!.action;
+    expect(predictFor(game, theirs)).toMatchObject({ prediction: null, error: expect.stringContaining(NOT_YOURS) });
+    expect(predictFor(game, { type: "nonsense" })).toMatchObject({ prediction: null, error: "Not a valid action." });
+  });
+
+  it("lists every catalogue option once, by category in display order, with readable labels and ranges", () => {
+    const view = catalogueView(game);
+    const options = availableActions(game, "sdp");
+    expect(view.flatMap((c) => c.options.map((o) => o.key)).sort()).toEqual(options.map((o) => o.key).sort());
+    expect(view.map((c) => c.category)).toEqual(CATEGORY_ORDER.filter((c) => view.some((v) => v.category === c)));
+    for (const c of view) {
+      expect(c.options.every((o) => o.category === c.category)).toBe(true);
+      for (const o of c.options) {
+        expect(clean(o.label) && clean(o.place), o.key).toBe(true);
+        for (const a of o.amounts) expect(clean(a.label) && clean(a.minText) && clean(a.maxText) && a.min <= a.max, `${o.key} ${a.field}`).toBe(true);
+        for (const ch of o.choices) expect(ch.options.length > 0 && ch.options.every((x) => clean(x.text)), `${o.key} ${ch.field}`).toBe(true);
+      }
+    }
+    // Plain data: it survives the trip to the browser unchanged.
+    expect(JSON.parse(JSON.stringify(view))).toEqual(view);
+  });
 });

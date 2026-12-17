@@ -41,6 +41,7 @@ Start a game as any party and seed, or continue a saved one. Each game has five 
 - **Legislatures** and **States.**
 
 Games are saved after every quarter in `saves/web/` (set `VERIDIA_SAVE_DIR` to put them elsewhere).
+The web interface is for local play: there are no accounts yet, so don't host it for others.
 Not in the web interface yet: founding a new party, reworking coalition terms, budget packages,
 appointments and standing orders by hand (they are submitted as the engine drafts them), and the
 CLI's detailed screens (economy, crises, the world, party internals). Use `npm run play` for those.
