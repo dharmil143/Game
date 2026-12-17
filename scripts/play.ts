@@ -149,6 +149,7 @@ import {
   type AgreementKind,
 } from "../src/simulation/index.js";
 import { agreementLabel, nation, organisationName } from "./render.js";
+import { renderCampaignReport, renderObjectives, renderScoreboard } from "./render-goals.js";
 import { renderBranches, renderElectionCalendar, renderFederalRelations, renderStateDetail, renderStatesOverview } from "./render-states.js";
 import {
   renderCandidates,
@@ -1290,6 +1291,7 @@ async function main(): Promise<void> {
         { label: "The world: countries, trade, relations, treaties, events, news", value: "world" },
         { label: "Inspect a legislature, government or bill", value: "inspect" },
         { label: "States: politics, elections, governments and federal relations", value: "states" },
+        { label: `Objectives and legacy${game.turn >= PARAMS.goals.campaignQuarters ? " (campaign over)" : ""}`, value: "goals" },
         { label: "Show your party", value: "me" },
         ...(queued.length ? [{ label: "Review queued actions", value: "review" }, { label: "Clear queued actions", value: "clear" }] : []),
         { label: "End the quarter", value: "end" },
@@ -1332,6 +1334,7 @@ async function main(): Promise<void> {
       else if (cmd === "inspect") await inspect(game);
       else if (cmd === "states") await statesMenu(game);
       else if (cmd === "me") console.log(renderPlayerStatus(game));
+      else if (cmd === "goals") console.log(renderObjectives(game) + "\n\n" + renderScoreboard(game));
       else if (cmd === "review") checkQueue(game, queued);
       else if (cmd === "clear") queued.length = 0;
       else if (cmd === "save") save(game);
@@ -1342,6 +1345,7 @@ async function main(): Promise<void> {
     game = processTurn(game, queued).state;
     console.log(renderTurnReport(game));
     console.log(renderNews(game, 1));
+    if (game.turn === PARAMS.goals.campaignQuarters) console.log(renderCampaignReport(game));
     console.log(renderOverview(game, before));
   }
 }

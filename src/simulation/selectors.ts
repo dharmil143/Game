@@ -6,6 +6,8 @@ import { must, normalize, sortedKeys, sum } from "./core/math.js";
 import { streamFor } from "./core/rng.js";
 import { PARAMS } from "./config/parameters.js";
 import { canActOn } from "./config/powers.js";
+import { getScenario } from "./config/index.js";
+import { inequalityIndex } from "./modules/demographics/inequality.js";
 import type { DemographicGroup } from "./config/schema.js";
 import {
   FEDERAL,
@@ -432,6 +434,9 @@ export function indicatorSnapshot(game: GameState): IndicatorSnapshot {
     inflation: game.economy.inflation,
     debtToGdp: federalDebtToGdp(game),
     deficitToGdp: federalDeficitToGdp(game),
+    primaryDeficitToGdp: ((game.federal.budget.accounts.deficit - game.federal.budget.accounts.interest) * 4) / nationalGdp(game),
+    marketConfidence: game.economy.marketConfidence,
+    inequality: inequalityIndex(game, getScenario(game.scenarioId)),
     policyRate: game.economy.policyRate,
     federalApproval: game.federal.approval,
     nationalSupport: nationalSupport(game),

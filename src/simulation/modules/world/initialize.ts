@@ -59,6 +59,7 @@ import { formGovernmentNow } from "../coalition/formation.js";
 import { transferShares } from "../federal-state/transfers.js";
 import { buildParty, definitionFromConfig, foundParty, type NewPartyInput } from "../parties/createParty.js";
 import { initialInterests } from "../interests/interests.js";
+import { creditRating } from "../economy/markets.js";
 
 export type PlayerChoice = { kind: "existing"; partyId: PartyId } | { kind: "new"; party: NewPartyInput };
 
@@ -302,6 +303,8 @@ export function initializeWorld(options: InitOptions): GameState {
       realGrowth: PARAMS.economy.trendGrowth,
       priceLevel: 1,
       worldGrowth: PARAMS.demand.worldTrend,
+      marketConfidence: PARAMS.markets.opening,
+      creditRating: creditRating(PARAMS.markets.opening),
     },
     federal: {
       parliament: {

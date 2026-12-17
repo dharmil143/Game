@@ -41,7 +41,7 @@ import { BILL_TEMPLATES } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
 import { canFund, canActOn } from "../../config/powers.js";
 import type { ScenarioConfig } from "../../config/schema.js";
-import { must, sortedKeys } from "../../core/math.js";
+import { clamp, must, sortedKeys } from "../../core/math.js";
 import type { Rng } from "../../core/rng.js";
 import {
   FEDERAL,
@@ -176,7 +176,8 @@ function fiscalSituation(game: GameState, j: JurisdictionId): FiscalSituation {
     return {
       deficitRatio: (game.federal.budget.accounts.deficit * 4) / nationalGdp(game),
       unemploymentGap: nationalUnemployment(game) - PARAMS.economy.nairu,
-      deficitLimit: 0.04,
+      // Nervous markets halve the deficit a federal government will run (economy/markets.ts).
+      deficitLimit: game.economy.marketConfidence < PARAMS.markets.npcNervous ? 0.02 : 0.04,
     };
   }
   const s = must(game.states, j);
@@ -195,14 +196,16 @@ function fiscalStanceOf(game: GameState, party: Party, j: JurisdictionId): numbe
 
 /**
  * In-year budget changes are for emergencies only: consolidation when the deficit is past its
- * limit (across the board for a right-leaning government, half cuts and half taxes otherwise).
+ * limit (across the board for a right-leaning government, half cuts and half taxes otherwise),
+ * of 0.3pp of GDP, rising with the overshoot (15 % of it a quarter) up to the action limit.
  * Everything else waits for the annual package.
  */
 function chooseBudget(game: GameState, party: Party, j: JurisdictionId): Action | null {
   const f = fiscalSituation(game, j);
   if (f.deficitRatio <= f.deficitLimit) return null;
   const stance = fiscalStanceOf(game, party, j);
-  return { type: "adjustBudget", partyId: party.id, jurisdictionId: j, spendingChange: stance >= 0 ? -0.3 : -0.15, taxChange: stance >= 0 ? 0 : 0.15 };
+  const size = Math.round(clamp(0.15 * (f.deficitRatio - f.deficitLimit) * 100, 0.3, PARAMS.actions.maxBudgetChange) * 20) / 20;
+  return { type: "adjustBudget", partyId: party.id, jurisdictionId: j, spendingChange: stance >= 0 ? -size : -size / 2, taxChange: stance >= 0 ? 0 : size / 2 };
 }
 
 /** The revenue ratio a government of this fiscal stance aims for: the opening ratio, shifted by its stance. */
@@ -303,6 +306,7 @@ function readyToLegislate(game: GameState, partyId: PartyId, j: JurisdictionId):
 
 /** When the deficit is past its limit, NPCs only legislate bills that do not cost money. */
 function fiscallyTight(game: GameState, j: JurisdictionId): boolean {
+  if (j === FEDERAL && game.economy.marketConfidence < PARAMS.markets.npcNervous) return true;
   return deficitRatio(game, j) > (j === FEDERAL ? PARAMS.opposition.federalDeficitLimit : PARAMS.opposition.stateDeficitLimit);
 }
 

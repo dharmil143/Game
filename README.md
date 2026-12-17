@@ -56,13 +56,29 @@ legislature where it holds seats. That depends on your position there:
 
 The main menu's **Economy, budgets, services and policies** item shows:
 
-- the national and state economies (GDP components, sectors, output gap);
+- the national and state economies (GDP components, sectors, output gap), the
+  bond markets (confidence, what weighs on it, the credit rating and the federal
+  borrowing spread) and the changing electorate (group shares against the opening,
+  immigration and the inequality index);
 - budgets (taxes with rates, bases and yields; department spending; accounts and
   debt);
 - public services by state;
 - enacted policies with their implementation progress, cost and consequences
   since enactment;
 - how each demographic group reacted last quarter.
+
+**Objectives and legacy** shows what your party is playing for over the 25-year
+campaign: national parties aim to be largest, take power, serve a full term,
+enact a flagship reform, steer through a recession, leave sound finances and win
+the states; regional parties aim to govern at home and become kingmakers. Legacy
+counts the manifesto priorities you have delivered with acts still in force. Every
+party is scored the same way, and a scoreboard ranks the rivals. When the campaign
+ends, a final report rates your record from Footnote to Legend; play can continue.
+
+If deficits and debt run high, bond markets lose confidence. The rating falls,
+borrowing costs rise and a sovereign debt crisis can break out. Over the decades
+the electorate ages and urbanises, and migration policy changes who lives in
+Veridia.
 
 The **States** menu shows each state's overview, the election calendar and
 polls, party standings (state and federal polls, branch organisation, cash and

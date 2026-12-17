@@ -10,7 +10,7 @@
  * chance depends on another's. An event cannot recur in the same place while
  * it is unresolved or within its cooldown. Candidates are then admitted by
  * pressure (highest first), up to `maxActive` unresolved crises in all and
- * `maxPerJurisdiction` per government.
+ * `maxPerJurisdiction` per government. A major event (a debt crisis) is considered first and may exceed both by one.
  *
  * The same metrics feed the lifecycle (crises.ts): while the conditions that
  * caused a crisis persist, it escalates.
@@ -203,6 +203,8 @@ export function readMetric(game: GameState, config: ScenarioConfig, events: read
       }
       return { value };
     }
+    case "marketStress":
+      return { value: 50 - game.economy.marketConfidence };
     case "inquiryFindings": {
       const reports = events.filter((e) => e.kind === "parliamentaryActivity" && e.activity === "inquiryReport" && e.jurisdictionId === place.jurisdictionId);
       return { value: Math.max(0, ...reports.map((e) => (e.kind === "parliamentaryActivity" ? e.impact : 0))) };
@@ -310,16 +312,17 @@ export function triggerEvents(ctx: TurnContext): void {
       candidates.push({ def, place: { ...place, ...subject, ...politician }, pressure });
     }
   }
-  candidates.sort((a, b) => b.pressure - a.pressure || (a.def.id + a.place.key < b.def.id + b.place.key ? -1 : 1));
+  candidates.sort((a, b) => Number(b.def.major ?? false) - Number(a.def.major ?? false) || b.pressure - a.pressure || (a.def.id + a.place.key < b.def.id + b.place.key ? -1 : 1));
 
   const open = unresolved(game);
   const perJurisdiction: Record<string, number> = {};
   for (const c of open) perJurisdiction[c.jurisdictionId] = (perJurisdiction[c.jurisdictionId] ?? 0) + 1;
   let total = open.length;
   for (const cand of candidates) {
-    if (total >= C.maxActive) break;
+    const extra = cand.def.major ? 1 : 0;
+    if (total >= C.maxActive + extra) continue;
     const j = cand.place.jurisdictionId;
-    if ((perJurisdiction[j] ?? 0) >= C.maxPerJurisdiction) continue;
+    if ((perJurisdiction[j] ?? 0) >= C.maxPerJurisdiction + extra) continue;
     const severity = cand.def.severity.base + cand.def.severity.perPressure * cand.pressure +
       ctx.rng("event-severity", cand.def.id, cand.place.key).normal(0, 0.04);
     startCrisis(ctx, cand.def, cand.place, severity);

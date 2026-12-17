@@ -444,6 +444,7 @@ function closure(game: GameState, c: Crisis): string | null {
   const gov = governmentOf(game, c.jurisdictionId);
   if (c.governmentId && gov?.id !== c.governmentId) return "the government it concerned has left office";
   if (c.definitionId === "coalition-dispute" && c.subjectPartyId && !gov?.partyIds.includes(c.subjectPartyId)) return "the partner left the coalition";
+  if (c.definitionId === "debt-crisis" && game.economy.marketConfidence >= PARAMS.markets.calm - 5) return "markets have calmed";
   if (c.definitionId === "leadership-crisis" && c.subjectPartyId && game.parties[c.subjectPartyId]?.leaderId !== c.politicianId) return "the leader was replaced";
   return null;
 }

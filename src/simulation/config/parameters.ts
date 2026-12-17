@@ -42,6 +42,94 @@ export const PARAMS = {
     /** Strength of equalisation in federal transfers (0 = per capita, 1 = fully by need). */
     equalisation: 0.5,
   },
+  /** The changing electorate (modules/demographics/update.ts) and inequality (modules/demographics/inequality.ts). */
+  electorate: {
+    /** Long-run drift of each group's weight, log points a year (ageing and urbanisation). */
+    trend: { retirees: 0.012, "young-adults": -0.005, "rural-farmers": -0.01, "urban-professionals": 0.007 } as Record<string, number>,
+    /** Groups that follow the sectors they work in: weight ∝ (sector share / opening share)^elasticity. */
+    sectorLinks: {
+      "rural-farmers": { sectors: ["agriculture"], elasticity: 0.8 },
+      "industrial-workers": { sectors: ["manufacturing", "energy", "construction"], elasticity: 0.6 },
+      "urban-professionals": { sectors: ["technology"], elasticity: 0.4 },
+      "service-workers": { sectors: ["services"], elasticity: 0.5 },
+    } as Record<string, { sectors: readonly string[]; elasticity: number }>,
+    /** Quarterly pull of each state's composition towards its target. */
+    adjustment: 0.04,
+    /** Net immigration, % of population a year (part of populationGrowth), and who the newcomers are. */
+    baseMigration: 0.3,
+    migrantMix: { "young-adults": 0.35, "urban-professionals": 0.25, "service-workers": 0.25, "industrial-workers": 0.15 } as Record<string, number>,
+    /** Change in net immigration (% a year) from an act at full strength. */
+    migrationActs: { "skilled-migration": 0.4, "border-security": -0.3 } as Record<string, number>,
+    // Inequality index (Gini-like, 0..100)
+    inequalityBase: 34,
+    /** Per pp of unemployment above the NAIRU. */
+    inequalityJobs: 0.8,
+    /** Per pp of GDP of federal welfare spending above the opening level (negative: welfare narrows it). */
+    inequalityWelfare: -1.2,
+    /** Per pp of the income tax rate above the opening rate (progressive). */
+    inequalityIncomeTax: -0.3,
+    /** Per pp of the mean state sales tax above the opening rate (regressive). */
+    inequalitySalesTax: 0.4,
+    /** Per pp of the corporate tax rate below the opening rate. */
+    inequalityCorporate: 0.15,
+  },
+  /** Objectives and legacy (modules/goals/goals.ts): a scoring layer, read by nothing in the engine. */
+  goals: {
+    /** Length of a campaign: 25 years. Play may continue after it. */
+    campaignQuarters: 100,
+    /** Points per objective (national: largest, power, term, flagship, recession, finances, states; regional reuse them). */
+    points: { largest: 15, power: 15, term: 15, flagship: 15, recession: 10, finances: 10, states: 5 },
+    /** Legacy: up to this many points for delivering the manifesto's priorities. */
+    legacy: 15,
+    fullTerm: 16,
+    soundSpell: 8,
+    stateGovernments: 3,
+    regionalSeats: 5,
+    ratings: ["Legend", "Statesman", "Reformer", "Contender", "Footnote"],
+    ratingFloors: [90, 70, 50, 25],
+  },
+  /** Bond markets (modules/economy/markets.ts). */
+  markets: {
+    opening: 75,
+    /** Confidence target on perfect fundamentals, and what each shortfall costs (points). */
+    base: 85,
+    /** Per pp of federal debt above debtFree of GDP. */
+    debtWeight: 0.6,
+    debtFree: 0.5,
+    /** Per pp of annualised federal primary deficit (before interest) above deficitFree of GDP. */
+    deficitWeight: 4,
+    deficitFree: 0.01,
+    /** Per pp of inflation above inflationFree. */
+    inflationWeight: 2,
+    inflationFree: 5,
+    /** Per pp of contraction (mean growth of the last two quarters). */
+    recessionWeight: 2,
+    /** While the federation has no active government. */
+    caretaker: 5,
+    /** Credit for a primary deficit falling: per pp of GDP it is lower than a year ago, up to consolidationCap points. */
+    consolidationWeight: 3,
+    consolidationCap: 15,
+    /** Quarterly pull towards the target. */
+    adjustment: 0.15,
+    noiseSd: 1.5,
+    /** Confidence lost at once: a federal government defeated on confidence, a federal budget voted down, a snap election called. */
+    governmentFell: 5,
+    budgetDefeated: 8,
+    snapElection: 3,
+    /** Panic premium = panic × max(0, (calm − c)/calm)², pp over the policy rate. */
+    panic: 7,
+    calm: 60,
+    /** Share of the panic premium private borrowers pay too (added to the real rate in demand). */
+    spreadPassThrough: 0.4,
+    /** Extra share of debt repriced per quarter at confidence 0 (scaled from 50). */
+    rollover: 0.1,
+    /** Lowest confidence for AAA, AA, A, BBB, BB, B (below the last: CCC). */
+    ratingFloors: [88, 70, 60, 50, 40, 30],
+    /** Agencies move only once confidence is this far past a floor (no flip-flopping). */
+    ratingMargin: 2,
+    /** Below this confidence NPC federal governments halve the deficit they accept and hold back costly bills. */
+    npcNervous: 50,
+  },
   /** Aggregate demand: GDP = C + I + G + X − M (modules/economy/update.ts). */
   demand: {
     /** Quarterly share of the output gap that private demand closes (crowding out / slack absorption). */
@@ -198,6 +286,8 @@ export const PARAMS = {
     investmentEffect: 0.05,
     /** per pp of GDP rise in income support. */
     welfareEffect: 1.5,
+    /** Approval points per point of the inequality index rising, × the group's welfare concern. */
+    inequalityEffect: 0.6,
     /** per point change in satisfaction with a service, times the group's weight on it. */
     serviceEffect: 0.15,
     /** per pp of the group's sector growing faster than the state economy. */

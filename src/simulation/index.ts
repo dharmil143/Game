@@ -107,3 +107,8 @@ export { termOf } from "./modules/international/politics.js";
 export { foreignActionProblem, foreignDecisions } from "./modules/international/actions.js";
 export { issueMatch, issuesIn, positionsIn, brandOf, policyShares, currentPolicyShares, appealShift, appealBaseline, predictedGain, anchorsWithNewParty } from "./modules/opinion/appeal.js";
 export { positionProblem, positionOutcome, candidateMoves, positionValue, flipCost, factionReaction, movedIdeology, emphasisedPriorities, MAX_PRIORITIES, type PositionMove, type PositionOutcome } from "./modules/parties/positioning.js";
+export { CREDIT_RATINGS, confidenceTarget, creditRating, federalMarketRate, nextRating, panicPremium, rolloverRate, type CreditRating } from "./modules/economy/markets.js";
+export { campaignOver, legacyOf, objectivesOf, ratingFor, type Legacy, type Objective } from "./modules/goals/goals.js";
+export { inequalityIndex } from "./modules/demographics/inequality.js";
+export { migrationPolicy, netMigration } from "./modules/demographics/update.js";
+export { primaryDeficitToGdp } from "./modules/economy/markets.js";
