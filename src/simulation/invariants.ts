@@ -339,6 +339,25 @@ function checkInterests(game: GameState, out: string[]): void {
   for (const id of sortedKeys(game.interests)) if (!INTERESTS.some((d) => d.id === id)) out.push(`unknown interest ${id}`);
 }
 
+/**
+ * Standing orders a party may hold: a share within bounds, a reserve that is not negative, listed states that exist,
+ * once each. Whether the party still contests a listed state is not checked: that changes in play, and the plan
+ * skips such states (parties/standing.ts).
+ */
+function checkStandingOrders(game: GameState, out: string[]): void {
+  for (const p of partiesOf(game)) {
+    const plan = p.standingOrders.campaign;
+    if (!plan) continue;
+    if (!(plan.share >= 0 && plan.share <= PARAMS.standing.maxShare)) out.push(`${p.id}: standing campaign share ${plan.share} out of range`);
+    if (!(plan.reserve >= 0)) out.push(`${p.id}: standing campaign reserve is negative`);
+    if (plan.stateIds) {
+      if (plan.stateIds.length === 0) out.push(`${p.id}: standing campaign lists no states`);
+      if (new Set(plan.stateIds).size !== plan.stateIds.length) out.push(`${p.id}: standing campaign lists a state twice`);
+      for (const s of plan.stateIds) if (!game.states[s]) out.push(`${p.id}: standing campaign names unknown state ${s}`);
+    }
+  }
+}
+
 export function checkInvariants(game: GameState): string[] {
   const out: string[] = [];
   if (!game.parties[game.playerPartyId]) out.push(`player party ${game.playerPartyId} does not exist`);
@@ -352,6 +371,7 @@ export function checkInvariants(game: GameState): string[] {
   checkCrises(game, out);
   checkFederalism(game, out);
   checkPartyOrganisation(game, out);
+  checkStandingOrders(game, out);
   checkWorld(game, out);
   checkInterests(game, out);
   checkMarkets(game, out);

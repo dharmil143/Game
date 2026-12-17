@@ -171,7 +171,8 @@ export function wantedPriority(party: Party, f: Faction): PolicyArea | null {
 }
 
 export function consultedRecently(game: GameState, partyId: PartyId, factionId: string, turn = game.turn): boolean {
-  return game.history.some((r) => turn - r.turn < 4 && r.events.some((e) => e.kind === "factionDeal" && e.partyId === partyId && e.factionId === factionId));
+  // history[i] is turn i (checkInvariants), so the last 6 records cover any 4-quarter window ending at turn ≤ game.turn + 1.
+  return game.history.slice(-6).some((r) => turn - r.turn < 4 && r.events.some((e) => e.kind === "factionDeal" && e.partyId === partyId && e.factionId === factionId));
 }
 
 export function concessionProblem(game: GameState, partyId: PartyId, factionId: string, concession: FactionConcession): string | null {

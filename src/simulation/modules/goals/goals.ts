@@ -12,9 +12,18 @@
  *   recession         be in the federal government when a recession starts and still be when it ends
  *   sound finances    lead the federal government for soundSpell quarters in a row and leave debt lower than it found it
  *   state power       lead stateGovernments state governments at once, each formed during the campaign
+ * A minor national party's (under majorShare of the opening federal seats, or founded in play):
+ *   breakthrough    win max(minorSeats, ⌈opening seats × (1 + breakthroughGain)⌉) federal seats at an election
+ *   kingmaker       join a federal government formed during the campaign (partner or support)
+ *   cabinet         sit in federal cabinet (lead or partner) for portfolioQuarters quarters in all
+ *   policy win      a federal act on its first priority enacted while it is in or supports the government
+ *   steady hands    as above
+ *   state foothold  sit in a state government (lead or partner) formed during the campaign
+ *   double digits   win voteShare of the federal vote at an election
  * A regional party's: largest in its home assembly, lead its home state, a full term there,
  * join the federal government (partner or support), win regionalSeats federal seats, a flagship act at home.
- * Legacy: legacy points × the share of the manifesto's priorities with a live act the party sponsored.
+ * Legacy: legacy points × the share of the manifesto's priorities with a live act the party sponsored or that
+ * passed while it sat in that government (partners share the credit).
  * Score = achieved objectives' points + legacy, out of 100.
  */
 import { PARAMS } from "../../config/parameters.js";
@@ -136,6 +145,43 @@ function federalSeats(game: GameState, partyId: PartyId, n: number): number | nu
   return game.elections.find((e) => e.jurisdictionId === FEDERAL && e.turn > 0 && (e.seats[partyId] ?? 0) >= n)?.turn ?? null;
 }
 
+/** A party's federal seats at the opening position (0 if it was founded in play). */
+export function openingFederalSeats(game: GameState, partyId: PartyId): number {
+  return game.elections.find((e) => e.jurisdictionId === FEDERAL && e.turn === 0)?.seats[partyId] ?? 0;
+}
+
+/** National parties below majorShare of the opening federal seats play for a breakthrough rather than power. */
+export function isMinorParty(game: GameState, party: Party): boolean {
+  const opening = game.elections.find((e) => e.jurisdictionId === FEDERAL && e.turn === 0);
+  return party.scope === "national" && (!opening || (opening.seats[party.id] ?? 0) < G.majorShare * opening.totalSeats);
+}
+
+/** Quarters the party sat in a jurisdiction's government (lead or partner). */
+function cabinetQuarters(game: GameState, partyId: PartyId, j: JurisdictionId): Array<[number, number]> {
+  return game.governmentHistory
+    .filter((g) => g.jurisdictionId === j && g.partyIds.includes(partyId))
+    .map((g) => [Math.max(1, g.formedTurn), g.endedTurn ?? game.turn + 1] as [number, number])
+    .filter(([a, b]) => b > a);
+}
+
+/** A federal act on the area enacted during the campaign while the party governed or supported the government. */
+function policyWin(game: GameState, partyId: PartyId, area: string | undefined): number | null {
+  if (!area) return null;
+  const backed = (turn: number) => game.governmentHistory.some((g) => g.jurisdictionId === FEDERAL && g.formedTurn <= turn && (g.endedTurn ?? Infinity) > turn &&
+    (g.partyIds.includes(partyId) || g.supportPartyIds.includes(partyId)));
+  const acts = game.policies.filter((p) => p.jurisdictionId === FEDERAL && p.area === area && p.enactedTurn > 0 && game.bills[p.billId]?.kind !== "budget" && backed(p.enactedTurn));
+  return acts.length ? Math.min(...acts.map((p) => p.enactedTurn)) : null;
+}
+
+function stateFoothold(game: GameState, partyId: PartyId): number | null {
+  const g = game.governmentHistory.filter((x) => x.jurisdictionId !== FEDERAL && x.formedTurn > 0 && x.partyIds.includes(partyId)).sort((a, b) => a.formedTurn - b.formedTurn)[0];
+  return g?.formedTurn ?? null;
+}
+
+function federalVote(game: GameState, partyId: PartyId, share: number): number | null {
+  return game.elections.find((e) => e.jurisdictionId === FEDERAL && e.turn > 0 && (e.votes[partyId] ?? 0) >= share)?.turn ?? null;
+}
+
 const objective = (id: string, title: string, description: string, points: number, achievedTurn: number | null, progress = ""): Objective =>
   ({ id, title, description, points, achievedTurn, progress });
 
@@ -156,6 +202,23 @@ export function objectivesOf(game: GameState, party: Party): Objective[] {
         flagship(game, party.id, home, prioritiesIn(game, party.id, home)[0])),
     ];
   }
+  if (isMinorParty(game, party)) {
+    const target = Math.max(G.minorSeats, Math.ceil(openingFederalSeats(game, party.id) * (1 + G.breakthroughGain)));
+    const cabinet = cabinetQuarters(game, party.id, FEDERAL);
+    const first = party.manifesto.priorities[0];
+    return [
+      objective("breakthrough", "Breakthrough", `Win ${target} federal seats at an election.`, P.largest, federalSeats(game, party.id, target),
+        `${game.federal.parliament.seats[party.id] ?? 0}/${target} seats now`),
+      objective("kingmaker", "Kingmaker", "Join a federal government formed during the campaign, as a partner or a support party.", P.power, joinedFederal(game, party.id)),
+      objective("cabinet", "Seat at the table", `Sit in the federal cabinet for ${G.portfolioQuarters} quarters in all.`, P.term, reachedAfter(cabinet, G.portfolioQuarters),
+        `${total(cabinet)}/${G.portfolioQuarters} quarters`),
+      objective("policy-win", "Policy win", `See a federal act on your first priority (${first ?? "none"}) enacted while you are in or support the government.`, P.flagship,
+        policyWin(game, party.id, first)),
+      objective("recession", "Steady hands", "Be in the federal government when a recession (domestic or global) starts, and still be there when it ends.", P.recession, survivedRecession(game, party.id)),
+      objective("state-foothold", "State foothold", "Sit in a state government formed during the campaign.", P.finances, stateFoothold(game, party.id)),
+      objective("double-digits", "Double digits", `Win ${Math.round(G.voteShare * 100)}% of the federal vote at an election.`, P.states, federalVote(game, party.id, G.voteShare)),
+    ];
+  }
   const spans = ledQuarters(game, party.id, FEDERAL);
   const states = statePower(game, party.id, G.stateGovernments);
   return [
@@ -170,9 +233,12 @@ export function objectivesOf(game: GameState, party: Party): Objective[] {
   ];
 }
 
-/** Manifesto priorities with a live act the party sponsored, in any legislature. */
+/** Manifesto priorities with a live act the party sponsored, or that passed while it sat in that government, in any legislature. */
 function deliveredPriorities(game: GameState, party: Party): string[] {
-  const live = game.policies.filter((p) => isLive(p, game.turn) && game.bills[p.billId]?.sponsorPartyId === party.id && game.bills[p.billId]?.kind !== "budget");
+  const inCabinet = (j: JurisdictionId, turn: number) => game.governmentHistory.some((g) => g.jurisdictionId === j && g.partyIds.includes(party.id) &&
+    g.formedTurn <= turn && (g.endedTurn ?? Infinity) > turn);
+  const live = game.policies.filter((p) => isLive(p, game.turn) && game.bills[p.billId]?.kind !== "budget" &&
+    (game.bills[p.billId]?.sponsorPartyId === party.id || inCabinet(p.jurisdictionId, p.enactedTurn)));
   return party.manifesto.priorities.filter((a) => live.some((p) => p.area === a));
 }
 

@@ -1,0 +1,58 @@
+/**
+ * The presentation layer (src/presentation): plain-language read-outs for any front end, framework-free, and
+ * kept out of the engine. Also guards the engine's own purity rules.
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { describeAction, describeEvent, turnSummary } from "../src/presentation/index.js";
+import { availableActions, partiesOf, processTurn, type GameState } from "../src/simulation/index.js";
+import { breathe, newGame } from "./helpers.js";
+
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((f) => {
+    const path = join(dir, f);
+    return statSync(path).isDirectory() ? sources(path) : path.endsWith(".ts") ? [path] : [];
+  });
+}
+
+const FORBIDDEN = [/from "react/, /from "next/, /supabase/, /from "node:/, /from "fs"/, /Math\.random/, /\bconsole\./, /\bprocess\./, /\bDate\.now/];
+
+describe("purity", () => {
+  it("keeps the engine and the presentation layer framework-free and deterministic", () => {
+    for (const file of [...sources("src/simulation"), ...sources("src/presentation")]) {
+      const text = readFileSync(file, "utf8");
+      for (const rule of FORBIDDEN) expect(rule.test(text), `${file} matches ${rule}`).toBe(false);
+    }
+  });
+
+  it("never lets the engine depend on the presentation layer", () => {
+    for (const file of sources("src/simulation")) expect(readFileSync(file, "utf8").includes("presentation/"), file).toBe(false);
+  });
+});
+
+describe("presentation", () => {
+  const clean = (text: string) => text.length > 0 && !/undefined|NaN/.test(text);
+
+  it("describes every event and action of a stretch of play, and sorts each quarter into a summary", async () => {
+    let game: GameState = newGame("presentation", { kind: "existing", partyId: "sdp" });
+    for (let q = 0; q < 16; q++) {
+      const r = processTurn(game, [], { autopilot: true });
+      game = r.state;
+      for (const e of r.record.events) expect(clean(describeEvent(game, e)), `${e.kind}: ${describeEvent(game, e)}`).toBe(true);
+      for (const o of r.record.actions) expect(clean(describeAction(game, o.action)), o.action.type).toBe(true);
+      const t = turnSummary(game, "sdp")!;
+      expect(t.turn).toBe(game.turn);
+      expect(t.own.length).toBe(r.record.actions.filter((o) => o.action.partyId === "sdp").length);
+      expect(t.others.reduce((n, o) => n + o.actions.length, 0)).toBe(r.record.actions.filter((o) => o.action.partyId !== "sdp" && o.status === "applied").length);
+      expect(t.home.length + t.states.length + t.abroad.length).toBeLessThanOrEqual(r.record.events.length);
+      await breathe();
+    }
+    expect(turnSummary(game, "sdp", game.turn + 1)).toBeNull();
+  }, 60_000);
+
+  it("describes every option the catalogue offers", () => {
+    const game = newGame("presentation", { kind: "existing", partyId: "sdp" });
+    for (const p of partiesOf(game)) for (const o of availableActions(game, p.id)) expect(clean(describeAction(game, o.action)), o.key).toBe(true);
+  });
+});

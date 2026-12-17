@@ -89,7 +89,7 @@ export { mediaProfile, newsOf, politicalReport, recentNews, type MediaProfile, t
 export { dhondt } from "./modules/elections/apportionment.js";
 export { processTurn, processTurns, npcActions, humanParties, PHASES, type TurnResult, type TurnOptions } from "./turn/processTurn.js";
 export { checkInvariants } from "./invariants.js";
-export { serializeGame, deserializeGame } from "./persistence/save.js";
+export { serializeGame, deserializeGame, SaveError, type SaveErrorCode } from "./persistence/save.js";
 export { turnToDate } from "./core/calendar.js";
 export { streamFor } from "./core/rng.js";
 export {
@@ -108,9 +108,12 @@ export { foreignActionProblem, foreignDecisions } from "./modules/international/
 export { issueMatch, issuesIn, positionsIn, brandOf, policyShares, currentPolicyShares, appealShift, appealBaseline, predictedGain, anchorsWithNewParty } from "./modules/opinion/appeal.js";
 export { positionProblem, positionOutcome, candidateMoves, positionValue, flipCost, factionReaction, movedIdeology, emphasisedPriorities, MAX_PRIORITIES, type PositionMove, type PositionOutcome } from "./modules/parties/positioning.js";
 export { CREDIT_RATINGS, confidenceTarget, creditRating, federalMarketRate, nextRating, panicPremium, rolloverRate, type CreditRating } from "./modules/economy/markets.js";
-export { campaignOver, legacyOf, objectivesOf, ratingFor, type Legacy, type Objective } from "./modules/goals/goals.js";
+export { campaignOver, isMinorParty, legacyOf, objectivesOf, openingFederalSeats, ratingFor, type Legacy, type Objective } from "./modules/goals/goals.js";
 export { inequalityIndex } from "./modules/demographics/inequality.js";
 export { migrationPolicy, netMigration } from "./modules/demographics/update.js";
 export { primaryDeficitToGdp } from "./modules/economy/markets.js";
 export { lean, temperamentLabel, temperamentOf, type Temperament } from "./modules/npc/strategy.js";
 export { portfolioCredit } from "./modules/opinion/update.js";
+export { availableActions, type ActionOption, type ActionCategory, type AmountRange, type ActionChoice } from "./modules/actions/catalogue.js";
+export { defaultStandingOrders, plannedCampaigns, plannedQuestions, standingActions, standingOrdersProblem, campaignUrgency } from "./modules/parties/standing.js";
+export { challengerShift, establishedIn } from "./modules/opinion/challengers.js";

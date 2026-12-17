@@ -288,7 +288,7 @@ function capitalise(s: string): string {
 
 /** News articles about one quarter, most important first. */
 export function newsOf(game: GameState, turn: number): NewsItem[] {
-  const record = game.history.find((r) => r.turn === turn);
+  const record = game.history[turn]?.turn === turn ? game.history[turn] : game.history.find((r) => r.turn === turn);
   if (!record) return [];
   const date = turnToDate(turn, game.startYear).label;
   const seen = new Set<string>();

@@ -123,6 +123,7 @@ describe("state party organisations and popularity", () => {
   it("funds state campaigns from the branch before the national party", () => {
     const g = newGame();
     g.parties.lib!.branches.northland!.cash = 100_000;
+    g.parties.lib!.standingOrders.campaign = null; // compare one hand-made campaign with none
     const spent = play(g, [{ type: "campaign", partyId: "lib", stateId: "northland", amount: 150_000 }]).state;
     const idle = play(g).state;
     expect(spent.history.at(-1)!.actions.find((o) => o.action.type === "campaign")?.status).toBe("applied");

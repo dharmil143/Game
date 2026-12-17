@@ -48,7 +48,8 @@ export function donationsFor(game: GameState, party: Party): number {
 
 /** Fundraising drives in the four quarters before `turn`. */
 function recentDrives(game: GameState, partyId: PartyId, turn: number): number {
-  return game.history.filter((r) => turn - r.turn <= 4 && r.actions.some((o) => o.status === "applied" && o.action.type === "fundraise" && o.action.partyId === partyId)).length;
+  // history[i] is turn i (checkInvariants): the last 6 records cover the window.
+  return game.history.slice(-6).filter((r) => turn - r.turn <= 4 && r.actions.some((o) => o.status === "applied" && o.action.type === "fundraise" && o.action.partyId === partyId)).length;
 }
 
 /** What a fundraising drive would raise now (before the cap). */
@@ -61,8 +62,9 @@ export function fundraisingYield(game: GameState, party: Party): number {
 /** Campaign spending (campaigns and criticism campaigns) by a party in a state over the last `quarters` quarters. */
 export function campaignSpent(game: GameState, partyId: PartyId, stateId: StateId, quarters = 3): number {
   let out = 0;
-  for (const r of game.history) {
-    if (game.turn - r.turn >= quarters) continue;
+  for (let i = game.history.length - 1; i >= 0; i--) {
+    const r = game.history[i]!;
+    if (game.turn - r.turn >= quarters) break; // history is in turn order, so every earlier record is older still
     for (const o of r.actions) {
       if (o.status !== "applied" || o.action.partyId !== partyId) continue;
       const a = o.action;

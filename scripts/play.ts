@@ -16,6 +16,13 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import {
   acceptCounter,
+  availableActions,
+  plannedCampaigns,
+  plannedQuestions,
+  type CampaignPlan,
+  type StandingOrders,
+  type ActionCategory,
+  type ActionOption,
   allowedPriorities,
   applyDemand,
   BILL_TEMPLATES,
@@ -42,6 +49,7 @@ import {
   positionProblem,
   movedIdeology,
   deserializeGame,
+  SaveError,
   draftTerms,
   endNegotiation,
   formationOf,
@@ -808,6 +816,59 @@ async function campaignAction(g: GameState): Promise<Action | null> {
   return { type: "campaign", partyId: me, stateId, amount: await askNumber("Amount in dollars", 1, max) };
 }
 
+function describeOrders(g: GameState, orders: StandingOrders): string {
+  const c = orders.campaign;
+  const plan = c
+    ? `campaign ${Math.round(c.share * 100)}% of national cash each quarter, keeping ${money(c.reserve)} back, in ${c.stateIds ? c.stateIds.map((s) => place(g, s)).join(", ") : "every state you contest"} (the most urgent first)${c.branches ? "; branches spend their own funds in the year before their election" : ""}`
+    : "no routine campaigning";
+  return `${plan}. Question time: ${orders.questions ? "on (ask on the government's weakest area wherever you are in opposition, when it is worth it)" : "off"}.`;
+}
+
+/** Standing orders: the routine campaigning and questions done every quarter without action slots. */
+async function standingOrdersMenu(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const party = g.parties[me]!;
+  const orders: StandingOrders = structuredClone(party.standingOrders);
+  for (;;) {
+    console.log(`\nStanding orders (free; changes apply from next quarter):\n  ${describeOrders(g, orders)}`);
+    const preview = [...(orders.questions ? plannedQuestions(g, getScenario(g.scenarioId), party, []) : []), ...(orders.campaign ? plannedCampaigns(g, party, orders.campaign, []) : [])];
+    console.log(`  If the quarter ended now, your party: ${preview.length ? preview.map((a) => describeAction(g, a)).join("; ") : "nothing"}`);
+    const c = orders.campaign;
+    const choice = await choose("Change", [
+      { label: c ? "Campaign share of national cash per quarter" : "Start campaigning every quarter", value: "share" },
+      ...(c ? [
+        { label: "Cash kept in reserve", value: "reserve" },
+        { label: c.stateIds ? "Campaign in every state you contest" : "Campaign only in chosen states", value: "states" },
+        { label: c.branches ? "Stop branches campaigning before their elections" : "Let branches campaign before their elections", value: "branches" },
+        { label: "Stop routine campaigning", value: "stop" },
+      ] : []),
+      { label: orders.questions ? "Turn question time off" : "Turn question time on", value: "questions" },
+      { label: "Queue these standing orders", value: "queue" },
+      { label: "Back", value: "back" },
+    ]);
+    if (choice === "back") return null;
+    if (choice === "queue") return { type: "setStandingOrders", partyId: me, orders };
+    const plan: CampaignPlan = orders.campaign ?? { share: PARAMS.standing.defaultShare, reserve: PARAMS.standing.defaultReserve, stateIds: null, branches: true };
+    if (choice === "share") orders.campaign = { ...plan, share: (await askNumber("Percent of national cash", 0, PARAMS.standing.maxShare * 100)) / 100 };
+    else if (choice === "reserve") orders.campaign = { ...plan, reserve: await askNumber("Reserve in dollars", 0, 100_000_000) };
+    else if (choice === "branches") orders.campaign = { ...plan, branches: !plan.branches };
+    else if (choice === "stop") orders.campaign = null;
+    else if (choice === "questions") orders.questions = !orders.questions;
+    else if (choice === "states") {
+      if (plan.stateIds) orders.campaign = { ...plan, stateIds: null };
+      else {
+        const picked: string[] = [];
+        for (;;) {
+          const s = await choose("Add a state", [...statesOf(g).filter((x) => party.branches[x.id] && !picked.includes(x.id)).map((x) => ({ label: x.name, value: x.id })), { label: picked.length ? "Done" : "Cancel", value: BACK }]);
+          if (s === BACK) break;
+          picked.push(s);
+        }
+        if (picked.length) orders.campaign = { ...plan, stateIds: picked };
+      }
+    }
+  }
+}
+
 async function organizeAction(g: GameState): Promise<Action | null> {
   const me = g.playerPartyId;
   const party = g.parties[me]!;
@@ -965,7 +1026,8 @@ async function partyMenu(g: GameState): Promise<Action | null> {
       { label: "Finances", value: "finances" },
       { label: "Organised interests: standing, money, endorsements, grievances", value: "interests" },
       { label: "Party history", value: "history" },
-      { label: "▸ Campaign in a state", value: "campaign" },
+      { label: "▸ Standing orders: routine campaigning and question time (free)", value: "standing" },
+      { label: "▸ Campaign in a state (on top of the standing plan)", value: "campaign" },
       { label: `▸ Fundraise (about ${money(Math.min(fundraisingYield(g, party), PARAMS.internal.donationCap))})`, value: "fundraise" },
       { label: "▸ Organise in a state: recruit, engage members, invest, leader's visit", value: "organize" },
       { label: party.contest ? "▸ Leadership contest: endorse a candidate" : "▸ Leadership: challenge, or stand down", value: "lead" },
@@ -995,6 +1057,7 @@ async function partyMenu(g: GameState): Promise<Action | null> {
       case "interests": console.log(renderInterests(g, me)); break;
       case "history": console.log(renderPartyHistory(g, me)); break;
       case "campaign": return campaignAction(g);
+      case "standing": return standingOrdersMenu(g);
       case "fundraise": return { type: "fundraise", partyId: me };
       case "organize": return organizeAction(g);
       case "lead": return leadershipAction(g);
@@ -1269,17 +1332,52 @@ function checkQueue(g: GameState, queued: Action[]): void {
   for (const o of outcomes) console.log(`  ${o.status === "applied" ? "✓" : "✗"} ${describeAction(g, o.action)}${o.status === "applied" ? "" : ` — would be rejected: ${o.reason}`}`);
 }
 
+const CATEGORY_LABELS: Record<ActionCategory, string> = {
+  formation: "Forming a government", government: "Running the government", budget: "The budget", legislation: "Bills, amendments and repeals",
+  voting: "Whipping votes (free)", opposition: "Holding the government to account", crisis: "Crises", federalState: "Federal-state relations",
+  foreign: "Foreign affairs", campaign: "Campaigning and positioning", party: "Your party",
+};
+
+/** Every option the engine's catalogue lists, by category: what you can do now, and why the rest is closed. */
+async function catalogueMenu(g: GameState): Promise<Action | null> {
+  const options = availableActions(g, g.playerPartyId);
+  const byCategory = new Map<ActionCategory, ActionOption[]>();
+  for (const o of options) byCategory.set(o.category, [...(byCategory.get(o.category) ?? []), o]);
+  const category = await choose<ActionCategory | null>("Everything you can do this quarter", [
+    ...[...byCategory].map(([c, list]) => ({ label: `${CATEGORY_LABELS[c]}: ${list.filter((o) => !o.problem).length} open, ${list.filter((o) => o.problem).length} closed`, value: c })),
+    { label: "Back", value: null },
+  ]);
+  if (!category) return null;
+  const list = byCategory.get(category)!;
+  const closed = new Map<string, string>();
+  for (const o of list) if (o.problem && !list.some((x) => x.group === o.group && !x.problem)) closed.set(o.group, o.problem);
+  if (closed.size) console.log(`\nClosed:\n${[...closed].map(([group, why]) => `  ${group}: ${why}`).join("\n")}`);
+  const open = list.filter((o) => !o.problem);
+  if (!open.length) return null;
+  const pick = await choose<ActionOption | null>("Queue", [
+    ...open.map((o) => ({ label: `${describeAction(g, o.action)}${o.cost === 0 ? " (free)" : o.cost > 1 ? ` (${o.cost} slots)` : ""}${o.editable || o.amounts.length || o.choices.length ? " (as drafted)" : ""}`, value: o })),
+    { label: "Back", value: null },
+  ]);
+  return pick?.action ?? null;
+}
+
 async function main(): Promise<void> {
-  let game = values.load
-    ? deserializeGame(readFileSync(values.load, "utf8"))
-    : initializeWorld({ seed: values.seed, player: await choosePlayer(values.seed) });
+  let game: GameState;
+  if (values.load) {
+    try {
+      game = deserializeGame(readFileSync(values.load, "utf8"));
+    } catch (e) {
+      console.log(e instanceof SaveError ? `Cannot load ${values.load}. ${e.message}` : `Cannot read ${values.load}: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+  } else game = initializeWorld({ seed: values.seed, player: await choosePlayer(values.seed) });
   console.log(renderOverview(game));
 
   for (;;) {
     const queued: Action[] = [];
     console.log(renderPosition(game));
     for (;;) {
-      const free = queued.filter((a) => a.type === "respondToOffer" || a.type === "setWhip" || a.type === "answerProgramme" || a.type === "answerAgreement").length;
+      const free = queued.filter((a) => a.type === "respondToOffer" || a.type === "setWhip" || a.type === "answerProgramme" || a.type === "answerAgreement" || a.type === "setStandingOrders").length;
       console.log(`\n${short(game, game.playerPartyId)} · ${game.turn === 0 ? "opening" : `turn ${game.turn}`} · queued: ${queueSummary(game, queued)}${free ? ` (+${free} free)` : ""}`);
       const fedState = federalStateOptions(game);
       const seated = seatedIn(game);
@@ -1288,6 +1386,7 @@ async function main(): Promise<void> {
         ...(unresolved(game).length ? [{ label: `Respond to a crisis or take a stand (${unresolved(game).length} running)`, value: "crisis" }] : []),
         ...(fedState.length ? [{ label: `Federal-state relations: programmes and challenges (${fedState.length} options)`, value: "fedstate" }] : []),
         { label: `Your party: leadership, factions, candidates, members, money${partyAlert(game)}`, value: "party" },
+        { label: "Everything you can do this quarter, and why the rest is closed", value: "catalogue" },
         { label: "Crises, news and public attention", value: "crises" },
         { label: "Economy, budgets, services and policies", value: "economy" },
         { label: `Foreign affairs: act abroad (federal government)${pendingForVeridia(game).some((a) => a.status === "offered") ? " ⚑ offer awaiting an answer" : ""}`, value: "foreign" },
@@ -1321,6 +1420,12 @@ async function main(): Promise<void> {
         }
       } else if (cmd === "crisis") {
         const a = await crisisAction(game);
+        if (a) {
+          queued.push(a);
+          checkQueue(game, [a]);
+        }
+      } else if (cmd === "catalogue") {
+        const a = await catalogueMenu(game);
         if (a) {
           queued.push(a);
           checkQueue(game, [a]);

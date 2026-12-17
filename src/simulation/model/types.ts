@@ -195,6 +195,30 @@ export interface Party {
   slates: Record<JurisdictionId, Slate>;
   /** Organising campaigns whose effects are still arriving. */
   initiatives: Initiative[];
+  /** Routine work the party does every quarter without spending action slots (parties/standing.ts). */
+  standingOrders: StandingOrders;
+}
+
+/**
+ * A party's standing orders: routine campaigning and question time, carried out every quarter until changed.
+ * They become ordinary campaign and askQuestion actions (marked `standing`) that use no action slots.
+ */
+export interface StandingOrders {
+  /** Campaign spending from national funds and, before their elections, from state branches. Null: none. */
+  campaign: CampaignPlan | null;
+  /** Ask questions on the government's weakest area wherever the party sits in opposition, when it is worth it. */
+  questions: boolean;
+}
+
+export interface CampaignPlan {
+  /** Share of national cash spent each quarter, 0..PARAMS.standing.maxShare. */
+  share: number;
+  /** National cash never spent by the plan, $. */
+  reserve: number;
+  /** States to campaign in (the most urgent each quarter), or null for every state the party contests. */
+  stateIds: StateId[] | null;
+  /** Whether state branches spend their own funds in the year before their state's election. */
+  branches: boolean;
 }
 
 export const OFFICIAL_POSTS = ["chair", "treasurer", "campaignDirector", "organiser"] as const;
@@ -817,7 +841,7 @@ export type Action =
   | { type: "adjustSpending"; partyId: PartyId; jurisdictionId: JurisdictionId; department: DepartmentId; change: number }
   /** Change one tax rate, percentage points. */
   | { type: "adjustTax"; partyId: PartyId; jurisdictionId: JurisdictionId; tax: TaxId; change: number }
-  | { type: "campaign"; partyId: PartyId; stateId: StateId; amount: number }
+  | { type: "campaign"; partyId: PartyId; stateId: StateId; amount: number; standing?: true }
   | { type: "fundraise"; partyId: PartyId }
   // --- Government formation and coalition management
   | { type: "proposeGovernment"; partyId: PartyId; terms: AgreementTerms }
@@ -836,7 +860,7 @@ export type Action =
   | { type: "setWhip"; partyId: PartyId; target: WhipTarget; choice: VoteChoice }
   | { type: "tableMotion"; partyId: PartyId; jurisdictionId: JurisdictionId; kind: MotionKind; area: PolicyArea | null }
   // --- Opposition and party leadership
-  | { type: "askQuestion"; partyId: PartyId; jurisdictionId: JurisdictionId; area: PolicyArea }
+  | { type: "askQuestion"; partyId: PartyId; jurisdictionId: JurisdictionId; area: PolicyArea; standing?: true }
   | { type: "scrutinizeSpending"; partyId: PartyId; jurisdictionId: JurisdictionId }
   | { type: "criticismCampaign"; partyId: PartyId; jurisdictionId: JurisdictionId; area: PolicyArea; amount: number }
   /** Appoint a shadow cabinet; null appointments means "best available for each portfolio". */
@@ -853,6 +877,7 @@ export type Action =
   /** Court an organised interest: meetings, pledges, a speech to its conference (modules/interests/). */
   | { type: "courtInterest"; partyId: PartyId; interestId: string }
   | { type: "setDiscipline"; partyId: PartyId; regime: WhipRegime }
+  | { type: "setStandingOrders"; partyId: PartyId; orders: StandingOrders }
   | { type: "reposition"; partyId: PartyId; axis: "economic" | "social"; direction: 1 | -1 }
   | { type: "emphasise"; partyId: PartyId; area: PolicyArea }
   /** Appoint the deputy leader or a party official. */
@@ -1031,7 +1056,7 @@ export interface InterestState {
   standing: Record<PartyId, number>;
 }
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;

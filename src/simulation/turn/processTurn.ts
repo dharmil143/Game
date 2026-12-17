@@ -27,8 +27,14 @@
  *     A state election's swing has national consequences (elections/consequences.ts).
  * 11. Record history.
  *
- * `processTurn` is pure: it never mutates its input and returns a new state.
+ * `processTurn` is pure: it never mutates (or freezes) its input and returns a new state. The new state shares the
+ * input's past turn records (they never change once written); everything else is a fresh copy.
+ *
+ * Standing orders (parties/standing.ts) are drawn after every party's own actions, sized to the money those leave,
+ * and validated last. A standing action that still fails is an order not carried out this quarter: it is left out
+ * of the record rather than logged as a rejection.
  */
+import { isStanding, standingActions, withoutStandingFlag } from "../modules/parties/standing.js";
 import { getScenario } from "../config/index.js";
 import { turnToDate } from "../core/calendar.js";
 import { streamFor } from "../core/rng.js";
@@ -125,8 +131,9 @@ export function processTurn(prev: GameState, playerActions: readonly Action[] = 
   const ctx = createTurnContext(prev, getScenario(prev.scenarioId), humanParties(prev, autopilot));
 
   const { own, rejected } = checkPlayerOwnership(ctx.prev, playerActions);
-  const submitted = [...own, ...npcActions(ctx.prev, autopilot)];
-  const outcomes: ActionOutcome[] = [...rejected, ...validateActions(ctx.prev, submitted)];
+  const chosen = [...own.map(withoutStandingFlag), ...npcActions(ctx.prev, autopilot)];
+  const submitted = [...chosen, ...standingActions(ctx.prev, ctx.config, chosen)];
+  const outcomes: ActionOutcome[] = [...rejected, ...validateActions(ctx.prev, submitted).filter((o) => o.status === "applied" || !isStanding(o.action))];
   for (const o of outcomes) {
     if (o.status !== "applied") continue;
     ctx.accepted.push(o.action);

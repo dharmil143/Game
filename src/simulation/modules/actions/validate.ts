@@ -33,6 +33,7 @@ import { positionProblem } from "../parties/positioning.js";
 import { packageProblem, repealProblem } from "../parliament/statute.js";
 import { selectionProblem, slateOutcome } from "../parties/candidates.js";
 import { campaignRoom } from "../parties/finance.js";
+import { standingOrdersProblem } from "../parties/standing.js";
 import { appointProblem, organizeCost, organizeProblem } from "../parties/organizing.js";
 import { must } from "../../core/math.js";
 import {
@@ -102,6 +103,7 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "negotiateFaction":
     case "courtInterest":
     case "setDiscipline":
+    case "setStandingOrders":
     case "reposition":
     case "emphasise":
     case "appointOfficial":
@@ -137,11 +139,12 @@ function spend(budget: PartyBudget, stateId: string | null, amount: number): Che
 
 type Check = string | null;
 
-const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement"]);
+const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement", "setStandingOrders"]);
 
 /** Action slots an action uses: 0 for answers and whips, bigMoveCost for big moves, otherwise 1. */
 export function actionCost(a: Action): number {
   if (FREE_ACTIONS.has(a.type)) return 0;
+  if ((a.type === "campaign" || a.type === "askQuestion") && a.standing) return 0;
   const big = (a.type === "tableMotion" && a.kind === "noConfidence") || a.type === "introduceRepeal" || a.type === "proposeAgreement" ||
     a.type === "challengeFederal" || a.type === "challengeLeader";
   return big ? PARAMS.actions.bigMoveCost : 1;
@@ -390,6 +393,8 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       return positionProblem(game, a.partyId, { kind: "reposition", axis: a.axis, direction: a.direction }) ?? once(budget, "position", "changing the party's positioning");
     case "emphasise":
       return positionProblem(game, a.partyId, { kind: "emphasise", area: a.area }) ?? once(budget, "position", "changing the party's positioning");
+    case "setStandingOrders":
+      return standingOrdersProblem(game, a.partyId, a.orders) ?? once(budget, "standing", "changing standing orders");
     case "setDiscipline":
       return (party.whipRegime === a.regime ? `the whip is already ${a.regime}` : null) ?? once(budget, "discipline", "changing discipline");
     case "appointOfficial":
@@ -435,6 +440,29 @@ export function canonicalOrder(actions: readonly Action[]): Action[] {
 }
 
 export function validateActions(game: GameState, submitted: readonly unknown[]): ActionOutcome[] {
+  return check(game, submitted).outcomes;
+}
+
+/**
+ * What a party has left after the given actions, by the validator's own accounting: national cash, branch cash
+ * and campaign room per state (only states touched so far are listed; the rest have campaignRoom). Standing
+ * orders are sized with it, so they never ask for money the party's own actions have spent.
+ */
+export function fundsLeft(game: GameState, actions: readonly Action[], partyId: PartyId): { cash: number; branchCash: Record<string, number>; campaignRoom: Record<string, number> } {
+  const budget = check(game, actions.filter((a) => a.partyId === partyId)).budgets.get(partyId) ?? newBudget(game, partyId);
+  return { cash: budget.cash, branchCash: { ...budget.branchCash }, campaignRoom: { ...budget.campaignRoom } };
+}
+
+function newBudget(game: GameState, partyId: PartyId): PartyBudget {
+  const party = game.parties[partyId];
+  return {
+    counts: new Map(), cash: party?.cash ?? 0, used: new Set(),
+    branchCash: Object.fromEntries(Object.entries(party?.branches ?? {}).map(([id, b]) => [id, b.cash])),
+    campaignRoom: {},
+  };
+}
+
+function check(game: GameState, submitted: readonly unknown[]): { outcomes: ActionOutcome[]; budgets: Map<PartyId, PartyBudget> } {
   const budgets = new Map<PartyId, PartyBudget>();
   const outcomes: ActionOutcome[] = [];
   const valid: Action[] = [];
@@ -447,12 +475,7 @@ export function validateActions(game: GameState, submitted: readonly unknown[]):
   for (const action of canonicalOrder(valid)) {
     let budget = budgets.get(action.partyId);
     if (!budget) {
-      const party = game.parties[action.partyId];
-      budget = {
-        counts: new Map(), cash: party?.cash ?? 0, used: new Set(),
-        branchCash: Object.fromEntries(Object.entries(party?.branches ?? {}).map(([id, b]) => [id, b.cash])),
-        campaignRoom: {},
-      };
+      budget = newBudget(game, action.partyId);
       budgets.set(action.partyId, budget);
     }
     const problem = checkAction(game, action, budget);
@@ -467,7 +490,7 @@ export function validateActions(game: GameState, submitted: readonly unknown[]):
       outcomes.push({ status: "applied", action });
     }
   }
-  return outcomes;
+  return { outcomes, budgets };
 }
 
 /** A player may only submit actions on behalf of their own party. */
