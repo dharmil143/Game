@@ -1,5 +1,11 @@
 import { initializeWorld, type GameState, type PlayerChoice } from "../src/simulation/index.js";
 
+/**
+ * Let the event loop turn over. Long simulations await this between quarters so that a test worker
+ * keeps answering the runner (a worker blocked for a minute times out its RPC calls).
+ */
+export const breathe = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 export function newGame(seed = "test-seed", player: PlayerChoice = { kind: "existing", partyId: "lib" }): GameState {
   return initializeWorld({ seed, player });
 }

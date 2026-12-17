@@ -10,14 +10,14 @@ import {
   total,
   type GameState,
 } from "../src/simulation/index.js";
-import { newGame } from "./helpers.js";
+import { breathe, newGame } from "./helpers.js";
 
 const QUARTERS = 120; // thirty years
 const SEEDS = ["alpha", "beta", "gamma"];
 
 interface Sample { turn: number; inflation: number; unemployment: number; debt: number; growth: number; stateDebt: number }
 
-function run(seed: string) {
+async function run(seed: string) {
   let game: GameState = newGame(seed);
   const gdp0 = nationalGdp(game);
   const samples: Sample[] = [];
@@ -45,11 +45,12 @@ function run(seed: string) {
       growth: game.economy.realGrowth,
       stateDebt: Math.max(...statesOf(game).map((s) => s.budget.debt / s.economy.gdp)),
     });
+    await breathe();
   }
   return { game, samples, problems, gdpRatio: nationalGdp(game) / gdp0 };
 }
 
-const runs = new Map(SEEDS.map((s) => [s, run(s)]));
+const runs = new Map(await Promise.all(SEEDS.map(async (s) => [s, await run(s)] as const)));
 const range = (seed: string, k: keyof Sample) => {
   const xs = runs.get(seed)!.samples.map((s) => s[k]);
   return [Math.min(...xs), Math.max(...xs)] as const;

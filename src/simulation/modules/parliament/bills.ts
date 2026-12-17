@@ -47,6 +47,7 @@ import { ideologyDistance } from "../coalition/formCoalition.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import type { StanceFn } from "./voting.js";
 import { votersView } from "./voting.js";
+import { billStake, lobby } from "../interests/stakes.js";
 
 const P = PARAMS.parliament;
 
@@ -279,7 +280,10 @@ function roleTerm(game: GameState, bill: Bill, party: Party): number {
   return term;
 }
 
-/** What a bill is worth to a party on its merits: the policy and electoral terms, without its role in parliament. */
+/**
+ * What a bill is worth to a party on its merits: the policy and electoral terms and the pull of its friendly
+ * interests (interests/stakes.ts `lobby`), without its role in parliament.
+ */
 export function billMerit(game: GameState, config: ScenarioConfig, bill: Bill): StanceFn {
   const demographics = demographicsOf(game, bill.jurisdictionId);
   const repeal = bill.repeals !== null;
@@ -289,7 +293,7 @@ export function billMerit(game: GameState, config: ScenarioConfig, bill: Bill): 
       : P.policyBase - ideologyDistance(ideology, bill.ideology) +
         (bill.kind !== "budget" && prioritiesIn(game, party.id, bill.jurisdictionId).includes(bill.area) ? P.manifestoBonus : 0);
     const electoral = bill.kind === "budget" ? 0 : (repeal ? -1 : 1) * P.electoralWeight * votersView(demographics, config.groups, party, bill.ideology);
-    return policy + electoral;
+    return policy + electoral + lobby(game, party.id, (def) => billStake(game, bill, def));
   };
 }
 

@@ -846,6 +846,8 @@ export type Action =
   | { type: "resignLeader"; partyId: PartyId }
   /** Concede to a faction: adopt its top priority, or consult it. */
   | { type: "negotiateFaction"; partyId: PartyId; factionId: string; concession: FactionConcession }
+  /** Court an organised interest: meetings, pledges, a speech to its conference (modules/interests/). */
+  | { type: "courtInterest"; partyId: PartyId; interestId: string }
   | { type: "setDiscipline"; partyId: PartyId; regime: WhipRegime }
   | { type: "reposition"; partyId: PartyId; axis: "economic" | "social"; direction: 1 | -1 }
   | { type: "emphasise"; partyId: PartyId; area: PolicyArea }
@@ -944,6 +946,8 @@ export type GameEvent =
   | { kind: "leaderResigned"; turn: number; partyId: PartyId; politicianId: PoliticianId; interimId: PoliticianId; reason: string }
   | { kind: "positioning"; turn: number; partyId: PartyId; move: "reposition" | "emphasise"; detail: string; flipped: boolean }
   | { kind: "factionDeal"; turn: number; partyId: PartyId; factionId: string; concession: FactionConcession; detail: string }
+  /** An organised interest was courted by a party, or endorsed one ahead of an election (modules/interests/). */
+  | { kind: "interest"; turn: number; interestId: string; partyId: PartyId; move: "courted" | "endorsed"; jurisdictionId: JurisdictionId | null; detail: string }
   | { kind: "candidatesSelected"; turn: number; partyId: PartyId; jurisdictionId: JurisdictionId; approach: SelectionApproach; quality: number; disputedBy: string | null; automatic: boolean }
   | { kind: "careerChange"; turn: number; partyId: PartyId; politicianId: PoliticianId; role: string; started: boolean }
   | { kind: "politicianRetired"; turn: number; partyId: PartyId; politicianId: PoliticianId; successorId: PoliticianId; reason: string }
@@ -997,7 +1001,10 @@ export interface TurnRecord {
 /** A party's income and spending in a quarter, $ (national and branches). Party money only. */
 export interface PartyLedger {
   dues: number;
+  /** Small donors (reach and credibility). */
   donations: number;
+  /** Organised interests (modules/interests/). */
+  interestDonations: number;
   fundraising: number;
   publicFunding: number;
   administration: number;
@@ -1006,7 +1013,13 @@ export interface PartyLedger {
   organising: number;
 }
 
-export const SCHEMA_VERSION = 10;
+/** An organised interest's view of the parties. */
+export interface InterestState {
+  /** −100 (enemy) .. 100 (ally), per party. Drifts to a target set by ideology and the acts a party sponsored. */
+  standing: Record<PartyId, number>;
+}
+
+export const SCHEMA_VERSION = 11;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;
@@ -1035,6 +1048,8 @@ export interface GameState {
   programmes: FederalProgramme[];
   /** Foreign countries, diplomacy and the world economy (Milestone 7). */
   world: World;
+  /** Organised interests and how each sees every party (config/interests.ts, modules/interests/). */
+  interests: Record<string, InterestState>;
   history: TurnRecord[];
 }
 

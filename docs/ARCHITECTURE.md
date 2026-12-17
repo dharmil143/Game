@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 10. Saves from earlier milestones are refused, not migrated.
+`SCHEMA_VERSION` is 11. Saves from earlier milestones are refused, not migrated.
 
 ## Layout
 
@@ -77,6 +77,8 @@ src/simulation/
                    world economy and trade (economy.ts), foreign politics (politics.ts), disputes,
                    conflicts and emergencies (geopolitics.ts), relations, agreements and acts
                    (diplomacy.ts), Veridia's validation and NPC foreign policy (actions.ts), the phase
+    interests/     organised interests (Phase 4): stakes and lobbying (stakes.ts); standing, money,
+                   endorsements, grievance and courting, and the phase (interests.ts)
     actions/       action schema, validation, application
     npc/           NPC decision-making
   turn/          turn context and pipeline (PHASES)
@@ -108,20 +110,22 @@ src/simulation/
    9. `world`: the world economy and Veridia's trade links (setting foreign demand
       growth), foreign politics, disputes and conflicts, then diplomacy (Veridia's
       acts, pending agreements and ratification, expiry, foreign decisions, relations).
-   10. `policyEffects`: enacted policies whose implementation quarter has come.
-   11. `economy`, `publicFinances`, `demographics`, `publicServices`.
-   12. `events`: new events emerge from this quarter's conditions.
-   13. `partyPolitics`: leaders' visits land, politicians retire, leadership contests
+   10. `interests`: organised interests judge the quarter's votes, sponsored bills, trade deals and sanctions;
+       standings move towards their targets; factions tied to an interest share its verdict; endorsements are announced.
+   11. `policyEffects`: enacted policies whose implementation quarter has come.
+   12. `economy`, `publicFinances`, `demographics`, `publicServices`.
+   13. `events`: new events emerge from this quarter's conditions.
+   14. `partyPolitics`: leaders' visits land, politicians retire, leadership contests
        are decided (opened last quarter), resignations and challenges take effect,
        disunity costs support and approval.
-   14. `approval`, `voteIntention`, `partyOrganizations` (state branches first, then
+   15. `approval`, `voteIntention`, `partyOrganizations` (state branches first, then
        national finances, factions, careers, credibility, relations).
-   15. `coalitionSatisfaction`: partner and support party satisfaction.
-   16. `elections`: any election due this quarter (a state branch renews its
+   16. `coalitionSatisfaction`: partner and support party satisfaction.
+   17. `elections`: any election due this quarter (a state branch renews its
        manifesto first; parties without chosen candidates get a local slate, and
        slate quality shifts support slightly). Its result ends the sitting government (caretaker) and
        starts coalition talks; a state result has national consequences.
-   17. `careers`: incompatible offices are separated, vacant posts filled, and every
+   18. `careers`: incompatible offices are separated, vacant posts filled, and every
        change of role written as a `careerChange` event.
 5. Append a `TurnRecord` (every action and its outcome, events, headline indicators).
 
@@ -588,6 +592,41 @@ budget is an annual set piece.
   `opening ratio × (1 − targetSwing × stance)` and stops there, and is shrunk until the supply vote is predicted to pass.
 - **Duplicates.** A bill identical to one introduced earlier in the same quarter (same act, or a repeal of the same act) lapses.
 - **Schema 10** adds `EnactedPolicy.delivery/endTurn/endedBy`, `Bill.repeals/budgetPackage`, the two actions and the `repealed` stage.
+
+## Organised interests (Phase 4)
+
+Six national blocs (`config/interests.ts`): the Trade Union Congress, the Business Council, the Farmers' Federation,
+the Climate Coalition, the Energy and Resources Council and the Seniors' Association. Each has a position, a stake in
+each bill template (−1..1), a stake in trade deals and in sanctions, base demographic groups, the faction types tied
+to it, quarterly funds and its own crisis. Organised interests are not demographic groups: groups vote, interests act.
+
+- **Standing (`interests/interests.ts`, stored in `GameState.interests`).** Each interest's view of each party, −100..100.
+  Each quarter `s' = s + reversion·(target − s) + events`, where
+  `target = affinity + legacy·Σ stake × place weight` over the live acts the party sponsored, and
+  `affinity = clamp(maxAffinity·(1 − distance/affinityScale), ±maxAffinity)`. Events are the party's MPs' net yes share on each
+  bill or treaty × `vote` × stake, the sponsor's `sponsor` × stake, and for the federal lead party (partners half) a trade deal
+  signed or sanctions imposed or lifted. A repeal's stake is the repealed act's, negated. A vote is forgiven within a few years;
+  a law an interest lives under is not, until it is repealed.
+- **Money (`parties/organization.ts`).** Small donors are reach-based as before (`donationsPerPoint` lowered to 20 000). On top,
+  each interest gives to the parties above `donateFloor`, weighted by `(s − floor)/(100 − floor) × (1 + access [governing])`, and spends
+  all its funds once the weights sum to 1. A small party that an interest loves can therefore out-raise its vote share.
+  Recorded as `PartyLedger.interestDonations`, inside the donation cap.
+- **Endorsements (derived).** In the `endorseWindow` quarters before an election an interest backs the party it likes most
+  there, if its standing is at least `endorseThreshold`. The endorsed party's log-odds move `endorseEffect × base share` a quarter in
+  each state (`opinion/update.ts`). New endorsements are logged as `interest` events.
+- **Pressure.** `interestGrievance = max(0, −standing of the federal lead party)` is the trigger metric of each interest's own crisis
+  (industrial action, an investment freeze, farm blockades, climate protests, energy warnings, pensioner protests), which then runs
+  through the ordinary crisis pipeline: impacts, responses, blame and news. Winning the interest back removes the pressure.
+- **Lobbying (`interests/stakes.ts`).** `lobby = lobbyWeight × Σ stake × max(0, standing)/100` is added to `billMerit` (so to bill votes
+  and to what NPC governments legislate or repeal) and to `ratificationStance`. Parties listen to their friends, which is how an
+  unpopular measure can still find a majority.
+- **Factions (C6).** Factions whose type an interest names share `factionEcho` × every standing a party wins or loses with it
+  through votes, sponsored bills, deals and sanctions. Selling out an ally provokes its wing of the party.
+- **Courting.** `courtInterest {interestId}` (once a year for each interest, a federal and party action) adds
+  `courtGain × (100 − s)/100`; interests far from it (distance > `rivalDistance`) lose `rivalCost`; tied factions share the change and
+  factions far from it lose `courtFaction`. `courtOutcome` predicts standing, money, endorsements won and faction mood for the CLI and
+  NPCs alike; an NPC courts the interest whose outcome is worth most if it is worth at least `npcCourtMin`.
+- **Schema 11** adds `GameState.interests`, `PartyLedger.interestDonations`, the `courtInterest` action and the `interest` event.
 
 ## Key decisions (and alternatives considered)
 

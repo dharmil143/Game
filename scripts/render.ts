@@ -42,6 +42,7 @@ import {
   type PartyStatus,
   type VoteResult,
 } from "../src/simulation/index.js";
+import { INTERESTS, type InterestDefinition } from "../src/simulation/config/interests.js";
 
 export const pct = (v: number, d = 1) => `${v.toFixed(d)}%`;
 export const money = (v: number): string =>
@@ -307,6 +308,13 @@ export function renderFormation(g: GameState, j: JurisdictionId): string {
   return section(`${place(g, j)}: government formation (round ${f.rounds + 1})`) + "\n" + (offers.join("\n") || "  No offers pending.");
 }
 
+/** Which organised interests back (+) or fight (−) something, e.g. "Unions ++, Business −−" (++ / −− for stakes of 0.7 or more). */
+export function interestTag(stake: (def: InterestDefinition) => number): string {
+  return INTERESTS.map((def) => ({ def, s: stake(def) })).filter((x) => x.s !== 0)
+    .sort((a, b) => Math.abs(b.s) - Math.abs(a.s) || (a.def.id < b.def.id ? -1 : 1))
+    .map(({ def, s }) => `${def.shortName} ${(s > 0 ? "+" : "−").repeat(Math.abs(s) >= 0.7 ? 2 : 1)}`).join(", ");
+}
+
 // --- Turn report ---------------------------------------------------------------------
 
 export function describeAction(g: GameState, a: ActionOutcome["action"]): string {
@@ -337,6 +345,7 @@ export function describeAction(g: GameState, a: ActionOutcome["action"]): string
     case "endorseCandidate": return `endorsed ${person(g, a.candidateId)} in the leadership contest`;
     case "resignLeader": return `the leader stood down`;
     case "negotiateFaction": return `${a.concession === "priority" ? "adopted the priority of" : "consulted"} the ${g.parties[a.partyId]?.factions.find((f) => f.id === a.factionId)?.name ?? a.factionId}`;
+    case "courtInterest": return `courted the ${INTERESTS.find((i) => i.id === a.interestId)?.name ?? a.interestId}`;
     case "setDiscipline": return `set the whip to ${a.regime}`;
     case "appointOfficial": return `appointed ${person(g, a.politicianId)} ${a.post === "deputy" ? "deputy leader" : `party ${a.post}`}`;
     case "selectCandidates": return `chose ${place(g, a.jurisdictionId)} candidates (${a.approach})`;
@@ -428,6 +437,7 @@ export function describeEvent(g: GameState, e: GameEvent): string {
       return `🗳  ${person(g, e.winnerId)} ${verdict} of the ${short(g, e.partyId)} (${shares})`;
     }
     case "leaderResigned": return `🚪 ${person(g, e.politicianId)} stands down as ${short(g, e.partyId)} leader (${e.reason}); ${person(g, e.interimId)} leads in the interim`;
+    case "interest": return `${e.move === "endorsed" ? "📣" : "🤝"} ${e.detail}`;
     case "factionDeal": return `🤝 ${short(g, e.partyId)} and the ${g.parties[e.partyId]?.factions.find((f) => f.id === e.factionId)?.name ?? e.factionId}: ${e.detail}`;
     case "candidatesSelected": {
       const disputed = e.disputedBy ? `; the ${g.parties[e.partyId]?.factions.find((f) => f.id === e.disputedBy)?.name ?? e.disputedBy} dispute the nominations` : "";

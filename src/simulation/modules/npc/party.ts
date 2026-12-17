@@ -14,7 +14,9 @@
  *    worth at least npcMinGain points of vote (parties/positioning.ts);
  *  - organising: with money to spare, invest in the weakest branch facing an
  *    election within two years, if its organisation is below 60 (engagement
- *    where members are unhappy).
+ *    where members are unhappy);
+ *  - interests: court the organised interest whose predicted outcome (courtOutcome: interest money,
+ *    endorsements won, faction mood) is worth most, if it is worth at least npcCourtMin.
  * At most one party-wide internal action a quarter, so governing and
  * opposition business keep their slots.
  */
@@ -29,6 +31,8 @@ import { appealBaseline } from "../opinion/appeal.js";
 import { selectionProblem, slateOutcome } from "../parties/candidates.js";
 import { concessionProblem, consultedRecently, factionInfluence, leadershipApproval, partyUnity, wantedPriority } from "../parties/factions.js";
 import { contestShares, resignProblem } from "../parties/leadership.js";
+import { INTERESTS } from "../../config/interests.js";
+import { courtOutcome, courtProblem } from "../interests/interests.js";
 
 const I = PARAMS.internal;
 const ORGANISING_RESERVE = 1_600_000;
@@ -124,9 +128,27 @@ function positioningDecision(game: GameState, party: Party): Action | null {
     : { type: "emphasise", partyId: party.id, area: best.move.area };
 }
 
+/**
+ * Courting: value = Δ interest money + 2 × npcCourtMin per endorsement won + 20 000 × influence-weighted
+ * faction mood; the best interest if its value reaches npcCourtMin.
+ */
+function courtingDecision(game: GameState, party: Party): Action | null {
+  const influence = factionInfluence(game, party);
+  let best: { id: string; value: number } | null = null;
+  for (const def of INTERESTS) {
+    if (courtProblem(game, party.id, def.id)) continue;
+    const o = courtOutcome(game, party.id, def.id);
+    const mood = party.factions.reduce((a, f) => a + (influence[f.id] ?? 0) * (o.satisfaction[f.id] ?? 0), 0);
+    const value = o.donations + 2 * PARAMS.interests.npcCourtMin * o.endorsements.length + 20_000 * mood;
+    if (value >= PARAMS.interests.npcCourtMin && (!best || value > best.value + 1e-9)) best = { id: def.id, value };
+  }
+  return best ? { type: "courtInterest", partyId: party.id, interestId: best.id } : null;
+}
+
 /** Internal decisions: one party-wide action at most, plus candidate selections and organising. */
 export function internalDecisions(game: GameState, party: Party): { partyWide: Action[]; local: Action[] } {
   const partyWide = [leadershipDecision(game, party) ?? factionDecision(game, party) ?? disciplineDecision(game, party) ?? positioningDecision(game, party)].filter((a): a is Action => a !== null);
   const organising = organisingDecision(game, party);
-  return { partyWide, local: [...selectionDecisions(game, party), ...(organising ? [organising] : [])] };
+  const courting = courtingDecision(game, party);
+  return { partyWide, local: [...selectionDecisions(game, party), ...(organising ? [organising] : []), ...(courting ? [courting] : [])] };
 }

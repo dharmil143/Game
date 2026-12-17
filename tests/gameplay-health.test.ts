@@ -10,7 +10,7 @@ import {
   type GameEvent, type GameState,
 } from "../src/simulation/index.js";
 import { worthToppling } from "../src/simulation/modules/npc/decide.js";
-import { newGame } from "./helpers.js";
+import { breathe, newGame } from "./helpers.js";
 
 const QUARTERS = 100;
 const SEEDS = ["h1", "h2", "h3"];
@@ -25,7 +25,7 @@ interface Run {
   defeatsRemembered: boolean[];
 }
 
-function play(seed: string): Run {
+async function play(seed: string): Promise<Run> {
   let game = newGame(seed, { kind: "existing", partyId: "sdp" });
   const events: GameEvent[] = [];
   const actions: Record<string, number> = {};
@@ -42,11 +42,12 @@ function play(seed: string): Run {
     for (const o of r.record.actions) if (o.status === "applied") actions[o.action.type] = (actions[o.action.type] ?? 0) + 1;
     for (const s of statesOf(game)) maxStateShare = Math.max(maxStateShare, ...Object.values(s.support));
     approval.push(game.federal.approval);
+    await breathe();
   }
   return { end: game, events, maxStateShare, actions, approval, defeatsRemembered };
 }
 
-const runs = new Map(SEEDS.map((seed) => [seed, play(seed)]));
+const runs = new Map(await Promise.all(SEEDS.map(async (seed) => [seed, await play(seed)] as const)));
 
 describe.each(SEEDS)("gameplay health over 25 years (%s)", (seed) => {
   const run = runs.get(seed)!;

@@ -4,7 +4,7 @@
  * vote for a party, which treats national and regional parties alike.
  *
  *   income  = (1 − branchDuesShare) × members × dues + publicFundingPerPoint × reach (pp)
- *             + donations (finance.ts; capped together with fundraising)
+ *             + donations (finance.ts) + interest money (interests/interests.ts), capped together with fundraising
  *   cost    = baseCost + costPerSeat × federal seats (paid up to the cash available)
  *   (state branches keep the rest of the dues, recruit, and pay for their assembly seats: branches.ts)
  *   factions: factions.ts; politicians: politicians/careers.ts
@@ -23,6 +23,7 @@ import { updateBranches } from "./branches.js";
 import type { TurnContext } from "../../turn/context.js";
 import { donationsFor, ledgerOf } from "./finance.js";
 import { leadershipApproval, updateFactions } from "./factions.js";
+import { interestGifts } from "../interests/interests.js";
 import { updateCareers } from "../politicians/careers.js";
 
 const P = PARAMS.parties;
@@ -58,6 +59,7 @@ export function stateReputation(game: Readonly<GameState>, partyId: PartyId): nu
 
 export function updatePartyOrganizations(ctx: TurnContext): void {
   updateBranches(ctx);
+  const gifts = interestGifts(ctx.prev as GameState);
   for (const party of partiesOf(ctx.next)) {
     for (const other of sortedKeys(party.relations)) {
       const r = party.relations[other] ?? 0;
@@ -70,15 +72,18 @@ export function updatePartyOrganizations(ctx: TurnContext): void {
 
     const dues = (1 - PARAMS.states.branchDuesShare) * membersOf(before) * P.duesPerMember;
     const publicFunding = P.publicFundingPerPoint * reach;
-    const donations = Math.max(0, Math.min(donationsFor(ctx.prev as GameState, before), I.donationCap - ledger.fundraising));
+    const room = Math.max(0, I.donationCap - ledger.fundraising);
+    const donations = Math.min(donationsFor(ctx.prev as GameState, before), room);
+    const interestDonations = Math.min(sum(Object.values(gifts[party.id] ?? {})), room - donations);
     const admin = P.baseCost;
     const seats = P.costPerSeat * (ctx.next.federal.parliament.seats[party.id] ?? 0);
-    const available = party.cash + dues + publicFunding + donations;
+    const available = party.cash + dues + publicFunding + donations + interestDonations;
     const paid = Math.min(admin + seats, available);
     party.cash = available - paid;
     ledger.dues += dues;
     ledger.publicFunding += publicFunding;
     ledger.donations += donations;
+    ledger.interestDonations += interestDonations;
     ledger.administration += paid * admin / (admin + seats);
     ledger.seatCosts += paid * seats / (admin + seats);
 

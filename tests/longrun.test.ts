@@ -9,7 +9,7 @@ import {
   type GameEvent,
   type GameState,
 } from "../src/simulation/index.js";
-import { canonical, newGame } from "./helpers.js";
+import { breathe, canonical, newGame } from "./helpers.js";
 
 const QUARTERS = 44;
 const SEEDS = ["alpha", "beta", "gamma"];
@@ -21,7 +21,7 @@ interface Run {
 }
 
 /** Run a seed on autopilot, checking invariants after every quarter. */
-function run(seed: string): Run {
+async function run(seed: string): Promise<Run> {
   let game = newGame(seed);
   const events: GameEvent[] = [];
   const violations: string[] = [];
@@ -30,11 +30,12 @@ function run(seed: string): Run {
     game = r.state;
     events.push(...r.record.events);
     violations.push(...checkInvariants(game).map((v) => `q${game.turn}: ${v}`));
+    await breathe();
   }
   return { final: game, events, violations };
 }
 
-const runs = new Map(SEEDS.map((s) => [s, run(s)]));
+const runs = new Map(await Promise.all(SEEDS.map(async (s) => [s, await run(s)] as const)));
 const all = [...runs.values()];
 const count = (kind: GameEvent["kind"]) => all.reduce((n, r) => n + r.events.filter((e) => e.kind === kind).length, 0);
 
@@ -89,8 +90,8 @@ describe(`${QUARTERS}-quarter runs on ${SEEDS.length} seeds`, () => {
     }
   });
 
-  it("is deterministic over the whole run", () => {
-    expect(canonical(run("alpha").final)).toBe(canonical(runs.get("alpha")!.final));
+  it("is deterministic over the whole run", async () => {
+    expect(canonical((await run("alpha")).final)).toBe(canonical(runs.get("alpha")!.final));
   });
 });
 

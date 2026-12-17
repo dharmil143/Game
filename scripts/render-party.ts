@@ -12,6 +12,14 @@ import {
   contestShares,
   currentAge,
   donationsFor,
+  interestDonationsFor,
+  endorsementChoice,
+  endorsementOpen,
+  interestGifts,
+  interestGrievance,
+  INTERESTS,
+  standingOf,
+  standingTarget,
   effectiveDiscipline,
   factionInfluence,
   FEDERAL,
@@ -228,17 +236,17 @@ export function renderMembership(g: GameState, partyId: string): string {
     `\nOrganising takes effect over the next ${I.initiativeQuarters} quarters: recruitment (~$${I.recruitCost} a member), engagement, investment, or a leader's visit (${money(I.visitCost)}).`;
 }
 
-const ledgerRow = (label: string, l: PartyLedger) => [label, money(l.dues), money(l.donations), money(l.fundraising), money(l.publicFunding), money(l.administration + l.seatCosts), money(l.campaigns), money(l.organising), money(ledgerIncome(l) - ledgerSpending(l))];
+const ledgerRow = (label: string, l: PartyLedger) => [label, money(l.dues), money(l.donations), money(l.interestDonations ?? 0), money(l.fundraising), money(l.publicFunding), money(l.administration + l.seatCosts), money(l.campaigns), money(l.organising), money(ledgerIncome(l) - ledgerSpending(l))];
 
 export function renderFinances(g: GameState, partyId: string): string {
   const party = partyOf(g, partyId);
-  const rows = g.history.slice(-4).map((r) => ledgerRow(date(g, r.turn), r.partyFinances?.[party.id] ?? { dues: 0, donations: 0, fundraising: 0, publicFunding: 0, administration: 0, seatCosts: 0, campaigns: 0, organising: 0 }));
+  const rows = g.history.slice(-4).map((r) => ledgerRow(date(g, r.turn), r.partyFinances?.[party.id] ?? { dues: 0, donations: 0, interestDonations: 0, fundraising: 0, publicFunding: 0, administration: 0, seatCosts: 0, campaigns: 0, organising: 0 }));
   const room = Object.keys(party.branches).sort().map((s) => `${place(g, s)} ${money(campaignRoom(g, party.id, s))}`).join(", ");
   return section(`${party.shortName}: finances`) + "\n" +
     `Cash ${money(party.cash)} nationally, ${money(Object.values(party.branches).reduce((a, b) => a + b.cash, 0))} in branches. Party money is separate from any government budget.\n` +
-    table(["Quarter", "Dues", "Donations", "Fundraising", "Public funding", "Running costs", "Campaigns", "Organising", "Net"], rows) +
-    `\nNext quarter: donations about ${money(donationsFor(g, party))}; a fundraising drive would raise about ${money(Math.min(fundraisingYield(g, party), I.donationCap))} (repeated drives raise less).` +
-    `\nDonation cap ${money(I.donationCap)} a quarter (donations and fundraising together). Campaign limit ${money(I.campaignLimitPerResident)} per resident a year in each state; room left: ${room}.`;
+    table(["Quarter", "Dues", "Small donors", "Interests", "Fundraising", "Public funding", "Running costs", "Campaigns", "Organising", "Net"], rows) +
+    `\nNext quarter: small donations about ${money(donationsFor(g, party))}, organised interests about ${money(interestDonationsFor(g, party.id))}; a fundraising drive would raise about ${money(Math.min(fundraisingYield(g, party), I.donationCap))} (repeated drives raise less).` +
+    `\nDonation cap ${money(I.donationCap)} a quarter (donations, interest money and fundraising together). Campaign limit ${money(I.campaignLimitPerResident)} per resident a year in each state; room left: ${room}.`;
 }
 
 export function renderPartyHistory(g: GameState, partyId: string): string {
@@ -252,4 +260,36 @@ export function renderPartyHistory(g: GameState, partyId: string): string {
     }
   }
   return section(`${party.shortName}: party history`) + "\n" + (lines.slice(-30).join("\n") || "  Nothing yet: the party is led as it was at the start.");
+}
+
+/**
+ * Organised interests as the party sees them: its standing with each and where it is heading, the money each
+ * gives, whom each would endorse, its grievance against the federal government, and what it wants.
+ */
+export function renderInterests(g: GameState, partyId: string): string {
+  const party = partyOf(g, partyId);
+  const gifts = interestGifts(g);
+  const rows = INTERESTS.map((def) => {
+    const s = standingOf(g, def.id, partyId);
+    const target = standingTarget(g, def, party);
+    const ranked = Object.entries(g.interests[def.id]?.standing ?? {}).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    const friend = ranked[0] ? `${short(g, ranked[0][0])} ${Math.round(ranked[0][1])}` : "—";
+    const endorse = jurisdictionIds(g).filter((j) => endorsementOpen(g, j)).map((j) => {
+      const p = endorsementChoice(g, def, j);
+      return p ? `${place(g, j)}: ${short(g, p)}` : null;
+    }).filter((x): x is string => x !== null).join(", ");
+    return [def.shortName, String(Math.round(s)), `${target >= s ? "↑" : "↓"} ${Math.round(target)}`, friend, money(gifts[partyId]?.[def.id] ?? 0), endorse || "—", String(Math.round(interestGrievance(g, def.id)))];
+  });
+  const wants = INTERESTS.map((def) => {
+    const tag = (sign: number) => Object.entries(def.stakes).filter(([, v]) => Math.sign(v) === sign).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 4).map(([id]) => id).join(", ");
+    const trade = def.trade > 0 ? "; backs trade deals" : def.trade < 0 ? "; fears trade deals" : "";
+    return `  ${def.name} (${def.description}) wants ${tag(1) || "—"}; fights ${tag(-1) || "—"}${trade}${def.sanctions < 0 ? "; dislikes sanctions" : ""}.`;
+  });
+  return section(`${party.shortName}: organised interests`) + "\n" +
+    table(["Interest", "Your standing", "Heading to", "Best friend", "Gives you /q", "Endorses (election soon)", "Grievance vs gov"], rows) +
+    `\nStanding (−100..100) drifts towards a target set by your ideology and the acts you sponsored that still stand; ` +
+    `votes, sponsored bills, trade deals, sanctions and courting move it. Interests fund parties above ${PARAMS.interests.donateFloor}, ` +
+    `endorse their favourite (at least ${PARAMS.interests.endorseThreshold}) in the ${PARAMS.interests.endorseWindow} quarters before an election, ` +
+    `and campaign against a federal government whose lead party they resent (grievance above 30). Factions tied to an interest share its verdicts.\n` +
+    wants.join("\n");
 }

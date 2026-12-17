@@ -45,10 +45,13 @@ legislature where it holds seats. That depends on your position there:
   and a shadow cabinet.
 - **Party:** campaign and fundraise; organise branches (recruitment, engagement,
   investment, leader visits); back or challenge the leader, endorse a candidate in
-  a contest, or resign; negotiate with factions; set the whip regime; appoint the
-  deputy and party officials; choose candidates before elections. Screens show
-  the party overview, leadership (national and state), politicians and careers,
-  factions, disputes, candidates, membership, finances and history. Each action
+  a contest, or resign; negotiate with factions; court an organised interest
+  (unions, business, farmers, climate groups, the energy industry, seniors); set
+  the whip regime; appoint the deputy and party officials; choose candidates
+  before elections. Screens show the party overview, leadership (national and
+  state), politicians and careers, factions, disputes, candidates, membership,
+  finances, organised interests (standing, money, endorsements, grievances) and
+  history. Each action
   shows its expected cost and consequences first.
 
 The main menu's **Economy, budgets, services and policies** item shows:
