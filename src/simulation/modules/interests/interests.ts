@@ -164,6 +164,7 @@ export function interestGrievance(game: GameState, interestId: string, j: Jurisd
 
 /** Whether a party courted this interest in the four quarters before `turn`. */
 export function courtedRecently(game: GameState, partyId: PartyId, interestId: string, turn = game.turn + 1): boolean {
+  // history[i] is turn i (checkInvariants): the last 6 records cover the window.
   return game.history.slice(-6).some((r) => turn - r.turn <= 4 && r.actions.some((o) =>
     o.status === "applied" && o.action.type === "courtInterest" && o.action.partyId === partyId && o.action.interestId === interestId));
 }

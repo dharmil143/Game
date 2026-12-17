@@ -70,6 +70,7 @@ function factionDecision(game: GameState, party: Party): Action | null {
 }
 
 function disciplineDecision(game: GameState, party: Party): Action | null {
+  // history[i] is turn i (checkInvariants): the last 4 records are the last 4 quarters.
   const rebellions = game.history.slice(-4).filter((r) => game.turn - r.turn < 4).reduce((n, r) => n + r.events.filter((e) => e.kind === "rebellion" && e.partyId === party.id).length, 0);
   const unity = partyUnity(game, party);
   const regime = unity < 35 ? "free" : rebellions >= 2 && unity >= 45 ? "strict" : rebellions === 0 || unity < 45 ? "normal" : party.whipRegime;

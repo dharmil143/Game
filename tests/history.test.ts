@@ -23,11 +23,11 @@ describe("history", () => {
     const next = processTurn(mid, [], { autopilot: true }).state;
     expect(canonical(mid)).toBe(before);
     expect(next.history).not.toBe(mid.history);
-    for (let i = 0; i < mid.history.length; i++) {
-      expect(next.history[i]).toBe(mid.history[i]);
-      expect(Object.isFrozen(next.history[i])).toBe(true);
-    }
+    for (let i = 0; i < mid.history.length; i++) expect(next.history[i]).toBe(mid.history[i]);
     expect(next.parties).not.toBe(mid.parties);
+    // processTurn changes nothing in its input, not even by freezing it: the caller may still patch its records.
+    expect(mid.history.some((r) => Object.isFrozen(r))).toBe(false);
+    expect(() => { mid.history.at(-1)!.events.push({ kind: "electionHeld", turn: 0, jurisdictionId: "federal", electionId: "patched" }); }).not.toThrow();
   });
 
   it("saves compact JSON by default, and both forms load the same game", () => {

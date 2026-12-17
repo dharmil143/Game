@@ -81,6 +81,28 @@ describe("standing orders", () => {
     expect(a.type === "campaign" && a.amount).toBeLessThanOrEqual(Math.floor(0.1 * cash));
   });
 
+  it("size the plan to what the party's own actions leave, so they never clash", () => {
+    const game = fresh();
+    const party = game.parties.sdp!;
+    party.standingOrders = { campaign: { share: 0.5, reserve: 100_000, stateIds: null, branches: true }, questions: false };
+    // Spend most of the national cash by hand in the plan's likely target and elsewhere.
+    const mine: Action[] = Object.keys(party.branches).slice(0, 3).map((stateId) => ({ type: "campaign", partyId: "sdp", stateId, amount: Math.floor(party.cash / 4) }));
+    const r = processTurn(game, mine);
+    const sdp = r.record.actions.filter((o) => o.action.partyId === "sdp" && o.action.type === "campaign");
+    expect(sdp.filter((o) => o.status === "rejected")).toEqual([]);
+    expect(r.state.parties.sdp!.cash).toBeGreaterThanOrEqual(0);
+    const spentNationally = game.parties.sdp!.cash - r.state.parties.sdp!.cash;
+    expect(spentNationally).toBeLessThanOrEqual(game.parties.sdp!.cash); // never past zero
+  });
+
+  it("are checked for consistency on every state and on load", () => {
+    const game = fresh();
+    expect(checkInvariants(game)).toEqual([]);
+    game.parties.nrp!.standingOrders = { campaign: { share: 0.9, reserve: -1, stateIds: ["atlantis", "atlantis"], branches: true }, questions: true };
+    const problems = checkInvariants(game).filter((p) => p.startsWith("nrp: standing"));
+    expect(problems.length).toBe(5); // share, reserve, listed twice, and the unknown state for each entry
+  });
+
   it("reject plans outside the rules", () => {
     const game = fresh();
     const bad = (orders: StandingOrders) => validateActions(game, [{ type: "setStandingOrders", partyId: "sdp", orders }])[0]!;

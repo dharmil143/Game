@@ -11,13 +11,17 @@
  *   national:  target = the state with the highest urgency × √population × stake that still has campaign room,
  *              urgency = 1/(1 + quarters to the state election) + 1/(1 + quarters to the federal one) (if it
  *              contests federal elections), stake = 0.5 + min(support, 0.35);
- *              amount = ⌊min(s × cash, cash − R, room − the party's other campaigning there this quarter)⌋.
- *   branches:  in each state whose election is at most `branchWindow` quarters away, a branch holding at least
- *              twice `branchReserve` spends ⌊min(branch cash − branchReserve, room)⌋ (campaigns draw on branch
- *              funds first).
+ *              amount = ⌊min(s × cash, left − R, room left)⌋, cash as the quarter opens, `left` and `room left`
+ *              after the party's own actions this quarter (validate.ts fundsLeft, the validator's own accounting).
+ *   branches:  in each state whose election is at most `branchWindow` quarters away, a branch with at least
+ *              twice `branchReserve` left spends ⌊min(branch cash left − branchReserve, room left)⌋ (campaigns draw
+ *              on branch funds first).
+ * The plan picks one target among every state (or the plan's states) the party contests now; a listed state it
+ * no longer contests is skipped. The target is the most urgent state, with no random element: parties in a
+ * similar position campaign in the same state, as voters would expect before an election.
  * Question time, in each legislature where the party sits in opposition (not supporting the government):
- *   ask on bestQuestionArea when its impact > npcQuestionThreshold × lean(1 − aggression, questionSpread),
- *   the party's own temperament, as before. The rules are the same for every party.
+ *   ask on bestQuestionArea when its impact > questionThreshold = npcQuestionThreshold × lean(1 − aggression,
+ *   questionSpread), the party's own temperament, as before. The rules are the same for every party.
  */
 import { PARAMS } from "../../config/parameters.js";
 import type { ScenarioConfig } from "../../config/schema.js";
@@ -26,6 +30,7 @@ import type { Action, CampaignPlan, GameState, Party, PartyId, StandingOrders, S
 import { contestsState, governmentOf, jurisdictionIds, legislatureOf, partiesOf } from "../../selectors.js";
 import { lean, temperamentOf } from "../npc/strategy.js";
 import { bestQuestionArea } from "../parliament/opposition.js";
+import { fundsLeft } from "../actions/validate.js";
 import { campaignRoom } from "./finance.js";
 
 const S = PARAMS.standing;
@@ -61,38 +66,42 @@ export function campaignUrgency(game: GameState, party: Party, stateId: StateId)
   return (stateUrgency + federalUrgency) * Math.sqrt(s.economy.population) * stake;
 }
 
-/** Campaign spending by the party in a state among the given actions. */
-function spentIn(actions: readonly Action[], partyId: PartyId, stateId: StateId): number {
-  return actions.reduce((sum, a) => sum + (a.partyId === partyId && a.type === "campaign" && a.stateId === stateId ? a.amount : 0), 0);
-}
-
 /** The campaign actions a plan calls for this quarter, given what the party has already submitted. */
 export function plannedCampaigns(game: GameState, party: Party, plan: CampaignPlan, submitted: readonly Action[]): Action[] {
   const out: Action[] = [];
-  const room = (stateId: StateId) => campaignRoom(game, party.id, stateId) - spentIn([...submitted, ...out], party.id, stateId);
+  const left = () => fundsLeft(game, [...submitted, ...out], party.id);
+  const roomIn = (funds: ReturnType<typeof left>, stateId: StateId) => funds.campaignRoom[stateId] ?? campaignRoom(game, party.id, stateId);
   if (plan.branches) {
     for (const stateId of sortedKeys(party.branches)) {
-      const branch = must(party.branches, stateId);
-      if (must(game.states, stateId).nextElectionTurn - game.turn > S.branchWindow || branch.cash < 2 * S.branchReserve) continue;
-      const amount = Math.floor(Math.min(branch.cash - S.branchReserve, room(stateId)));
+      if (must(game.states, stateId).nextElectionTurn - game.turn > S.branchWindow) continue;
+      const funds = left();
+      const branch = funds.branchCash[stateId] ?? 0;
+      if (branch < 2 * S.branchReserve) continue;
+      const amount = Math.floor(Math.min(branch - S.branchReserve, roomIn(funds, stateId)));
       if (amount > 0) out.push({ type: "campaign", partyId: party.id, stateId, amount, standing: true });
     }
   }
-  const candidates = (plan.stateIds ?? sortedKeys(game.states)).filter((s) => game.states[s] && contestsState(party, s) && room(s) > 0);
-  const target = candidates
+  const funds = left();
+  const target = (plan.stateIds ?? sortedKeys(game.states))
+    .filter((s) => game.states[s] && contestsState(party, s) && roomIn(funds, s) > 0)
     .map((id) => ({ id, value: campaignUrgency(game, party, id) }))
     .sort((a, b) => b.value - a.value || (a.id < b.id ? -1 : 1))[0];
   if (target) {
-    const amount = Math.floor(Math.min(plan.share * party.cash, party.cash - plan.reserve, room(target.id)));
+    const amount = Math.floor(Math.min(plan.share * party.cash, funds.cash - plan.reserve, roomIn(funds, target.id)));
     if (amount > 0) out.push({ type: "campaign", partyId: party.id, stateId: target.id, amount, standing: true });
   }
   return out;
 }
 
+/** The impact a question must clear for the party to ask it: its temperament scales the common threshold. Used by standing orders and the CLI. */
+export function questionThreshold(game: GameState, party: Party): number {
+  return PARAMS.opposition.npcQuestionThreshold * lean(1 - temperamentOf(game, party).aggression, PARAMS.strategy.questionSpread);
+}
+
 /** The questions a party's question-time order calls for this quarter. */
 export function plannedQuestions(game: GameState, config: ScenarioConfig, party: Party, submitted: readonly Action[]): Action[] {
   const out: Action[] = [];
-  const threshold = PARAMS.opposition.npcQuestionThreshold * lean(1 - temperamentOf(game, party).aggression, PARAMS.strategy.questionSpread);
+  const threshold = questionThreshold(game, party);
   for (const j of jurisdictionIds(game)) {
     const gov = governmentOf(game, j);
     if (!gov || gov.status !== "active" || gov.partyIds.includes(party.id) || gov.supportPartyIds.includes(party.id)) continue;
@@ -112,9 +121,14 @@ export function standingActions(game: GameState, config: ScenarioConfig, submitt
   ]);
 }
 
+/** Whether an action was drawn from standing orders. */
+export function isStanding(a: Action): boolean {
+  return (a.type === "campaign" || a.type === "askQuestion") && a.standing === true;
+}
+
 /** Submitted actions cannot claim to be standing orders: the flag is the engine's alone. */
 export function withoutStandingFlag(a: Action): Action {
-  if ((a.type === "campaign" || a.type === "askQuestion") && a.standing) {
+  if ((a.type === "campaign" || a.type === "askQuestion") && isStanding(a)) {
     const { standing: _, ...rest } = a;
     return rest as Action;
   }

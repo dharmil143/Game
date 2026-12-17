@@ -46,21 +46,28 @@ export interface TurnContext {
 }
 
 /**
- * A copy of the game that shares the turn records with the original. History is append-only and its records
- * never change once written, so they are frozen once and shared by the snapshot, the next state and the caller's
- * game, instead of being copied twice a quarter (the cost grew with the length of the game).
+ * A copy of the game that shares the turn records with the original. History is append-only and a record never
+ * changes once written, so the records are shared by the caller's game, the snapshot and the next state instead
+ * of being copied twice a quarter (that cost grew with the length of the game). They are not frozen, so the
+ * caller's game is left exactly as it was: no phase may write to a past record (the history tests check this).
  */
 export function cloneGame(game: GameState): GameState {
   const { history, ...rest } = game;
-  for (const record of history) deepFreeze(record);
   return { ...structuredClone(rest), history: history.slice() };
+}
+
+/** Freeze a snapshot so any write to it throws, except the shared turn records (only the snapshot's own array is frozen). */
+function freezeSnapshot(game: GameState): GameState {
+  for (const [key, value] of Object.entries(game)) if (key !== "history") deepFreeze(value);
+  Object.freeze(game.history);
+  return Object.freeze(game);
 }
 
 export function createTurnContext(prev: GameState, config: ScenarioConfig, humanPartyIds: ReadonlySet<PartyId> = new Set()): TurnContext {
   const next = cloneGame(prev);
   next.turn = prev.turn + 1;
   return {
-    prev: deepFreeze(cloneGame(prev)),
+    prev: freezeSnapshot(cloneGame(prev)),
     next,
     turn: next.turn,
     config,

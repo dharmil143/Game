@@ -23,10 +23,30 @@ import { brandOf } from "./appeal.js";
 
 const O = PARAMS.opinion;
 
-/** Whether the party governed in the jurisdiction (lead, partner or support) within the last `quarters` quarters. */
-export function establishedIn(game: GameState, partyId: PartyId, j: JurisdictionId, quarters = O.protestMemory): boolean {
-  return game.governmentHistory.some((g) => g.jurisdictionId === j && (g.endedTurn === null || game.turn - g.endedTurn < quarters) &&
-    (g.partyIds.includes(partyId) || g.supportPartyIds.includes(partyId)));
+const ESTABLISHMENT = new WeakMap<GameState, Map<JurisdictionId, Set<PartyId>>>();
+
+/**
+ * Parties that governed in each jurisdiction (lead, partner or support) within `protestMemory` quarters. One pass over
+ * the government history per snapshot (cached on the game object; the turn reads the frozen snapshot), not one per
+ * party, state and government.
+ */
+function establishment(game: GameState): Map<JurisdictionId, Set<PartyId>> {
+  const cached = ESTABLISHMENT.get(game);
+  if (cached && Object.isFrozen(game)) return cached;
+  const out = new Map<JurisdictionId, Set<PartyId>>();
+  for (const g of game.governmentHistory) {
+    if (g.endedTurn !== null && game.turn - g.endedTurn >= O.protestMemory) continue;
+    const set = out.get(g.jurisdictionId) ?? new Set<PartyId>();
+    for (const p of [...g.partyIds, ...g.supportPartyIds]) set.add(p);
+    out.set(g.jurisdictionId, set);
+  }
+  if (Object.isFrozen(game)) ESTABLISHMENT.set(game, out);
+  return out;
+}
+
+/** Whether the party governed in the jurisdiction (lead, partner or support) within the last `protestMemory` quarters. */
+export function establishedIn(game: GameState, partyId: PartyId, j: JurisdictionId): boolean {
+  return establishment(game).get(j)?.has(partyId) ?? false;
 }
 
 function protest(game: GameState, gov: Government | null, approval: number, j: JurisdictionId, partyId: PartyId): number {

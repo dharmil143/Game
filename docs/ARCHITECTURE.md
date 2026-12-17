@@ -700,9 +700,12 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   one question per quarter), so the whole queue is validated before submission. A test checks that every action the NPC playbook
   takes over 24 quarters on two seeds appears in the catalogue for that party and jurisdiction. The CLI's "Everything you can do
   this quarter" lists it by category, with the reason each closed move is closed. About 600 options and 16 ms per party.
-- **History and saves (D1).** Turn records never change once written, so `cloneGame` (turn/context.ts) freezes each record once
-  and shares it between the caller's game, the frozen snapshot and the next state; only the rest of the state is copied (twice) a
-  quarter. Readers of recent history walk back from the end and stop (`campaignSpent`, `movesOf`, fundraising and courting
+- **History and saves (D1).** Turn records never change once written, so `cloneGame` (turn/context.ts) shares them between the
+  caller's game, the frozen snapshot and the next state; only the rest of the state is copied (twice) a quarter. The records are
+  not frozen (the snapshot freezes everything else and its own history array), so `processTurn` neither mutates nor freezes its
+  input and callers may still patch a saved state's records. No phase may write to a past record; the history tests check that
+  the input is unchanged after a turn. Readers that take the last few records (`slice(-n)`) rely on `history[i]` being turn `i`,
+  which `checkInvariants` enforces. Readers of recent history walk back from the end and stop (`campaignSpent`, `movesOf`, fundraising and courting
   windows). Saves are compact JSON (`serializeGame(game, { pretty: true })` indents). Thirty years in, a quarter takes 70–100 ms
   (it was about 120) outside coalition talks, and a save is about 4.5–5 MB (it was 8). Nothing was dropped from the record: careers and
   news still read the full history.
@@ -712,6 +715,11 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   turns them into ordinary campaign and question actions marked `standing` (validated, spent and recorded like any other, using
   no slots; submitted actions cannot carry the flag). NPCs keep their plan in line with their temperament and no longer spend
   slots on either; hand-made campaigns and questions still work, and a hand-made question replaces the standing one there.
+  Plans are sized after the party's own actions with the validator's accounting (`fundsLeft`: cash, branch cash, campaign room
+  left), and a standing action that still fails is simply not carried out that quarter (left out of the record, not logged as
+  a rejection). `checkInvariants` checks every plan's share, reserve and states. Intended change: the NPC campaign target used
+  to carry a ±10% random jitter; the plan's target is deterministic (the most urgent state), so parties in a similar position
+  now campaign in the same state in the same quarter.
 - **Small national parties (opinion/challengers.ts, goals/goals.ts).** Money drove the small parties down: campaigns compound
   the big parties' cash. Two money-free paths now act through log-odds: protest against unpopular governments (larger for
   parties ideologically far from the government, none for parties that governed there in the last four years) and ownership of
@@ -802,7 +810,10 @@ Each module's header comment gives its equations, and every coefficient is in
   follow changes in approval, campaigns add `c·room·√($ per resident)` with
   `room = 1 − ln(support/baseline)⁺/liftCap` (campaigns persuade the persuadable),
   credibility adds `0.02·(c − 50)/50`, parliamentary votes and scrutiny shift
-  support, and support reverts to a baseline that drifts towards current support
+  support, challengers gain `protestEffect·max(0, protestApproval − A)/protestApproval·min(1, distance/2)`
+  from each government they are outside (none if they governed there within `protestMemory` quarters) and
+  `ownershipEffect·severity·attention/100` for each running crisis in an area they own (opinion/challengers.ts),
+  and support reverts to a baseline that drifts towards current support
   and is pulled towards the state's structural support
   (`b' ∝ b^(1−d−s)·current^d·structural^s`), so a sustained lead shifts the
   normal vote partly but cannot ratchet without limit.

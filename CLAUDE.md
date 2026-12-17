@@ -16,6 +16,6 @@
 - Party internals: anything that changes politicians must replace `game.politicians` (derived groupings are cached per record). Party money never touches government budgets.
 - Front ends list moves with `availableActions` (the catalogue only proposes; `validateActions` decides) and show text from `src/presentation` (framework-free, never imported by the engine).
 - Routine campaigning and question time are standing orders (`parties/standing.ts`); the `standing` flag on an action is the engine's alone.
-- History records are frozen and shared between quarters: never mutate a past `TurnRecord`.
+- History records are shared between quarters (not copied, not frozen): never write to a past `TurnRecord` in the engine.
 - Before finishing: `npm run typecheck && npm test`. `checkInvariants` must stay empty.
 - See `docs/ARCHITECTURE.md` for the pipeline, equations and decisions.

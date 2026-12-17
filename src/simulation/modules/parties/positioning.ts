@@ -39,7 +39,7 @@ function movesOf(game: GameState, partyId: PartyId): Array<{ turn: number; move:
       if (o.action.type === "reposition") out.push({ turn: r.turn, move: { kind: "reposition", axis: o.action.axis, direction: o.action.direction } });
       else if (o.action.type === "emphasise") out.push({ turn: r.turn, move: { kind: "emphasise", area: o.action.area } });
     }
-    if (game.turn - r.turn > Math.max(X.cooldown, X.flipWindow)) break;
+    if (game.turn - r.turn > Math.max(X.cooldown, X.flipWindow)) break; // history is in turn order
   }
   return out;
 }
