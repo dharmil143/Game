@@ -33,7 +33,7 @@ import {
   type StateId,
 } from "../../model/types.js";
 import { governmentOf, jurisdictionIds, legislatureOf, partiesOf, statesOf } from "../../selectors.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { portfoliosFor } from "../../config/powers.js";
 import type { TurnContext } from "../../turn/context.js";
 import { recruitPolitician } from "./generate.js";

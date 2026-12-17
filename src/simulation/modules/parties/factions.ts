@@ -26,7 +26,7 @@ import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
 import { FEDERAL, type Faction, type FactionConcession, type GameState, type Ideology, type Party, type PartyId, type PolicyArea } from "../../model/types.js";
 import { governmentOf, ideologicalCentre, jurisdictionIds } from "../../selectors.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { membersOfParty } from "../politicians/careers.js";
 
 const I = PARAMS.internal;

@@ -30,7 +30,7 @@ import type { DemographicGroup } from "../../config/schema.js";
 import { clamp, must, normalize, sortedKeys, sum } from "../../core/math.js";
 import type { GameState, Ideology, Party, PartyId, PolicyArea, StateId } from "../../model/types.js";
 import { prioritiesIn, statesOf } from "../../selectors.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 
 const A = PARAMS.appeal;
 

@@ -216,9 +216,18 @@ export const WorldConfigSchema = z
     for (const d of w.disputes) for (const c of d.countries) if (!ids.has(c)) issue(`dispute: unknown country ${c}`);
   });
 
+export const PollsterSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Sampling error, log-odds. */
+  sd: z.number().nonnegative(),
+});
+
 export const ScenarioSchema = z
   .object({
     country: CountryConfigSchema,
+    /** Polling firms. Each has a house effect drawn once per game (selectors.ts pollsOf). */
+    pollsters: z.array(PollsterSchema).min(1).default([{ id: "poll", name: "Opinion poll", sd: 0.05 }]),
     groups: z.array(DemographicGroupSchema).min(1),
     states: z.array(StateConfigSchema).min(1),
     parties: z.array(PartyConfigSchema).min(2),

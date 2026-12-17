@@ -8,11 +8,11 @@ export { NewPartySchema, type NewPartyInput } from "./modules/parties/createPart
 export { ActionSchema } from "./modules/actions/schema.js";
 export { validateActions } from "./modules/actions/validate.js";
 export { decideForParty } from "./modules/npc/decide.js";
-export { formCoalition, coalitionSeats, ideologyDistance } from "./modules/coalition/formCoalition.js";
+export { ideologyDistance } from "./core/ideology.js";
 export { draftTerms, validateTerms, responsibilities, allowedPriorities, ministerPool, headIdFor, portfolioCount } from "./modules/coalition/agreement.js";
 export {
-  assessTerms, assessAll, applyDemand, counterProposal, startNegotiation, responses, acceptCounter, endNegotiation,
-  type Assessment, type Demand, type NegotiationSession,
+  assessTerms, assessAll, applyDemand, counterProposal, readAssessment, startNegotiation, responses, acceptCounter, endNegotiation,
+  type Assessment, type Demand, type NegotiationSession, type Reading,
 } from "./modules/coalition/negotiation.js";
 export { bestProposal, investitureVote, investitureThreshold, toleranceStance, confidenceSeats } from "./modules/coalition/formation.js";
 export { responsibleMinister, billStance, billMerit, createBill, createBudgetBill, createRepealBill, amendedBill, packageEffects, packageStance, packageDirection } from "./modules/parliament/bills.js";
@@ -83,7 +83,7 @@ export { effectiveDiscipline } from "./modules/parliament/voting.js";
 export { messageFactor, persuadable } from "./modules/opinion/update.js";
 export { factionResistance } from "./modules/coalition/negotiation.js";
 export { internalDecisions, selectionValue } from "./modules/npc/party.js";
-export { actionJurisdiction, actionLimit } from "./modules/actions/validate.js";
+export { actionCost, actionJurisdiction, actionLimit } from "./modules/actions/validate.js";
 export { crisisDecisions } from "./modules/events/npc.js";
 export { mediaProfile, newsOf, politicalReport, recentNews, type MediaProfile, type NewsItem } from "./modules/events/news.js";
 export { dhondt } from "./modules/elections/apportionment.js";
@@ -99,7 +99,7 @@ export {
   customsPreference, aidPaid, duesPaid, foreignAffairsPerformance, aidRoom, type CountryProfile, type TradeFlow,
 } from "./modules/international/world.js";
 export {
-  relationsBase as foreignRelationsBase, assessAgreement, agreementVerdicts, agreementAccepted, ratificationStance, ratificationVote,
+  foreignRelationsBase, assessAgreement, agreementVerdicts, agreementAccepted, ratificationStance, ratificationVote,
   draftAgreement, actProblem, foreignPolicyChoice, actOf, actionOf, type AgreementDraft, type AgreementAssessment, type ForeignAct,
 } from "./modules/international/diplomacy.js";
 export { commodityPremium, worldImpulse, importAccessGrowth, worldInflation } from "./modules/international/economy.js";
@@ -112,3 +112,5 @@ export { campaignOver, legacyOf, objectivesOf, ratingFor, type Legacy, type Obje
 export { inequalityIndex } from "./modules/demographics/inequality.js";
 export { migrationPolicy, netMigration } from "./modules/demographics/update.js";
 export { primaryDeficitToGdp } from "./modules/economy/markets.js";
+export { lean, temperamentLabel, temperamentOf, type Temperament } from "./modules/npc/strategy.js";
+export { portfolioCredit } from "./modules/opinion/update.js";

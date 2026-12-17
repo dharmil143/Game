@@ -43,7 +43,7 @@ import {
   partiesOf,
   statesIn,
   statesOf,
-  supportIn,
+  pollIn,
 } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 import { stateConfigOf } from "../economy/update.js";
@@ -211,7 +211,7 @@ export function readMetric(game: GameState, config: ScenarioConfig, events: read
     }
     case "pollSlump":
       return place.subjectPartyId
-        ? { value: (lastElectionShare(game, place.subjectPartyId, place.jurisdictionId) - supportIn(game, place.subjectPartyId, place.jurisdictionId)) * 100 }
+        ? { value: (lastElectionShare(game, place.subjectPartyId, place.jurisdictionId) - pollIn(game, place.subjectPartyId, place.jurisdictionId)) * 100 }
         : { value: Number.NaN };
   }
 }

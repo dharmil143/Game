@@ -107,7 +107,7 @@ function blocTension(game: GameState, config: ScenarioConfig, a: CountryId, b: C
 }
 
 /** The level a pair's relations drift towards (see header). */
-export function relationsBase(game: GameState, config: ScenarioConfig, a: CountryId, b: CountryId): number {
+export function foreignRelationsBase(game: GameState, config: ScenarioConfig, a: CountryId, b: CountryId): number {
   const pa = profileOf(game, config, a);
   const pb = profileOf(game, config, b);
   const distance = Math.hypot(pa.ideology.economic - pb.ideology.economic, pa.ideology.social - pb.ideology.social);
@@ -147,7 +147,7 @@ function updateRelations(ctx: TurnContext): void {
         if (left > 0.01) ctx.next.world.talks[key] = left;
         else delete ctx.next.world.talks[key];
       }
-      r.relations = clamp(r.relations + W.relationsReversion * (relationsBase(prev, ctx.config, a, b) - before.relations) + gain, -100, 100);
+      r.relations = clamp(r.relations + W.relationsReversion * (foreignRelationsBase(prev, ctx.config, a, b) - before.relations) + gain, -100, 100);
       const kept = prev.world.agreements.filter((x) => x.status === "active" && x.parties.includes(a) && x.parties.includes(b)).length;
       r.trust = clamp(r.trust + W.trustReversion * (50 + before.relations / 2 - before.trust) + W.keptTrust * kept, 0, 100);
     }

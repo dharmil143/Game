@@ -22,6 +22,11 @@ import {
   nationalOutputGap,
   nationalPopulation,
   nationalSupport,
+  pollAverage,
+  temperamentLabel,
+  temperamentOf,
+  pollIn,
+  pollsOf,
   nationalUnemployment,
   nextElectionOf,
   officialOpposition,
@@ -177,12 +182,13 @@ export function renderGovernment(g: GameState, j: JurisdictionId): string {
 }
 
 export function renderParties(g: GameState, before?: IndicatorSnapshot): string {
-  const support = nationalSupport(g);
+  const support = pollAverage(g, "federal");
+  const polls = pollsOf(g, "federal");
   const rows = partiesOf(g).map((p) => {
     const led = jurisdictionIds(g).filter((j) => j !== "federal" && partyStatus(g, p.id, j) === "governing").length;
     const share = support[p.id];
-    const was = before?.nationalSupport[p.id];
-    const shareText = share === undefined ? "—" : was === undefined ? pct(share * 100) : `${pct(was * 100)} → ${pct(share * 100)}`;
+    const range = polls.map((x) => (x.shares[p.id] ?? 0) * 100);
+    const shareText = share === undefined ? "—" : `${pct(share * 100)} (${Math.min(...range).toFixed(0)}–${Math.max(...range).toFixed(0)})`;
     return [
       `${p.id === g.playerPartyId ? "▶ " : "  "}${p.shortName} ${p.name}`,
       shareText,
@@ -191,9 +197,10 @@ export function renderParties(g: GameState, before?: IndicatorSnapshot): string 
       String(led),
       String(Math.round(p.credibility)),
       money(p.cash),
+      temperamentLabel(temperamentOf(g, p)),
     ];
   });
-  return section("Parties") + "\n" + table(["Party", "National poll", "Fed. seats", "Federal status", "States led", "Credibility", "Cash"], rows);
+  return section("Parties") + "\n" + table(["Party", "Poll average (range)", "Fed. seats", "Federal status", "States led", "Credibility", "Cash", "Style (from ideology, leader, size and polls)"], rows, [0, 7]);
 }
 
 export function renderStates(g: GameState): string {
@@ -221,7 +228,7 @@ export function renderPlayerStatus(g: GameState): string {
   const rows = jurisdictionIds(g).map((j) => {
     const leg = legislatureOf(g, j);
     const contested = j === "federal" ? p.contestsFederalElections : p.scope === "national" || p.homeStateId === j;
-    return [place(g, j), statusLabel(g, p.id, j), `${leg.seats[p.id] ?? 0}/${leg.totalSeats}`, contested ? pct(supportIn(g, p.id, j) * 100) : "—"];
+    return [place(g, j), statusLabel(g, p.id, j), `${leg.seats[p.id] ?? 0}/${leg.totalSeats}`, contested ? pct(pollIn(g, p.id, j) * 100) : "—"];
   });
   const factions = p.factions.map((f) => `${f.name} ${Math.round(f.strength * 100)}% (mood ${Math.round(f.satisfaction)})`).join(", ");
   const shadow = p.shadowCabinets.federal;
@@ -291,10 +298,15 @@ export function renderTerms(g: GameState, t: AgreementTerms): string {
     `\n  Duration: ${t.durationQuarters} quarters`;
 }
 
-export function renderAssessment(g: GameState, a: Assessment): string {
-  const verdict = a.accepts ? "ACCEPTS" : "REFUSES";
+export function renderAssessment(g: GameState, a: Assessment & { spread?: number }): string {
   const reasons = a.reasons.length ? ` — ${a.reasons.slice(0, 2).join("; ")}` : "";
-  return `  ${short(g, a.partyId)} (${a.role}): ${verdict} (value ${a.value.toFixed(2)} vs ${a.reservation.toFixed(2)} needed)${reasons}`;
+  const margin = a.value - a.reservation;
+  const spread = a.spread ?? 0;
+  if (spread === 0) return `  ${short(g, a.partyId)} (${a.role}): ${a.accepts ? "ACCEPTS" : "REFUSES"} (value ${a.value.toFixed(2)} vs ${a.reservation.toFixed(2)} needed)${reasons}`;
+  // Someone else's verdict: your reading of it, as a likely range.
+  const vetoed = a.reasons[0]?.startsWith("refuses to work with") ?? false;
+  const verdict = vetoed ? "WILL REFUSE" : margin > spread ? "LIKELY ACCEPTS" : margin < -spread ? "LIKELY REFUSES" : "UNCERTAIN";
+  return `  ${short(g, a.partyId)} (${a.role}): ${verdict} (your read: margin ${margin >= 0 ? "+" : ""}${margin.toFixed(2)} ± ${spread.toFixed(2)})${reasons}`;
 }
 
 export function renderFormation(g: GameState, j: JurisdictionId): string {

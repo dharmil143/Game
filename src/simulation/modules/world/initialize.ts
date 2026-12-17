@@ -44,7 +44,7 @@ import {
   type StateId,
 } from "../../model/types.js";
 import { indicatorSnapshot, nationalSupport, partiesOf, statesOf } from "../../selectors.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { openingExportShare, stateConfigOf, stateInterestRate, targetPolicyRate } from "../economy/update.js";
 import { federalAccounts, governmentPurchases, revenueRatio, stateAccounts } from "../economy/fiscal.js";
 import { serviceFunding, settledSatisfaction } from "../services/update.js";

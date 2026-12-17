@@ -18,7 +18,7 @@ import type { DemographicGroup } from "../../config/schema.js";
 import { clamp, sortedKeys } from "../../core/math.js";
 import type { Ideology, JurisdictionId, Party, PartyId, PartyVote, VoteChoice, VoteResult, GameState } from "../../model/types.js";
 import { legislatureOf } from "../../selectors.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 
 export type StanceFn = (party: Party, ideology: Ideology) => number;
 

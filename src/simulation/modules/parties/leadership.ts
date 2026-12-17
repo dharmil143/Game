@@ -29,7 +29,7 @@ import { clamp, must, sortedKeys } from "../../core/math.js";
 import type { GameState, Party, PartyId, Politician, PoliticianId } from "../../model/types.js";
 import { contestsState, governmentOf, jurisdictionIds, partiesOf, statesOf } from "../../selectors.js";
 import { addSupport, type TurnContext } from "../../turn/context.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { headIdFor } from "../coalition/agreement.js";
 import { eligibleFor, isActive, vacateOffices, setStateLeader, currentAge, retire } from "../politicians/careers.js";
 import { factionInfluence, leaderSupport, leadershipApproval } from "./factions.js";

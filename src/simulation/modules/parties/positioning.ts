@@ -18,7 +18,7 @@ import { PARAMS } from "../../config/parameters.js";
 import type { DemographicGroup } from "../../config/schema.js";
 import { clamp, must } from "../../core/math.js";
 import type { GameState, Ideology, Party, PartyId, PolicyArea } from "../../model/types.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { appealBaseline, brandOf, predictedGain, type AppealBaseline } from "../opinion/appeal.js";
 import { factionInfluence, priorityMatch } from "./factions.js";
 

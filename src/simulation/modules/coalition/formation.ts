@@ -47,8 +47,8 @@ import { installGovernment, signAgreement } from "../government/formGovernment.j
 import { honeymoon } from "../elections/applyResult.js";
 import { conductVote, type StanceFn } from "../parliament/voting.js";
 import { agreementId, draftTerms, validateTerms } from "./agreement.js";
-import { ideologyDistance } from "./formCoalition.js";
-import { assessTerms, counterProposal } from "./negotiation.js";
+import { ideologyDistance } from "../../core/ideology.js";
+import { assessTerms, counterProposal, readAssessment } from "./negotiation.js";
 
 const C = PARAMS.confidence;
 const MAX_PARTNERS = 3;
@@ -111,12 +111,17 @@ function subsets<T>(items: readonly T[], maxSize: number): T[][] {
   return out;
 }
 
+/** Whether the formateur expects a partner to accept: its reading of the partner (readAssessment), or the truth when exact. */
+function predictAccepts(game: GameState, terms: AgreementTerms, partyId: PartyId, exact: boolean): boolean {
+  return exact ? assessTerms(game, terms, partyId).accepts : readAssessment(game, terms.formateurId, terms, partyId).accepts;
+}
+
 /** Make every partner's demands part of the terms, if that brings them on board. */
-function accommodate(game: GameState, terms: AgreementTerms): AgreementTerms {
+function accommodate(game: GameState, terms: AgreementTerms, exact: boolean): AgreementTerms {
   let current = terms;
   for (let round = 0; round < 2; round++) {
     for (const p of [...current.governingPartyIds.slice(1), ...current.supportPartyIds]) {
-      if (assessTerms(game, current, p).accepts) continue;
+      if (predictAccepts(game, current, p, exact)) continue;
       const counter = counterProposal(game, current, p);
       if (counter) current = counter;
     }
@@ -131,9 +136,11 @@ function accommodate(game: GameState, terms: AgreementTerms): AgreementTerms {
  * optional support party for minority arrangements, leaving out parties that
  * have already rebuffed this formateur in the current talks (so a party that
  * declines, or a human who does not answer, is not courted with the same
- * offer round after round). Null if none exists.
+ * offer round after round). Partners' answers are predicted from the formateur's reading of them
+ * (readAssessment), so a proposal can be refused; `exact` (the opening government only) uses the truth.
+ * Null if none exists.
  */
-export function bestProposal(game: GameState, j: JurisdictionId, formateurId: PartyId): AgreementTerms | null {
+export function bestProposal(game: GameState, j: JurisdictionId, formateurId: PartyId, exact = false): AgreementTerms | null {
   const leg = legislatureOf(game, j);
   const formateur = game.parties[formateurId];
   if (!formateur || (leg.seats[formateurId] ?? 0) === 0) return null;
@@ -154,11 +161,11 @@ export function bestProposal(game: GameState, j: JurisdictionId, formateurId: Pa
     if (govSeats >= leg.majority && !minimal) continue;
     const supportOptions: PartyId[][] = govSeats >= leg.majority ? [[]] : [[], ...near.filter((p) => !partners.includes(p)).map((p) => [p])];
     for (const support of supportOptions) {
-      const terms = accommodate(game, draftTerms(game, j, formateurId, partners, support));
+      const terms = accommodate(game, draftTerms(game, j, formateurId, partners, support), exact);
       if (validateTerms(game, terms, "draft")) continue;
       const own = assessTerms(game, terms, formateurId);
       if (!own.accepts) continue;
-      if (![...terms.governingPartyIds.slice(1), ...terms.supportPartyIds].every((p) => assessTerms(game, terms, p).accepts)) continue;
+      if (![...terms.governingPartyIds.slice(1), ...terms.supportPartyIds].every((p) => predictAccepts(game, terms, p, exact))) continue;
       if (!investitureVote(game, terms, game.turn).passed) continue;
       const score = own.value;
       const key = [...terms.governingPartyIds, "|", ...terms.supportPartyIds].join(",");
@@ -297,7 +304,7 @@ export function formGovernmentNow(game: GameState, j: JurisdictionId, turn: numb
   const order = sortedKeys(leg.seats).filter((p) => (leg.seats[p] ?? 0) > 0)
     .sort((a, b) => (leg.seats[b] ?? 0) - (leg.seats[a] ?? 0) || (a < b ? -1 : 1));
   for (const formateur of order) {
-    const terms = bestProposal(game, j, formateur);
+    const terms = bestProposal(game, j, formateur, true);
     if (terms && investitureVote(game, terms, turn).passed) return installGovernment(game, terms, turn).event;
   }
   const largest = order[0];

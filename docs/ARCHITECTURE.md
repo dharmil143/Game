@@ -48,7 +48,7 @@ A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the c
 
 ```
 src/simulation/
-  core/          rng (keyed streams), math (normalise, largest remainder, logit shift), calendar
+  core/          rng (keyed streams), math (normalise, largest remainder, logit shift), calendar, ideology distance
   config/        Zod schemas, Veridia scenario, powers and portfolios, bill templates, PARAMS (coefficients)
   model/         domain types
   modules/
@@ -59,7 +59,7 @@ src/simulation/
     elections/     D'Hondt, election engine, applying results, scheduling
     coalition/     agreements (terms, validation), negotiation (assessTerms, demands),
                    formation (proposals, investiture), stability (satisfaction, withdrawal,
-                   renegotiation); formCoalition.ts keeps the Milestone 1 scorer and helpers
+                   renegotiation)
     government/    installing and ending governments, cabinets, government history
     parliament/    voting and dissent, bills and amendments, the legislative process,
                    motions (confidence, opposition, inquiries), opposition scrutiny
@@ -82,7 +82,7 @@ src/simulation/
     interests/     organised interests (Phase 4): stakes and lobbying (stakes.ts); standing, money,
                    endorsements, grievance and courting, and the phase (interests.ts)
     actions/       action schema, validation, application
-    npc/           NPC decision-making
+    npc/           NPC decision-making (decide.ts, party.ts) and each party's derived temperament (strategy.ts)
   turn/          turn context and pipeline (PHASES)
   persistence/   serialise / deserialise with checks
   selectors.ts   derived values
@@ -657,6 +657,34 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   shows the rivals' scoreboard), and nothing in the engine or the NPCs reads the score.
 - **Schema 12** adds `NationalEconomy.marketConfidence/creditRating`, the `creditRating` event and the
   `primaryDeficitToGdp`/`marketConfidence`/`inequality` indicators. `checkInvariants` checks confidence and the rating.
+
+## Gameplay refinement and NPC diversity (Phase 6)
+
+- **Polls parties act on (`selectors.ts` `pollsOf`/`pollAverage`/`pollIn`; firms in `config/veridia.ts`).** Three fictional firms
+  publish each quarter: `poll ∝ v × exp(house + industry + ε)`. House effects are fixed for the game and centred across firms;
+  the industry miss is shared by every firm, zero at each election (pollsters recalibrate on the result) and grows over
+  `pollMissQuarters`. The poll average, not true intention, drives every strategic reading: coalition leverage (`assessTerms`),
+  no-confidence stances, toppling, partners' satisfaction and the leadership-slump trigger. The CLI shows the same polls and
+  never the true figures, so everyone, the player included, can be surprised by an election. Averages are cached on frozen
+  snapshots (ctx.prev), and the noise factors are memoised by (seed, turn, cycle, jurisdiction).
+- **Temperament (`npc/strategy.ts`, derived).** Aggression, risk and thrift come from each party's ideology, leader (ambition,
+  integrity, competence), size and polling against its last result. They scale the NPC thresholds through `lean(t, spread)`:
+  questions, scrutiny and amendments (aggression), toppling, repositioning and walking out of a coalition (risk), and cash
+  reserves and campaign pace (thrift). The rules are the same for every party; only the inputs differ, so a new leader brings
+  a new style. The CLI's parties table shows each party's style.
+- **Reading other parties in talks (C1, `readAssessment`).** A formateur and the CLI see another party's verdict as the true margin
+  plus a misreading `N(0, σ)`, fixed for the talks, with `σ = readSd × clamp(1 − relation/150, 0.4, 1.5) / (1 + readLearning × rounds)`.
+  `bestProposal` proposes what it expects partners to accept; partners decide with `assessTerms`, so offers can be refused and the
+  CLI shows "likely accepts ± spread" instead of exact scores. The opening government (before play) uses the truth.
+- **Big moves (C3, `actionCost`).** A no-confidence motion, a repeal bill, a treaty proposal, a challenge to the federation and a
+  leadership challenge use `bigMoveCost` (2) action slots, in validation, NPC planning and the CLI queue alike.
+- **Junior partners (C5, `opinion/update.ts` `portfolioCredit`).** Each junior partner's log-odds in a state move by
+  `portfolioCredit × Σ salience_s(a) × performance(a)` over the areas of the portfolios it holds, so a well-run ministry pays and
+  partners no longer only share the government's losses.
+- **Scenario (D3).** `npm run scenario` adapts: if the SDP cannot form or carry a government after the election it goes straight to
+  opposition. **Duplication (D6).** The Milestone 1 coalition scorer is gone (`ideologyDistance` lives in `core/ideology.ts`), and the
+  foreign relations target is `foreignRelationsBase` at its source.
+- No schema change: pollsters are scenario data and everything else is derived.
 
 ## Key decisions (and alternatives considered)
 

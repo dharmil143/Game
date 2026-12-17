@@ -31,6 +31,7 @@
 import { PARAMS } from "../../config/parameters.js";
 import { canActOn, portfoliosFor } from "../../config/powers.js";
 import { clamp, must, round } from "../../core/math.js";
+import { streamFor } from "../../core/rng.js";
 import type { AgreementTerms, GameState, PartyId, PolicyArea } from "../../model/types.js";
 import {
   formationOf,
@@ -40,9 +41,9 @@ import {
   levelOf,
   mutualRelation,
   prioritiesIn,
-  supportIn,
+  pollIn,
 } from "../../selectors.js";
-import { ideologyDistance } from "./formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { factionInfluence } from "../parties/factions.js";
 import { allowedPriorities, ministerPool, MAX_PRIORITIES, portfolioCount, preferredBudget } from "./agreement.js";
 
@@ -73,7 +74,7 @@ export function formationPressure(game: GameState, terms: AgreementTerms): numbe
 }
 
 function electoralTerm(game: GameState, terms: AgreementTerms, partyId: PartyId): number {
-  const gain = supportIn(game, partyId, terms.jurisdictionId) - lastElectionShare(game, partyId, terms.jurisdictionId);
+  const gain = pollIn(game, partyId, terms.jurisdictionId) - lastElectionShare(game, partyId, terms.jurisdictionId);
   return clamp(2 * gain, -0.2, 0.2);
 }
 
@@ -211,6 +212,31 @@ export function assessTerms(game: GameState, terms: AgreementTerms, partyId: Par
   return { partyId, role, value: round(value, 4), reservation: round(reservation, 4), accepts, reasons, demands };
 }
 
+export interface Reading extends Assessment {
+  /** Standard deviation of the viewer's estimate of value − reservation (0 when reading itself). */
+  spread: number;
+}
+
+/**
+ * How one party reads another's verdict on terms (C1): the true margin plus a misreading that is fixed for
+ * the talks,
+ *   estimate = value + ε,  ε ~ N(0, σ),  σ = readSd × clamp(1 − relation/150, 0.4, 1.5) / (1 + readLearning × rounds)
+ * keyed by (talks, viewer, party), so parties that get on read each other better and every failed round of
+ * talks teaches them more. A party reads itself exactly. Formateurs (NPC search in formation.ts) and the CLI
+ * predict with this reading; the party itself decides with `assessTerms`, so an offer can still be refused.
+ */
+export function readAssessment(game: GameState, viewerId: PartyId, terms: AgreementTerms, partyId: PartyId): Reading {
+  const a = assessTerms(game, terms, partyId);
+  if (viewerId === partyId || a.role === "outside") return { ...a, spread: 0 };
+  const formation = formationOf(game, terms.jurisdictionId);
+  const rounds = formation?.rounds ?? 0;
+  const spread = N.readSd * clamp(1 - mutualRelation(game, viewerId, partyId) / 150, 0.4, 1.5) / (1 + N.readLearning * rounds);
+  const talks = formation?.startedTurn ?? game.turn;
+  const value = a.value + streamFor(game.seed, talks, "read", terms.jurisdictionId, viewerId, partyId).normal(0, spread);
+  const vetoed = a.reasons[0]?.startsWith("refuses to work with") ?? false;
+  return { ...a, value: round(value, 4), accepts: !vetoed && value >= a.reservation, spread: round(spread, 4) };
+}
+
 /** Assess every party in an agreement except the formateur. */
 export function assessAll(game: GameState, terms: AgreementTerms): Assessment[] {
   return [...terms.governingPartyIds.slice(1), ...terms.supportPartyIds].map((p) => assessTerms(game, terms, p));
@@ -293,9 +319,9 @@ export function startNegotiation(terms: AgreementTerms): NegotiationSession {
   return { terms, log: [`Negotiations opened by ${terms.formateurId}`], status: "open" };
 }
 
-/** The parties' current replies to the terms on the table. */
-export function responses(game: GameState, session: NegotiationSession): Assessment[] {
-  return assessAll(game, session.terms);
+/** The parties' replies to the terms on the table, as `viewerId` reads them (exact when no viewer is given). */
+export function responses(game: GameState, session: NegotiationSession, viewerId?: PartyId): Reading[] {
+  return assessAll(game, session.terms).map((a) => (viewerId ? readAssessment(game, viewerId, session.terms, a.partyId) : { ...a, spread: 0 }));
 }
 
 /** Accept a party's counter-proposal, if it has one. */

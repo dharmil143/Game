@@ -6,7 +6,8 @@ import {
   grievance,
   lastTwoElections,
   partyStatus,
-  pollOf,
+  pollAverage,
+  pollsOf,
   programmeGrants,
   relationsBase,
   statesOf,
@@ -25,7 +26,7 @@ const relationsLabel = (r: number) => `${r >= 0 ? "+" : ""}${r.toFixed(0)} (${r 
 export function renderStatesOverview(g: GameState): string {
   const rows = statesOf(g).map((s) => {
     const gov = s.government;
-    const poll = pollOf(g, s.id);
+    const poll = pollAverage(g, s.id);
     const leader = Object.keys(poll).sort((a, b) => poll[b]! - poll[a]!)[0];
     return [
       s.name,
@@ -45,22 +46,26 @@ export function renderStatesOverview(g: GameState): string {
 /** Upcoming elections, soonest first, with the latest poll. */
 export function renderElectionCalendar(g: GameState): string {
   const rows = electionCalendar(g).map(({ jurisdictionId: j, turn }) => {
-    const poll = pollOf(g, j);
+    const poll = pollAverage(g, j);
     const top = Object.keys(poll).sort((a, b) => poll[b]! - poll[a]!).slice(0, 3).map((p) => `${short(g, p)} ${pct(poll[p]! * 100, 0)}`).join(", ");
-    return [place(g, j), date(g, turn), `${turn - g.turn}q`, top];
+    const firms = pollsOf(g, j).map((x) => {
+      const lead = Object.keys(x.shares).sort((a, b) => x.shares[b]! - x.shares[a]!)[0]!;
+      return `${x.name.split(" ")[0]} ${short(g, lead)} ${pct(x.shares[lead]! * 100, 0)}`;
+    }).join(" · ");
+    return [place(g, j), date(g, turn), `${turn - g.turn}q`, top, firms];
   });
-  return section("Election calendar and polls") + "\n" + table(["Legislature", "Election", "In", "Poll (top three)"], rows, [0, 3]);
+  return section("Election calendar and polls") + "\n" + table(["Legislature", "Election", "In", "Poll average (top three)", "Each pollster's leader"], rows, [0, 3, 4]) +
+    "\nPolls are what every party acts on. Each firm leans a little for or against some parties, and the whole industry can miss together; elections tell the truth.";
 }
 
 /** A state's parties: seats, polls, federal intention, organisation, leaders and manifestos. */
 function renderStandings(g: GameState, stateId: StateId): string {
   const s = g.states[stateId]!;
-  const poll = pollOf(g, stateId);
-  const fed = federalSupportIn(g, s);
+  const poll = pollAverage(g, stateId);
+  const polls = pollsOf(g, stateId);
   const last = lastTwoElections(g, stateId).latest;
-  const rows = Object.keys(s.support)
-    .filter((p) => (s.support[p] ?? 0) > 0)
-    .sort((a, b) => (s.support[b] ?? 0) - (s.support[a] ?? 0))
+  const rows = Object.keys(poll)
+    .sort((a, b) => (poll[b] ?? 0) - (poll[a] ?? 0))
     .map((p) => {
       const party = g.parties[p]!;
       const b = party.branches[stateId];
@@ -69,7 +74,7 @@ function renderStandings(g: GameState, stateId: StateId): string {
         `${s.assembly.seats[p] ?? 0}/${s.assembly.totalSeats}`,
         last ? pct((last.votes[p] ?? 0) * 100) : "—",
         pct((poll[p] ?? 0) * 100),
-        fed[p] !== undefined ? pct(fed[p]! * 100) : "—",
+        `${pct(Math.min(...polls.map((x) => x.shares[p] ?? 0)) * 100, 0)}–${pct(Math.max(...polls.map((x) => x.shares[p] ?? 0)) * 100, 0)}`,
         b ? `${b.organization.toFixed(0)}` : "—",
         b ? money(b.cash) : "—",
         Math.round(branchMembers(g, p, stateId)).toLocaleString("en-US"),
@@ -78,7 +83,7 @@ function renderStandings(g: GameState, stateId: StateId): string {
       ];
     });
   return section(`${s.name}: parties`) + "\n" +
-    table(["Party", "Seats", "Last vote", "Poll", "Federal poll", "Org.", "Branch cash", "Members", "State leader", "State manifesto"], rows, [0, 8, 9]);
+    table(["Party", "Seats", "Last vote", "Poll average", "Pollsters' range", "Org.", "Branch cash", "Members", "State leader", "State manifesto"], rows, [0, 8, 9]);
 }
 
 /** How a state and the federation get on: relations, money, programmes and disputes. */

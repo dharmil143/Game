@@ -11,6 +11,9 @@
  * alongside its national leadership rather than competing for its time.
  * Money spent in a state comes from the branch first, then the national party.
  * Campaign spending in a state is capped over four quarters (finance.ts).
+ * Big moves cost `PARAMS.actions.bigMoveCost` slots (`actionCost`): a no-confidence motion, a repeal
+ * bill, a treaty proposal, a challenge to the federation and a leadership challenge. They take the
+ * time and political capital of several ordinary actions.
  * Internal party business (leadership, factions, discipline, officials, courting interests) counts
  * as federal and party business; candidate selection and organising count in
  * the jurisdiction concerned.
@@ -135,6 +138,14 @@ function spend(budget: PartyBudget, stateId: string | null, amount: number): Che
 type Check = string | null;
 
 const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement"]);
+
+/** Action slots an action uses: 0 for answers and whips, bigMoveCost for big moves, otherwise 1. */
+export function actionCost(a: Action): number {
+  if (FREE_ACTIONS.has(a.type)) return 0;
+  const big = (a.type === "tableMotion" && a.kind === "noConfidence") || a.type === "introduceRepeal" || a.type === "proposeAgreement" ||
+    a.type === "challengeFederal" || a.type === "challengeLeader";
+  return big ? PARAMS.actions.bigMoveCost : 1;
+}
 
 function jurisdictionExists(game: GameState, j: JurisdictionId): Check {
   return j === FEDERAL || game.states[j] ? null : `unknown jurisdiction ${j}`;
@@ -292,8 +303,9 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
   const party = game.parties[a.partyId];
   if (!party) return `unknown party ${a.partyId}`;
   const j = actionJurisdiction(game, a);
-  if (!FREE_ACTIONS.has(a.type) && (budget.counts.get(j) ?? 0) >= actionLimit(j)) {
-    return `a party may take at most ${actionLimit(j)} actions per quarter ${j === FEDERAL ? "in federal and party business" : `in ${j}`}`;
+  const cost = actionCost(a);
+  if (cost > 0 && (budget.counts.get(j) ?? 0) + cost > actionLimit(j)) {
+    return `a party may use at most ${actionLimit(j)} action slots per quarter ${j === FEDERAL ? "in federal and party business" : `in ${j}`}${cost > 1 ? ` (this big move takes ${cost})` : ""}`;
   }
   switch (a.type) {
     case "setPriority": {
@@ -447,9 +459,10 @@ export function validateActions(game: GameState, submitted: readonly unknown[]):
     if (problem) {
       outcomes.push({ status: "rejected", action, reason: problem });
     } else {
-      if (!FREE_ACTIONS.has(action.type)) {
+      const cost = actionCost(action);
+      if (cost > 0) {
         const j = actionJurisdiction(game, action);
-        budget.counts.set(j, (budget.counts.get(j) ?? 0) + 1);
+        budget.counts.set(j, (budget.counts.get(j) ?? 0) + cost);
       }
       outcomes.push({ status: "applied", action });
     }

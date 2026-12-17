@@ -19,12 +19,12 @@
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
 import type { AgreementTerms, GameState, Government, JurisdictionId, PartyId, VoteChoice, VoteResult } from "../../model/types.js";
-import { approvalOf, governmentOf, ideologicalCentre, jurisdictionIds, lastElectionShare, mutualRelation, nationalWeight, prioritiesIn, supportIn } from "../../selectors.js";
+import { approvalOf, governmentOf, ideologicalCentre, jurisdictionIds, lastElectionShare, mutualRelation, nationalWeight, prioritiesIn, pollIn } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 import { ministerPool, validateTerms } from "./agreement.js";
 import { crisisStrain } from "../events/crises.js";
 import { partyUnity } from "../parties/factions.js";
-import { ideologyDistance } from "./formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { assessTerms } from "./negotiation.js";
 import { buildCabinet, governmentKind, INITIAL_PARTNER_SATISFACTION, noteChange, signAgreement } from "../government/formGovernment.js";
 
@@ -54,7 +54,7 @@ export function updateSatisfaction(ctx: TurnContext): void {
       const s = gov.partnerSatisfaction[p] ?? S.restingSatisfaction;
       const party = must(ctx.next.parties, p);
       const { delivered, opposed } = deliveredAndOpposed(ctx, gov, p);
-      const polls = (supportIn(ctx.next, p, j) - lastElectionShare(ctx.next, p, j)) * 100;
+      const polls = (pollIn(ctx.next, p, j) - lastElectionShare(ctx.next, p, j)) * 100;
       const delta =
         S.reversion * (S.restingSatisfaction - s) -
         S.compatibilityCost * Math.max(0, ideologyDistance(party.ideology, centre) - 0.3) +

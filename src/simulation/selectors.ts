@@ -263,7 +263,17 @@ export function nationalDemographics(game: GameState): Record<string, number> {
  * National vote intention for federal elections: state support of parties that
  * contest federal elections, renormalised per state, then weighted by population.
  */
+const FROZEN_SUPPORT = new WeakMap<GameState, Record<PartyId, number>>();
 export function nationalSupport(game: GameState): Record<PartyId, number> {
+  const frozen = Object.isFrozen(game) && Object.isFrozen(game.states);
+  const cached = frozen ? FROZEN_SUPPORT.get(game) : undefined;
+  if (cached) return { ...cached };
+  const out = computeNationalSupport(game);
+  if (frozen) FROZEN_SUPPORT.set(game, Object.freeze({ ...out }));
+  return out;
+}
+
+function computeNationalSupport(game: GameState): Record<PartyId, number> {
   const weights = populationWeights(game);
   const out: Record<PartyId, number> = {};
   for (const s of statesOf(game)) {
@@ -314,15 +324,93 @@ export function prioritiesIn(game: GameState, partyId: PartyId, jurisdictionId: 
   return party.branches[jurisdictionId]?.priorities ?? party.manifesto.priorities.filter((a) => canActOn("state", a));
 }
 
-/** A published opinion poll: vote intention plus sampling error (federal: national intention). Derived, so never stored. */
-export function pollOf(game: GameState, jurisdictionId: JurisdictionId): Record<PartyId, number> {
+/** Turn of the last election held in a jurisdiction (0 before any). */
+function lastElectionTurn(game: GameState, jurisdictionId: JurisdictionId): number {
+  for (let i = game.elections.length - 1; i >= 0; i--) if (game.elections[i]!.jurisdictionId === jurisdictionId) return game.elections[i]!.turn;
+  return 0;
+}
+
+export interface PublishedPoll {
+  pollsterId: string;
+  name: string;
+  shares: Record<PartyId, number>;
+}
+
+/**
+ * This quarter's published polls (derived, never stored). Each firm reports
+ *   poll_p ∝ v_p × exp(house_{firm,p} + industry_p + ε),  ε ~ N(0, firm sd)
+ * where v is true vote intention (federal: national), house_{firm,p} ~ N(0, pollHouseSd) is fixed for the
+ * game and centred across firms (a firm leans relative to its rivals), and
+ * industry_p = sqrt(min(1, quarters since the last election / pollMissQuarters)) × N(0, pollIndustrySd)
+ * is shared by every firm: zero when pollsters recalibrate on a result, growing over the term, and the miss
+ * that averaging cannot remove.
+ */
+export function pollsOf(game: GameState, jurisdictionId: JurisdictionId): PublishedPoll[] {
   const intention = jurisdictionId === FEDERAL ? nationalSupport(game) : must(game.states, jurisdictionId).support;
+  const factors = pollFactors(game, jurisdictionId, sortedKeys(intention));
+  return getScenario(game.scenarioId).pollsters.map((firm, i) => {
+    const out: Record<PartyId, number> = {};
+    for (const p of sortedKeys(intention)) {
+      const v = must(intention, p);
+      if (v > 0) out[p] = v * (factors[i]![p] ?? 1);
+    }
+    return { pollsterId: firm.id, name: firm.name, shares: normalize(out) };
+  });
+}
+
+/**
+ * exp(house + industry + ε) for each firm and party. A pure function of (seed, turn, electoral cycle,
+ * jurisdiction, parties), memoised because coalition talks read polls many times a quarter.
+ */
+const POLL_FACTORS = new Map<string, Array<Record<PartyId, number>>>();
+function pollFactors(game: GameState, jurisdictionId: JurisdictionId, parties: readonly PartyId[]): Array<Record<PartyId, number>> {
+  const cycle = lastElectionTurn(game, jurisdictionId);
+  const key = `${game.seed}|${game.scenarioId}|${game.turn}|${cycle}|${jurisdictionId}|${parties.join(",")}`;
+  const hit = POLL_FACTORS.get(key);
+  if (hit) return hit;
+  // Pollsters recalibrate on each result: the shared miss is zero at an election and grows over the term.
+  const grown = Math.sqrt(Math.min(1, (game.turn - cycle) / PARAMS.states.pollMissQuarters));
+  const industry = Object.fromEntries(parties.map((p) => [p, grown * streamFor(game.seed, cycle, "poll-industry", jurisdictionId, p).normal(0, PARAMS.states.pollIndustrySd)]));
+  // House effects are leanings relative to the other firms: centred across firms for each party.
+  const firms = getScenario(game.scenarioId).pollsters;
+  const raw = firms.map((firm) => Object.fromEntries(parties.map((p) => [p, streamFor(game.seed, 0, "poll-house", firm.id, p).normal(0, PARAMS.states.pollHouseSd)])));
+  const mean = Object.fromEntries(parties.map((p) => [p, sum(raw.map((r) => r[p] ?? 0)) / raw.length]));
+  const factors = firms.map((firm, i) =>
+    Object.fromEntries(parties.map((p) => [p, Math.exp(
+      (raw[i]![p] ?? 0) - (mean[p] ?? 0) +
+      (industry[p] ?? 0) +
+      streamFor(game.seed, game.turn, "poll", firm.id, jurisdictionId, p).normal(0, firm.sd))])));
+  if (POLL_FACTORS.size > 512) POLL_FACTORS.clear();
+  POLL_FACTORS.set(key, factors);
+  return factors;
+}
+
+/**
+ * The poll average (geometric mean of this quarter's polls, renormalised). This, not true vote intention, is
+ * what parties act on: coalition leverage, no-confidence stances, toppling, partners' mood, leadership
+ * pressure. The CLI shows the same figures.
+ */
+export function pollAverage(game: GameState, jurisdictionId: JurisdictionId): Record<PartyId, number> {
+  // A frozen snapshot (ctx.prev, which every NPC decides from) cannot change, so its averages are kept.
+  const frozen = Object.isFrozen(game) && Object.isFrozen(game.states);
+  const cached = frozen ? FROZEN_POLLS.get(game)?.get(jurisdictionId) : undefined;
+  if (cached) return cached;
+  const polls = pollsOf(game, jurisdictionId);
   const out: Record<PartyId, number> = {};
-  for (const p of sortedKeys(intention)) {
-    const v = must(intention, p);
-    if (v > 0) out[p] = v * Math.exp(streamFor(game.seed, game.turn, "poll", jurisdictionId, p).normal(0, PARAMS.states.pollSd));
+  for (const p of sortedKeys(polls[0]?.shares ?? {})) out[p] = Math.exp(sum(polls.map((x) => Math.log(x.shares[p] ?? 1e-9))) / polls.length);
+  const average = normalize(out);
+  if (frozen) {
+    let byJ = FROZEN_POLLS.get(game);
+    if (!byJ) FROZEN_POLLS.set(game, (byJ = new Map()));
+    byJ.set(jurisdictionId, Object.freeze(average));
   }
-  return normalize(out);
+  return average;
+}
+const FROZEN_POLLS = new WeakMap<GameState, Map<JurisdictionId, Record<PartyId, number>>>();
+
+/** A party's poll average in a jurisdiction (0 where it does not stand). */
+export function pollIn(game: GameState, partyId: PartyId, jurisdictionId: JurisdictionId): number {
+  return pollAverage(game, jurisdictionId)[partyId] ?? 0;
 }
 
 /** Every jurisdiction's next election, soonest first. */

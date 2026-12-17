@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  defeatedGovernment, getScenario, governmentOf, lastElectionShare, legislatureOf, nextElectionOf, officialOpposition, PARAMS, persuadable, processTurn, questionImpact, statesOf,
+  defeatedGovernment, getScenario, governmentOf, lastElectionShare, legislatureOf, pollIn, nextElectionOf, officialOpposition, PARAMS, persuadable, processTurn, questionImpact, statesOf,
   type GameEvent, type GameState,
 } from "../src/simulation/index.js";
 import { worthToppling } from "../src/simulation/modules/npc/decide.js";
@@ -121,15 +121,22 @@ describe("the rules behind those guarantees", () => {
       const leg = legislatureOf(g, j);
       const party = Object.values(g.parties).find((p) => (leg.seats[p.id] ?? 0) > 0 && p.id in g.states[j]!.support)!;
       const state = g.states[j]!;
-      const gain = PARAMS.confidence.topplingPollGain;
       const result = g.elections.some((e) => e.jurisdictionId === j) ? lastElectionShare(g, party.id, j) : (leg.seats[party.id] ?? 0) / leg.totalSeats;
+      const withSupport = (share: number) => {
+        const others = Object.keys(state.support).filter((p) => p !== party.id);
+        const rest = others.reduce((a, p) => a + state.support[p]!, 0);
+        for (const p of others) state.support[p] = (state.support[p]! / rest) * (1 - share);
+        state.support[party.id] = share;
+      };
+      // Judged on the polls (which miss a little) and the party's temperament: so test well clear of the line.
       state.approval = 50;
-      state.support[party.id] = result;
+      withSupport(result * 0.8);
+      expect(pollIn(g, party.id, j)).toBeLessThan(result);
       expect(worthToppling(g, party, j)).toBe(false);
-      state.support[party.id] = result + 2 * gain;
+      withSupport(result + 0.08);
       expect(worthToppling(g, party, j)).toBe(true);
-      state.support[party.id] = 0;
-      state.approval = PARAMS.confidence.topplingApproval - 1;
+      withSupport(result * 0.8);
+      state.approval = PARAMS.confidence.topplingApproval * 0.5;
       expect(worthToppling(g, party, j)).toBe(true);
     };
     const withResults = newGame();
