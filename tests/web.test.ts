@@ -193,12 +193,22 @@ describe("queue check and predictions", () => {
     for (const c of view) {
       expect(c.options.every((o) => o.category === c.category)).toBe(true);
       for (const o of c.options) {
-        expect(clean(o.label) && clean(o.place), o.key).toBe(true);
+        expect(clean(o.label) && clean(o.place) && clean(o.explanation) && clean(o.timing), o.key).toBe(true);
+        expect(o.scope).toBe(o.category === "party" || o.category === "campaign" ? "party" : o.action.partyId && o.place === "Federal" ? "federal" : "state");
         for (const a of o.amounts) expect(clean(a.label) && clean(a.minText) && clean(a.maxText) && a.min <= a.max, `${o.key} ${a.field}`).toBe(true);
         for (const ch of o.choices) expect(ch.options.length > 0 && ch.options.every((x) => clean(x.text)), `${o.key} ${ch.field}`).toBe(true);
       }
     }
     // Plain data: it survives the trip to the browser unchanged.
     expect(JSON.parse(JSON.stringify(view))).toEqual(view);
+  });
+
+  it("names queued moves and predictions with the same imperative title the catalogue shows", () => {
+    const options = catalogueView(game).flatMap((c) => c.options).filter((o) => !o.problem).slice(0, 3);
+    const check = checkQueue(game, options.map((o) => o.action));
+    expect(check.items.map((i) => i.text)).toEqual(options.map((o) => o.label));
+    const p = predictFor(game, options[0]!.action);
+    expect(p.text).toBe(options[0]!.label);
+    expect(p.prediction?.certaintyNote.length).toBeGreaterThan(0);
   });
 });

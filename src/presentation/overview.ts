@@ -33,6 +33,7 @@ import {
   type PartyStatus,
 } from "../simulation/index.js";
 import { date, money, partyList, pct, person, place, short, statusLabel } from "./format.js";
+import { areaLabel } from "./labels.js";
 
 export const millions = (v: number) => `${(v / 1e6).toFixed(2)}M`;
 
@@ -79,6 +80,8 @@ export interface LegislatureView {
   head: string;
   leaderOfOpposition: string;
   priority: string | null;
+  /** The priority in words (the CLI prints `priority` as the engine names it). */
+  priorityLabel: string | null;
   /** Coalition talks under way: the round and when they began. */
   formation: { round: number; since: string } | null;
   nextElection: string;
@@ -211,6 +214,7 @@ export function legislatureView(g: GameState, j: JurisdictionId): LegislatureVie
     head: gov ? `${person(g, gov.headId)} (${short(g, gov.leadPartyId)})` : "—",
     leaderOfOpposition: opp ? `${person(g, g.parties[opp]!.leaderId)} (${short(g, opp)})` : "—",
     priority: gov?.priority ?? null,
+    priorityLabel: gov?.priority ? areaLabel(gov.priority) : null,
     formation: formation ? { round: formation.rounds + 1, since: date(g, formation.startedTurn) } : null,
     nextElection: date(g, nextElectionOf(g, j)),
   };

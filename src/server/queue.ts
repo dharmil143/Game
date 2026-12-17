@@ -18,7 +18,7 @@ import {
   type GameState,
   type JurisdictionId,
 } from "../simulation/index.js";
-import { describeAction, describePrediction, place, type PredictionText } from "../presentation/index.js";
+import { describeMove, describePrediction, place, type PredictionText } from "../presentation/index.js";
 
 /** processTurn's reason for an action in another party's name. */
 export const NOT_YOURS = "you can only act for your own party";
@@ -48,7 +48,7 @@ export function checkQueue(game: GameState, queue: readonly unknown[]): QueueChe
   const items = parsed.map((p, index): QueueItemCheck => {
     if (!p.success) return { text: "An action the engine does not recognise", ok: false, reason: "not a valid action: remove it to end the quarter" };
     const action = p.data as Action;
-    const text = describeAction(game, action);
+    const text = describeMove(game, action).title;
     if (action.partyId !== game.playerPartyId) return { text, ok: false, reason: NOT_YOURS };
     const verdict = verdictOf.get(index)!;
     if (verdict.status !== "applied") return { text, ok: false, reason: verdict.reason ?? "rejected" };
@@ -76,5 +76,5 @@ export function predictFor(game: GameState, raw: unknown): PredictionResult {
   if (!parsed.success) return { text: "", prediction: null, error: "Not a valid action." };
   const action = parsed.data as Action;
   if (action.partyId !== game.playerPartyId) return { text: "", prediction: null, error: `Not your move: ${NOT_YOURS}.` };
-  return { text: describeAction(game, action), prediction: describePrediction(game, predictAction(game, action)), error: null };
+  return { text: describeMove(game, action).title, prediction: describePrediction(game, predictAction(game, action), action.partyId), error: null };
 }

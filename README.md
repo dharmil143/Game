@@ -28,23 +28,40 @@ npm run build && npm start                # the same, production build
 
 ## The web interface
 
-Start a game as any party and seed, or continue a saved one. Each game has five views:
+Start a game as any party and seed, or continue a saved one. A rail on the left groups the screens; the
+bar at the top shows the date, the quarter, your role in the federal parliament, and a button to choose
+your moves.
 
-- **Overview:** your party (leader, money, factions, status and polls in every legislature), the
-  national economy against last quarter, every party and the federal parliament.
-- **Last quarter:** what you did and whether it worked, what the other parties did, and events at
-  home, in the states and abroad.
-- **Act:** every move the engine offers this quarter, by category, with the closed ones and why.
-  Adjust amounts and choices within the engine's ranges, see the predicted effects, votes and
-  verdicts, and queue moves. The engine checks the whole queue (slots, money, clashes) as you build
-  it. Then end the quarter.
-- **Legislatures** and **States.**
+- **Briefing:** where you stand in every legislature, what needs your attention (coalition talks,
+  crises, offers awaiting an answer, candidate selection, party troubles), the country against last
+  quarter, national vote intention over time, your score, and every party.
+- **Act:** every move the engine offers this quarter, by category. Each move has an imperative title
+  ("Raise federal income tax by 0.50 points"), a short explanation, whether it acts federally, in a
+  state or in the party, the action slots it uses and when it takes effect. Closed moves say why.
+  Adjust amounts and choices within the engine's ranges and see the prediction: exact (from the
+  rules) or an estimate (it depends on others). The engine checks the whole queue as you build it.
+- **Last quarter:** your moves and whether they were carried out, other parties' moves, how the
+  country changed and why federal approval moved, and events at home, in the states and abroad.
+- **Economy:** GDP, growth, GDP per person, inflation, unemployment, productivity, the central bank
+  rate, demand (C + I + G + X − M) and the trade balance, bond markets and what pulls them down,
+  sectors, public services nationwide and the electorate, with charts of every recorded quarter.
+- **Budgets:** the federal budget and each state's: revenue by tax, spending by department, the
+  quarter's accounts (transfers, aid abroad, interest, deficit), debt, and the acts that cost money.
+- **States:** each state's government, economy, services and finances, and who does what under the
+  constitution. **Legislatures:** seats, roles, governments and coalition talks.
+- **Your party:** leadership and the threat of a challenge, factions, money, candidate selection,
+  branches, organised interests, politicians, the party moves open to you and the party's history.
+- **Crises and news:** each running crisis (who is responsible, what it hits, severity and attention
+  over time, responses and opposition pressure), the news of the last year and the long record.
+- **World:** relations, trade by partner, agreements, organisations, disputes and conflicts, and
+  each country's politics and economy.
+- **Objectives and legacy:** how the score works, the objectives, your manifesto in law, the
+  scoreboard and your record (time in each role, governments, elections and laws).
 
 Games are saved after every quarter in `saves/web/` (set `VERIDIA_SAVE_DIR` to put them elsewhere).
 The web interface is for local play: there are no accounts yet, so don't host it for others.
-Not in the web interface yet: founding a new party, reworking coalition terms, budget packages,
-appointments and standing orders by hand (they are submitted as the engine drafts them), and the
-CLI's detailed screens (economy, crises, the world, party internals). Use `npm run play` for those.
+Not in the web interface yet: founding a new party, and editing coalition terms, budget packages,
+appointments and standing orders by hand (the web submits them as the engine drafts them).
 
 `--autopilot` lets the NPC logic play your party as well. Without it, your
 party takes no actions in `simulate`.

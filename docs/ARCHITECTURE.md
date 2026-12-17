@@ -803,6 +803,33 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
 - **Queue in the browser.** The queued moves live in `localStorage` per game and turn, so a reload keeps them;
   playing the quarter clears them.
 
+### Gameplay clarity (Phase 8)
+
+- **Words for players, one place.** `presentation/labels.ts` holds every label table (areas, departments, taxes,
+  sectors, services, posts, motions, regimes, agreement kinds) and the `Names` abstraction. `describeAction`,
+  `describeEvent` and `turnSummary` take a `Names`: `RAW` (the default) words things as the CLI always has, so
+  its output is byte-identical (checked against the previous code over 60 quarters on two seeds); `READABLE`
+  (the web) uses labels, drops emoji, and `humanise`s identifiers inside engine-written text. History stays in
+  the past tense.
+- **Moves are instructions.** `presentation/moves.ts` `describeMove` covers every action type in an exhaustive
+  switch: an imperative title, an explanation (what it does, costs and risks) and its timing (now, next quarter,
+  at implementation). The catalogue view, the queue and predictions all use the same title.
+  `describePrediction` says whether a prediction is exact (the rules and today's situation) or an estimate
+  (others' responses), and turns log-odds into vote shares.
+- **Screen views.** `economy.ts` (economy, budgets, state economies, services, policies, history series,
+  quarter-on-quarter changes with a better/worse verdict, the constitution's division of powers), `party.ts`,
+  `events.ts` (crises, news, the timeline), `world.ts` and `goals.ts` (score, scoreboard, record) read the engine
+  and return plain rows. They only add up what the engine stores per state or per quarter; nothing re-runs an
+  equation. Budget rows reconcile exactly with the engine's accounts (a test checks it).
+- **History.** Charts read `history[].indicators` (national figures), `nationalSupport`, `groupResponses` and
+  `partyFinances`. Turn records hold no per-state or per-tax history, so state budgets show the latest quarter
+  only; recording more would change the save format.
+- **Screens.** `src/app/game/[id]/page.tsx` is the frame (rail, dispatch bar); each screen is a server component
+  in `screens/`, built from `ui.tsx` (panels, ledgers, financial tables, bars, badges, timelines, empty states)
+  and `Chart.tsx`, the one other client component: an SVG line chart with a crosshair tooltip (mouse, touch and
+  arrow keys), end labels, a legend and a table of the figures. Party colours are fixed by party id.
+  `?view=actions&category=…` opens Act at a category, so screens link to their moves.
+
 ## Key decisions (and alternatives considered)
 
 1. **Electoral system: proportional representation, D'Hondt.**
