@@ -15,7 +15,7 @@ import { PARAMS } from "../../config/parameters.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import { FEDERAL, type Action, type DepartmentId, type GameState, type Party } from "../../model/types.js";
 import { governmentOf, prioritiesIn, statesOf } from "../../selectors.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { deficitRatio } from "../parliament/opposition.js";
 import { isLive } from "../policies/effects.js";
 import { answerProblem, PROGRAMME_AREAS, programmeStance, proposeProblem } from "./programmes.js";

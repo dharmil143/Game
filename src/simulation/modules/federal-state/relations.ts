@@ -31,7 +31,7 @@ import { clamp, must } from "../../core/math.js";
 import { FEDERAL, type GameState, type PartyId, type StateId } from "../../model/types.js";
 import { governmentOf, mutualRelation, populationWeights, statesOf } from "../../selectors.js";
 import { addApproval, type TurnContext } from "../../turn/context.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { federalVerdict } from "../events/crises.js";
 import { deficitRatio } from "../parliament/opposition.js";
 import { isLive } from "../policies/effects.js";

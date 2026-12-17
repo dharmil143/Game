@@ -22,9 +22,10 @@
  * Crises are never scripted: they emerge from the simulation. Each quarter the
  * SDP's crisis decisions (responses in government, stands in opposition) come
  * from the same function NPC parties use, submitted as player actions.
- * Invariants are checked after every quarter. Outcomes are not scripted: with
- * the default seed the SDP ends in opposition; with others it may be re-elected
- * or end up a junior partner.
+ * Invariants are checked after every quarter. Outcomes are not scripted and the script adapts to
+ * them: if the SDP cannot form or carry a government after the election, sections III and IV are
+ * skipped and it goes straight into opposition. With the default seed it governs and then falls; with
+ * others it may be re-elected, end up a junior partner or never get back in.
  */
 import { parseArgs } from "node:util";
 import {
@@ -56,6 +57,7 @@ import {
   type Action,
   type AgreementTerms,
   type GameEvent,
+  type EnactedPolicy,
   type GameState,
 } from "../src/simulation/index.js";
 import {
@@ -171,16 +173,22 @@ if (!terms) {
   terms = bestProposal(game, "federal", ME);
   if (terms) attempt("You settle for the best arrangement on offer:", terms);
 }
-if (!terms) throw new Error("No viable government for the SDP in this seed; try another --seed.");
-say("\nYou propose the government and whip your MPs to vote for it.");
-advance([
-  { type: "proposeGovernment", partyId: ME, terms },
-  { type: "setWhip", partyId: ME, target: { kind: "investiture", jurisdictionId: "federal" }, choice: "yes" },
-]);
-const formed = game.federal.government;
-if (!formed || formed.leadPartyId !== ME || formed.status !== "active") {
-  throw new Error("The SDP's proposal did not pass; the scenario assumes it does for this seed.");
+// The script adapts to what happens: without a government of its own the SDP goes straight to opposition (section V).
+let policy: EnactedPolicy | undefined;
+let service: "health" | "education" | "housing" = "health";
+let row = (): string => "";
+if (!terms) say("\nNo arrangement commands a majority with the SDP at its head. The SDP will not lead the next government.");
+else {
+  say("\nYou propose the government and whip your MPs to vote for it.");
+  advance([
+    { type: "proposeGovernment", partyId: ME, terms },
+    { type: "setWhip", partyId: ME, target: { kind: "investiture", jurisdictionId: "federal" }, choice: "yes" },
+  ]);
 }
+const formed = game.federal.government;
+const leading = !!terms && formed?.leadPartyId === ME && formed.status === "active";
+if (terms && !leading) say("\nThe proposal fell short: a partner turned the offer down or the investiture failed. The SDP's term as the governing party is over.");
+if (leading && formed) {
 say(renderGovernment(game, "federal"));
 const partner = formed.partyIds.find((p) => p !== ME) ?? formed.supportPartyIds[0]!;
 
@@ -199,12 +207,12 @@ say(renderGroupResponses(game));
 advance([{ type: "setWhip", partyId: ME, target: { kind: "bill", billId: flagship.id }, choice: "yes" }]);
 const decided = game.bills[flagship.id]!;
 say(`  Status history: ${decided.statusHistory.map((h) => h.status).join(" → ")}`);
-const policy = game.policies.find((p) => p.billId === flagship.id);
-const service = flagship.effects.spending.health ? "health" : flagship.effects.spending.education ? "education" : "housing";
+policy = game.policies.find((p) => p.billId === flagship.id);
+service = flagship.effects.spending.health ? "health" : flagship.effects.spending.education ? "education" : "housing";
 if (policy) {
   say(`  Enacted ${date(game)}; implementation begins quarter ${policy.startTurn}, full strength ${policy.effects.rampQuarters} quarters later.`);
 }
-const row = () => {
+row = () => {
   if (!policy) return "";
   const p = game.policies.find((x) => x.billId === flagship.id)!;
   const dept = (budgetOf(game, "federal").spending[service] ?? 0) * 100;
@@ -256,6 +264,7 @@ for (let q = 0; q < 24 && governing(); q++) {
 }
 say(renderBudget(game, "federal"));
 say(`\nThe government: ${governmentLine(game, "federal")}`);
+}
 
 // ─── V. Into opposition ─────────────────────────────────────────────────────────
 say(section("V. After the fall"));

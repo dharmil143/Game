@@ -33,6 +33,7 @@ import { concessionProblem, consultedRecently, factionInfluence, leadershipAppro
 import { contestShares, resignProblem } from "../parties/leadership.js";
 import { INTERESTS } from "../../config/interests.js";
 import { courtOutcome, courtProblem } from "../interests/interests.js";
+import { lean, temperamentOf } from "./strategy.js";
 
 const I = PARAMS.internal;
 const ORGANISING_RESERVE = 1_600_000;
@@ -111,14 +112,15 @@ function organisingDecision(game: GameState, party: Party): Action | null {
  */
 function positioningDecision(game: GameState, party: Party): Action | null {
   const groups = getScenario(game.scenarioId).groups;
-  if (streamFor(game.seed, game.turn + 1, "position", party.id).next() >= PARAMS.positioning.npcChance) return null;
+  const risk = temperamentOf(game, party).risk;
+  if (streamFor(game.seed, game.turn + 1, "position", party.id).next() >= PARAMS.positioning.npcChance * lean(risk, PARAMS.strategy.positionChanceSpread)) return null;
   const moves = candidateMoves(game, groups, party.id);
   if (!moves.length) return null;
   const base = appealBaseline(game, groups);
   let best: { move: PositionMove; value: number; gain: number } | null = null;
   for (const move of moves) {
     const o = positionOutcome(game, groups, party.id, move, base);
-    if (o.gain < PARAMS.positioning.npcMinGain) continue;
+    if (o.gain < PARAMS.positioning.npcMinGain * lean(1 - risk, PARAMS.strategy.positionGainSpread)) continue;
     const value = positionValue(o);
     if (value > 0 && (!best || value > best.value + 1e-9)) best = { move, value, gain: o.gain };
   }

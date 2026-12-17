@@ -168,6 +168,7 @@ import {
 import {
   PROGRAMME_AREAS,
   actionJurisdiction,
+  actionCost,
   actionLimit,
   challengeImpact,
   challengeProblem,
@@ -338,7 +339,8 @@ function sessionStatus(g: GameState, s: NegotiationSession): string {
   const t = s.terms;
   const invalid = validateTerms(g, t, "formation");
   const investiture = investitureVote(g, t, g.turn + 1);
-  return `\n${renderTerms(g, t)}\n${responses(g, s).map((a) => renderAssessment(g, a)).join("\n") || "  (no partners yet: a single-party government)"}` +
+  return `\n${renderTerms(g, t)}\n${responses(g, s, g.playerPartyId).map((a) => renderAssessment(g, a)).join("\n") || "  (no partners yet: a single-party government)"}` +
+    "\n  (Your read of other parties is uncertain: closer relations and more rounds of talks sharpen it. Only their answer is certain.)" +
     `\n  Predicted investiture: ${investiture.passed ? "PASSES" : "FAILS"} ${investiture.yes}–${investiture.no} (${investiture.abstain} abstain)` +
     (invalid ? `\n  ⚠ Not valid: ${invalid}` : "");
 }
@@ -363,7 +365,7 @@ async function negotiate(g: GameState, j: JurisdictionId): Promise<Action | null
     console.log(sessionStatus(g, s));
     const t = s.terms;
     const partners = t.governingPartyIds.slice(1);
-    const refusing = responses(g, s).filter((a) => !a.accepts).map((a) => a.partyId);
+    const refusing = responses(g, s, g.playerPartyId).filter((a) => !a.accepts).map((a) => a.partyId);
     const choice = await choose("Negotiation", [
       { label: "Invite a coalition partner", value: "addPartner" },
       { label: "Seek confidence and supply from a party", value: "addSupport" },
@@ -665,7 +667,7 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
     ] : []),
     ...(inGov && !leads ? [{ label: "Withdraw from the government", value: "withdraw" }] : []),
     { label: "Move an amendment to a bill", value: "amend" },
-    ...(!(inGov && !leads) ? [{ label: "Repeal an act in force", value: "repeal" }] : []),
+    ...(!(inGov && !leads) ? [{ label: "Repeal an act in force (big move: 2 slots)", value: "repeal" }] : []),
     ...(leads && budgetQuarterNext(g) ? [{ label: "Set this year's budget package (the budget is presented this quarter)", value: "package" }] : []),
     ...(j === "federal" ? [{ label: "Reposition the party or change its headline issue", value: "position" }] : []),
     ...(opposition ? [
@@ -674,7 +676,7 @@ async function jurisdictionAction(g: GameState, j: JurisdictionId): Promise<Acti
       { label: "Run a criticism campaign", value: "criticism" },
       { label: "Table an opposition motion", value: "opposition" },
       { label: "Move for an inquiry", value: "inquiry" },
-      { label: "Move no confidence in the government", value: "noConfidence" },
+      { label: "Move no confidence in the government (big move: 2 slots)", value: "noConfidence" },
       { label: "Propose an alternative policy (private member's bill)", value: "bill" },
       { label: "Appoint a shadow cabinet", value: "shadow" },
     ] : []),
@@ -745,10 +747,10 @@ function federalStateOptions(g: GameState): Option<Action | null>[] {
   for (const st of statesOf(g)) {
     if (challengeProblem(g, me, st.id, null)) continue;
     const c = grievance(g, me, st.id, null);
-    out.push({ label: `${st.name}: take on the federal government over funding — ${c.credible ? "credible" : "weak"} (${c.reason}); predicted impact ${challengeImpact(g, me, st.id, null).toFixed(2)}`, value: { type: "challengeFederal", partyId: me, stateId: st.id, policyId: null } });
+    out.push({ label: `${st.name}: take on the federal government over funding — ${c.credible ? "credible" : "weak"} (${c.reason}); predicted impact ${challengeImpact(g, me, st.id, null).toFixed(2)} (big move: 2 slots)`, value: { type: "challengeFederal", partyId: me, stateId: st.id, policyId: null } });
     for (const pol of g.policies) {
       if (challengeProblem(g, me, st.id, pol.billId)) continue;
-      out.push({ label: `${st.name}: refuse to implement ${pol.title} — ${grievance(g, me, st.id, pol.billId).reason}; predicted impact ${challengeImpact(g, me, st.id, pol.billId).toFixed(2)}`, value: { type: "challengeFederal", partyId: me, stateId: st.id, policyId: pol.billId } });
+      out.push({ label: `${st.name}: refuse to implement ${pol.title} — ${grievance(g, me, st.id, pol.billId).reason}; predicted impact ${challengeImpact(g, me, st.id, pol.billId).toFixed(2)} (big move: 2 slots)`, value: { type: "challengeFederal", partyId: me, stateId: st.id, policyId: pol.billId } });
     }
   }
   return out;
@@ -776,9 +778,10 @@ async function statesMenu(g: GameState): Promise<void> {
 function queueSummary(g: GameState, queued: Action[]): string {
   const counts = new Map<string, number>();
   for (const a of queued) {
-    if (a.type === "respondToOffer" || a.type === "setWhip" || a.type === "answerProgramme" || a.type === "answerAgreement") continue;
+    const cost = actionCost(a);
+    if (cost === 0) continue;
     const j = actionJurisdiction(g, a);
-    counts.set(j, (counts.get(j) ?? 0) + 1);
+    counts.set(j, (counts.get(j) ?? 0) + cost);
   }
   const parts = [`federal & party ${counts.get("federal") ?? 0}/${actionLimit("federal")}`,
     ...[...counts.keys()].filter((j) => j !== "federal").sort().map((j) => `${place(g, j)} ${counts.get(j)}/${actionLimit(j)}`)];
@@ -1163,7 +1166,7 @@ async function foreignAction(g: GameState): Promise<Action | null> {
   const ok = (a: Action) => foreignActionProblem(g, a) === null;
   const kind = await choose("Foreign affairs", [
     ...(pendingForVeridia(g).some((a) => a.status === "offered") ? [{ label: "Answer an offer from abroad (free)", value: "answer" }] : []),
-    { label: "Propose an agreement, treaty or membership", value: "propose" },
+    { label: "Propose an agreement, treaty or membership (big move: 2 slots)", value: "propose" },
     { label: "Open diplomatic talks", value: "talks" },
     { label: "Humanitarian aid", value: "aid" },
     { label: "Sanctions (impose or lift)", value: "sanctions" },

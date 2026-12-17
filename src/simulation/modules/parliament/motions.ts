@@ -30,11 +30,11 @@ import {
   approvalOf,
   governmentOf,
   lastElectionShare,
-  supportIn,
+  pollIn,
 } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 import { whipsOf } from "../../turn/context.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { toleranceStance } from "../coalition/formation.js";
 import { endGovernment, noteChange } from "../government/formGovernment.js";
 import { callSnapElection } from "../coalition/formation.js";
@@ -60,7 +60,7 @@ export function noConfidenceStance(game: GameState, j: JurisdictionId): StanceFn
     const sat = gov.partnerSatisfaction[party.id] ?? 60;
     if (gov.partyIds.includes(party.id)) return sat < S.partnerWithdrawal ? 0.3 : -1;
     if (gov.supportPartyIds.includes(party.id)) return sat < S.supportWithdrawal ? 0.4 : -0.6;
-    const opportunity = 3 * (supportIn(game, party.id, j) - lastElectionShare(game, party.id, j));
+    const opportunity = 3 * (pollIn(game, party.id, j) - lastElectionShare(game, party.id, j));
     return -tolerance(party, ideology) + (45 - approval) / 50 + opportunity - PARAMS.confidence.noConfidenceThreshold;
   };
 }

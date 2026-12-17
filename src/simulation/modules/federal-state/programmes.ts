@@ -35,7 +35,7 @@ import {
 } from "../../model/types.js";
 import { areaSalience, governmentOf, statesOf } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { applyBudgetChanges, budgetOf, totalSpendingRatio } from "../economy/fiscal.js";
 import { deficitRatio } from "../parliament/opposition.js";
 

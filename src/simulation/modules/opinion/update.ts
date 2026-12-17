@@ -17,6 +17,8 @@
  * a state shift by:
  *   + coupling × ΔA for parties in the federal / state government
  *     (lead parties are coupled more strongly than junior partners)
+ *   + portfolioCredit × Σ_{areas of its portfolios} salience_s(a) × performance(a)   for junior partners:
+ *     a partner is judged on the departments it runs, so a well-run ministry can pay (parliament/opposition.ts)
  *   + c × room × sqrt(campaign dollars per resident),
  *       room = max(0, 1 − ln(current/baseline)⁺ / liftCap)  (campaigns persuade the persuadable)
  *   + ρ × (ln baseline + shift − ln current) (reversion to the normal vote, moved by how voters see the
@@ -58,6 +60,8 @@ export function messageFactor(game: GameState, partyId: string): number {
 import { areaSalience, nationalDemographics, populationWeights, statesOf } from "../../selectors.js";
 import { stateGroupResponses } from "./groups.js";
 import { appealShift } from "./appeal.js";
+import { PORTFOLIO_AREAS } from "../../config/powers.js";
+import { areaPerformance } from "../parliament/opposition.js";
 import { endorsementShift } from "../interests/interests.js";
 import { crisisGroupResponses } from "../events/crises.js";
 import type { TurnContext } from "../../turn/context.js";
@@ -141,6 +145,19 @@ export function updateApproval(ctx: TurnContext): void {
   }
 }
 
+/** A junior partner's credit for the portfolios it holds in a government, as seen by one state's voters (log-odds). */
+export function portfolioCredit(game: GameState, prev: GameState, groups: readonly DemographicGroup[], gov: Government | null, partyId: PartyId, state: State): number {
+  if (!gov || gov.leadPartyId === partyId || !gov.partyIds.includes(partyId)) return 0;
+  let credit = 0;
+  for (const [portfolio, holder] of Object.entries(gov.agreement.portfolios)) {
+    if (holder !== partyId) continue;
+    for (const area of PORTFOLIO_AREAS[portfolio] ?? []) {
+      credit += areaSalience(state.demographics, groups, area) * areaPerformance(game, prev, gov.jurisdictionId, area);
+    }
+  }
+  return O.portfolioCredit * credit;
+}
+
 function governmentEffect(gov: Government | null, partyId: PartyId, approvalChange: number, lead: number, partner: number): number {
   if (!gov) return 0;
   if (gov.leadPartyId === partyId) return lead * approvalChange;
@@ -189,6 +206,8 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
     deltas[p] =
       governmentEffect(ctx.next.federal.government, p, fedChange, O.leadPartyCoupling, O.partnerCoupling) +
       governmentEffect(state.government, p, stateChange, O.stateLeadCoupling, O.statePartnerCoupling) +
+      portfolioCredit(ctx.next as GameState, ctx.prev as GameState, ctx.config.groups, ctx.next.federal.government, p, state) +
+      portfolioCredit(ctx.next as GameState, ctx.prev as GameState, ctx.config.groups, state.government, p, state) +
       O.campaignEffect * persuadable(current, baseline) * organizationFactor(ctx.prev as GameState, p, state.id) * messageFactor(ctx.prev as GameState, p) * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
       O.supportReversion * (Math.log(baseline) + (shift[p] ?? 0) - Math.log(current)) +
       O.credibilityEffect * ((must(ctx.prev.parties, p).credibility - 50) / 50) +

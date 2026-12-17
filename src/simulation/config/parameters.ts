@@ -73,6 +73,28 @@ export const PARAMS = {
     /** Per pp of the corporate tax rate below the opening rate. */
     inequalityCorporate: 0.15,
   },
+  /** NPC temperament (modules/npc/strategy.ts): weights, then how far each trait moves the NPC thresholds. */
+  strategy: {
+    extremity: 1.0,
+    extremityCentre: 0.4,
+    leaderAmbition: 0.2,
+    leaderIntegrity: 0.15,
+    small: 1.0,
+    smallShare: 0.15,
+    trailing: 0.3,
+    economic: 0.5,
+    competence: 0.15,
+    /** Spreads: multiplier = 1 ± spread at the extremes of a trait. */
+    questionSpread: 0.6,
+    scrutinySpread: 0.3,
+    amendSpread: 0.6,
+    topplingSpread: 0.7,
+    positionChanceSpread: 0.6,
+    positionGainSpread: 0.5,
+    withdrawSpread: 0.15,
+    reserveSpread: 0.6,
+    campaignSpread: 0.5,
+  },
   /** Objectives and legacy (modules/goals/goals.ts): a scoring layer, read by nothing in the engine. */
   goals: {
     /** Length of a campaign: 25 years. Play may continue after it. */
@@ -312,6 +334,8 @@ export const PARAMS = {
     /** Same for state governments. */
     stateLeadCoupling: 0.01,
     statePartnerCoupling: 0.005,
+    /** Junior partners' portfolio credit: log-odds per unit of (salience × area performance) over the areas of the portfolios they hold. */
+    portfolioCredit: 0.05,
     /**
      * Log-odds gained from campaigning: coefficient × sqrt(dollars per resident)
      * × max(0, 1 − lift / campaignLiftCap), lift = ln(support / baseline) when
@@ -351,17 +375,10 @@ export const PARAMS = {
     restingCredibility: 50,
   },
   coalition: {
-    /** Partners further than this from the formateur (ideology distance) refuse. */
+    /** Formateurs look for partners within this ideology distance (widened by failed rounds; formation.ts). */
     maxPartnerDistance: 0.95,
-    /** Maximum ideological spread within a coalition. */
-    maxSpread: 1.15,
     /** Two parties with relations at or below this will not govern together. */
     vetoRelation: -50,
-    /** Scoring weights (lower score is better). */
-    spreadWeight: 1.0,
-    partyCountWeight: 0.25,
-    surplusWeight: 0.5,
-    relationWeight: 0.3,
   },
   parliament: {
     /** A bill's policy term: supportThreshold − ideological distance. */
@@ -479,6 +496,9 @@ export const PARAMS = {
     ideologyWeight: 1.0,
     budgetWeight: 0.3,
     relationWeight: 0.3,
+    /** Reading other parties in talks (readAssessment): spread of the misreading, and how fast rounds of talks shrink it. */
+    readSd: 0.06,
+    readLearning: 0.5,
     juniorCost: 0.1,
     /** Penalty for a larger party serving under a smaller one, scaled by its leader's ambition. */
     subordinationCost: 0.6,
@@ -582,8 +602,11 @@ export const PARAMS = {
     leanStateDiscount: 0.6,
     leanDecay: 0.03,
     leanNoiseSd: 0.01,
-    /** Published polls: sampling error, log-odds. */
-    pollSd: 0.05,
+    /** Polls: each firm's house effect per party (log-odds, fixed for the game), and the error the
+     *  whole industry shares, drawn afresh each electoral cycle, which no average removes. */
+    pollHouseSd: 0.06,
+    pollIndustrySd: 0.04,
+    pollMissQuarters: 12,
     /** After a state election: log-odds shift elsewhere per unit of vote swing, scaled by the state's population relative to the average state. */
     momentum: 0.5,
     /** Credibility per pp of swing, scaled the same way. */
@@ -910,6 +933,8 @@ export const PARAMS = {
   },
   actions: {
     maxActionsPerParty: 4,
+    /** Slots a big move uses (no confidence, repeal, treaty proposal, challenge to the federation, leadership challenge). */
+    bigMoveCost: 2,
     /** Largest change in a budget ratio per action, pp of GDP. */
     maxBudgetChange: 1.0,
     /** Largest change in one tax rate per action, percentage points. */

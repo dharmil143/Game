@@ -309,6 +309,11 @@ const relations: ScenarioConfig["relations"] = [
 ];
 
 export const VERIDIA: ScenarioConfig = {
+  pollsters: [
+    { id: "meridian", name: "Meridian Research", sd: 0.035 },
+    { id: "civic-pulse", name: "Civic Pulse", sd: 0.06 },
+    { id: "northgate", name: "Northgate Polling", sd: 0.045 },
+  ],
   country: {
     name: "Republic of Veridia",
     startYear: 2027,

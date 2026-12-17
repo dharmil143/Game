@@ -80,6 +80,17 @@ borrowing costs rise and a sovereign debt crisis can break out. Over the decades
 the electorate ages and urbanises, and migration policy changes who lives in
 Veridia.
 
+Parties act on polls, not on the truth. Three polling firms publish every
+quarter; each leans a little for or against some parties, and the whole industry
+can drift away from the real figures between elections. The parties table shows
+the poll average with the firms' range, and each party's style (combative or
+constructive, bold or cautious, frugal or free-spending), which follows from its
+ideology, its leader, its size and its polls. In coalition talks you see other
+parties' likely answers as a range rather than exact scores; better relations and
+more rounds of talks sharpen your read. Big moves (a no-confidence motion, a
+repeal, a treaty proposal, a challenge to the federation or to a party leader)
+take two action slots. Junior partners are judged on the departments they run.
+
 The **States** menu shows each state's overview, the election calendar and
 polls, party standings (state and federal polls, branch organisation, cash and
 manifesto), the government and cabinet, legislative business, the budget and

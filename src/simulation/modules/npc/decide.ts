@@ -9,6 +9,10 @@
  * The same function can play for the human's party ("autopilot"), which is
  * also how tests check that the player's party is subject to the same rules.
  *
+ * Parties differ in style, not in rules: each one's derived temperament (strategy.ts: aggression,
+ * risk, thrift, from ideology, leader, size and polls) scales the thresholds below. Strategic
+ * judgements read the poll average (selectors.ts pollIn), the same figures the CLI shows.
+ *
  * In order of precedence (at most `maxActionsPerParty` counted actions):
  *  1. Coalition: partners walk out when satisfaction is below the threshold
  *     (unless an election is near); lead parties renegotiate with an unhappy
@@ -71,7 +75,7 @@ import {
   prioritiesIn,
   seatsOf,
   statesOf,
-  supportIn,
+  pollIn,
 } from "../../selectors.js";
 import { bestProposal } from "../coalition/formation.js";
 import type { BudgetPackage } from "../../model/types.js";
@@ -89,9 +93,12 @@ import { inForceIn, liveAct } from "../policies/effects.js";
 import { opposedTemplates } from "../../config/bills.js";
 import { crisisDecisions } from "../events/npc.js";
 import { intergovernmentalDecisions } from "../federal-state/npc.js";
-import { actionJurisdiction, actionLimit } from "../actions/validate.js";
+import { actionCost, actionJurisdiction, actionLimit } from "../actions/validate.js";
 import { campaignRoom } from "../parties/finance.js";
 import { internalDecisions } from "./party.js";
+import { lean, temperamentOf } from "./strategy.js";
+
+const ST = PARAMS.strategy;
 
 const CASH_RESERVE = 400_000;
 const BRANCH_RESERVE = 50_000;
@@ -133,7 +140,8 @@ function coalitionActions(game: GameState, party: Party, humans: ReadonlySet<Par
     const electionNear = nextElectionOf(game, j) - game.turn <= 2;
     const sat = gov.partnerSatisfaction[party.id];
     if (sat !== undefined && !electionNear) {
-      const limit = gov.partyIds.includes(party.id) ? S.partnerWithdrawal : S.supportWithdrawal;
+      // A bold party walks out sooner, a cautious one later.
+      const limit = (gov.partyIds.includes(party.id) ? S.partnerWithdrawal : S.supportWithdrawal) * lean(temperamentOf(game, party).risk, ST.withdrawSpread);
       if (sat < limit) plan.counted.push({ type: "withdrawFromGovernment", partyId: party.id, jurisdictionId: j });
     }
     if (gov.leadPartyId !== party.id || game.turn - gov.agreement.signedTurn < 4) continue;
@@ -374,8 +382,9 @@ export function worthToppling(game: GameState, party: Party, j: JurisdictionId):
   // Before a jurisdiction's first election there is no result to beat: its opening seat share stands in for one.
   const leg = legislatureOf(game, j);
   const result = game.elections.some((e) => e.jurisdictionId === j) ? lastElectionShare(game, party.id, j) : (leg.seats[party.id] ?? 0) / leg.totalSeats;
-  return supportIn(game, party.id, j) > result + PARAMS.confidence.topplingPollGain ||
-    approvalOf(game, j) < PARAMS.confidence.topplingApproval;
+  const risk = temperamentOf(game, party).risk;
+  return pollIn(game, party.id, j) > result + PARAMS.confidence.topplingPollGain * lean(1 - risk, ST.topplingSpread) ||
+    approvalOf(game, j) < PARAMS.confidence.topplingApproval * lean(risk, ST.topplingSpread / 3);
 }
 
 function bestQuestionArea(game: GameState, config: ScenarioConfig, party: Party, j: JurisdictionId): { area: PolicyArea; impact: number } | null {
@@ -399,6 +408,7 @@ function oppositionActionsIn(game: GameState, config: ScenarioConfig, party: Par
   const supporting = gov.supportPartyIds.includes(party.id);
   const minority = seatsOf(game, j, [...gov.partyIds, ...gov.supportPartyIds]) < leg.majority;
   const actions: Action[] = [];
+  const temper = temperamentOf(game, party);
 
   if (isOfficial && !party.shadowCabinets[j]) actions.push({ type: "appointShadowCabinet", partyId: party.id, jurisdictionId: j, appointments: null });
   const noConfidence = isOfficial && worthToppling(game, party, j) && wouldCarryNoConfidence(game, j);
@@ -406,7 +416,7 @@ function oppositionActionsIn(game: GameState, config: ScenarioConfig, party: Par
   for (const bill of Object.values(game.bills).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (bill.status !== "introduced" || bill.jurisdictionId !== j || bill.kind !== "government") continue;
     const stance = amendmentStance(game, config, bill, amendedBill(game, bill, "scaleDown"), party.id);
-    if (stance(party, party.ideology) - 3 > 0.3 &&
+    if (stance(party, party.ideology) - 3 > 0.3 * lean(temper.aggression, ST.amendSpread) &&
       conductVote(game, j, stance, { turn: game.turn + 1, rule: "relative", dissent: true }).passed) {
       actions.push({ type: "proposeAmendment", partyId: party.id, billId: bill.id, kind: "scaleDown" });
       break;
@@ -422,8 +432,8 @@ function oppositionActionsIn(game: GameState, config: ScenarioConfig, party: Par
   }
   if (!supporting) {
     const q = bestQuestionArea(game, config, party, j);
-    if (q && q.impact > PARAMS.opposition.npcQuestionThreshold) actions.push({ type: "askQuestion", partyId: party.id, jurisdictionId: j, area: q.area });
-    if (isOfficial && deficitRatio(game, j) > (j === FEDERAL ? PARAMS.opposition.federalDeficitLimit : PARAMS.opposition.stateDeficitLimit)) {
+    if (q && q.impact > PARAMS.opposition.npcQuestionThreshold * lean(1 - temper.aggression, ST.questionSpread)) actions.push({ type: "askQuestion", partyId: party.id, jurisdictionId: j, area: q.area });
+    if (isOfficial && deficitRatio(game, j) > (j === FEDERAL ? PARAMS.opposition.federalDeficitLimit : PARAMS.opposition.stateDeficitLimit) * lean(1 - temper.aggression, ST.scrutinySpread)) {
       actions.push({ type: "scrutinizeSpending", partyId: party.id, jurisdictionId: j });
     }
   }
@@ -467,13 +477,15 @@ function branchSpend(game: GameState, party: Party, stateId: string): number {
 }
 
 function partyActions(game: GameState, party: Party, rng: Rng): Action[] {
-  if (party.cash < CASH_RESERVE * 2) return [{ type: "fundraise", partyId: party.id }];
+  const thrift = temperamentOf(game, party).thrift;
+  const reserve = CASH_RESERVE * lean(thrift, ST.reserveSpread);
+  if (party.cash < reserve * 2) return [{ type: "fundraise", partyId: party.id }];
   const contested = statesOf(game).filter((s) => contestsState(party, s.id));
   const target = contested
     .map((s) => ({ id: s.id, value: campaignValue(game, party, s.id, rng) }))
     .sort((a, b) => b.value - a.value || (a.id < b.id ? -1 : 1))[0];
   if (!target) return [];
-  const amount = Math.floor(Math.min(party.cash * CAMPAIGN_SHARE, party.cash - CASH_RESERVE, campaignRoom(game, party.id, target.id) - branchSpend(game, party, target.id)));
+  const amount = Math.floor(Math.min(party.cash * CAMPAIGN_SHARE * lean(1 - thrift, ST.campaignSpread), party.cash - reserve, campaignRoom(game, party.id, target.id) - branchSpend(game, party, target.id)));
   return amount > 0 ? [{ type: "campaign", partyId: party.id, stateId: target.id, amount }] : [];
 }
 
@@ -508,8 +520,9 @@ export function decideForParty(
   const take = (a: Action) => {
     const j = actionJurisdiction(game, a);
     const n = used.get(j) ?? 0;
-    if (n >= actionLimit(j)) return false;
-    used.set(j, n + 1);
+    const cost = actionCost(a);
+    if (n + cost > actionLimit(j)) return false;
+    used.set(j, n + cost);
     return true;
   };
   for (const a of own) take(a);

@@ -38,7 +38,7 @@ import { clamp, must, sortedKeys, sum } from "../../core/math.js";
 import { FEDERAL, VERIDIA, type GameState, type InterestState, type JurisdictionId, type Party, type PartyId, type StateId } from "../../model/types.js";
 import { governmentOf, jurisdictionIds, nationalWeight, nextElectionOf, partiesOf } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { isLive } from "../policies/effects.js";
 import { electionSoon } from "../parties/finance.js";
 import { isGoverningAnywhere } from "../parties/organization.js";

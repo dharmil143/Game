@@ -17,7 +17,7 @@ import {
   nationalSupport,
   nationalWeight,
   partyStatus,
-  pollOf,
+  pollAverage,
   policyImpulse,
   positionsOf,
   prioritiesIn,
@@ -88,8 +88,8 @@ describe("independent state elections", () => {
   it("publishes polls close to vote intention, deterministically", () => {
     const g = run(newGame(), 4);
     const s = statesOf(g)[0]!;
-    const poll = pollOf(g, s.id);
-    expect(pollOf(g, s.id)).toEqual(poll);
+    const poll = pollAverage(g, s.id);
+    expect(pollAverage(g, s.id)).toEqual(poll);
     for (const p of Object.keys(poll)) expect(Math.abs(poll[p]! - s.support[p]!)).toBeLessThan(0.05);
   });
 });

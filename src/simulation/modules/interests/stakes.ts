@@ -14,7 +14,7 @@ import { PARAMS } from "../../config/parameters.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import { clamp, sum } from "../../core/math.js";
 import type { Bill, GameState, Ideology, InternationalAgreement, PartyId } from "../../model/types.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 
 const N = PARAMS.interests;
 

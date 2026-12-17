@@ -43,7 +43,7 @@ import {
 import { demographicsOf, governmentOf, ideologicalCentre, levelOf, mutualRelation, prioritiesIn } from "../../selectors.js";
 import { fiscalImpact, proportionalChanges, revenueChangePp, spendingChangePp } from "../economy/fiscal.js";
 import { headIdFor } from "../coalition/agreement.js";
-import { ideologyDistance } from "../coalition/formCoalition.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import type { StanceFn } from "./voting.js";
 import { votersView } from "./voting.js";
