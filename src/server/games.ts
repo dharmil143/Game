@@ -1,0 +1,147 @@
+/**
+ * The web front end's access to the engine, server-side only: create, load and advance games and keep them in a
+ * SaveStore. The game state stays on the server; pages and server actions read it through here and send the
+ * browser plain view data (catalogue options, presentation text). Every decision is the engine's:
+ * `availableActions` proposes, `validateActions` and `processTurn` decide, `predictAction` predicts.
+ *
+ * ONE SERVER PROCESS. The parsed-game cache and the per-game locks are per process (on globalThis). The store's
+ * compare-and-set on the turn backs the "one quarter per page" rule, and a cached game is checked against the
+ * stored turn before use, but FileStore's check-then-rename is only atomic within this process. Running several
+ * instances (serverless, multiple workers) needs a store whose compare-and-set is atomic (store.ts).
+ *
+ * Cached games are shared between requests and must never be changed: the engine reads its input and returns a
+ * new state. Outside production every cached game is deep-frozen, so a stray write throws in development and tests.
+ */
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import {
+  ActionSchema,
+  deserializeGame,
+  initializeWorld,
+  partiesOf,
+  processTurn,
+  serializeGame,
+  type GameState,
+} from "../simulation/index.js";
+import { date } from "../presentation/index.js";
+import { FileStore, isSaveId, type SaveMeta, type SaveStore } from "./store.js";
+
+const store: SaveStore = new FileStore(process.env.VERIDIA_SAVE_DIR ?? join(process.cwd(), "saves", "web"));
+
+/**
+ * Parsed games, newest last. A late save is ~5 MB of JSON and checked in full on loading, so the games in play
+ * are kept parsed. Held on globalThis so Next.js's module reloads in development don't drop it.
+ */
+const CACHE_SIZE = 4;
+const cache: Map<string, GameState> = ((globalThis as { __veridiaGames?: Map<string, GameState> }).__veridiaGames ??= new Map());
+
+/** One quarter at a time per game: a second request waits for the first. */
+const locks: Map<string, Promise<unknown>> = ((globalThis as { __veridiaLocks?: Map<string, Promise<unknown>> }).__veridiaLocks ??= new Map());
+
+/** Freeze a game in place (development and tests only); objects already frozen, such as shared history records, are skipped. */
+function deepFreeze(value: unknown): void {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return;
+  Object.freeze(value);
+  for (const v of Object.values(value)) deepFreeze(v);
+}
+
+function remember(id: string, game: GameState): void {
+  if (process.env.NODE_ENV !== "production") deepFreeze(game);
+  cache.delete(id);
+  cache.set(id, game);
+  while (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
+}
+
+function metaOf(id: string, game: GameState): SaveMeta {
+  const party = game.parties[game.playerPartyId]!;
+  return { id, partyId: party.id, partyName: party.name, turn: game.turn, date: date(game, game.turn), seed: game.seed, savedAt: new Date().toISOString() };
+}
+
+/** Save the game if the stored one is still at `expectedTurn` (null: a new game); throws StaleSaveError otherwise. */
+async function persist(id: string, game: GameState, expectedTurn: number | null): Promise<void> {
+  await store.save(metaOf(id, game), serializeGame(game), expectedTurn);
+  remember(id, game);
+}
+
+export const listGames = (): Promise<SaveMeta[]> => store.list();
+
+export interface PlayableParty {
+  id: string;
+  name: string;
+  shortName: string;
+  scope: string;
+  federalSeats: number;
+}
+
+let playable: readonly PlayableParty[] | null = null;
+
+/** The parties a new game can be played as (the opening is the same for every seed, so it is built once). */
+export function playableParties(): readonly PlayableParty[] {
+  if (!playable) {
+    const preview = initializeWorld({ seed: "veridia", player: { kind: "existing", partyId: "sdp" } });
+    playable = partiesOf(preview).map((p) => ({ id: p.id, name: p.name, shortName: p.shortName, scope: p.scope, federalSeats: preview.federal.parliament.seats[p.id] ?? 0 }));
+  }
+  return playable;
+}
+
+export async function createGame(seed: string, partyId: string): Promise<string> {
+  if (!playableParties().some((p) => p.id === partyId)) throw new Error(`Unknown party: ${partyId}`);
+  const id = randomUUID();
+  await persist(id, initializeWorld({ seed: seed.trim() || "veridia", player: { kind: "existing", partyId } }), null);
+  return id;
+}
+
+/**
+ * The game, or null if there is no such save. A damaged save throws the engine's SaveError. A cached game is used
+ * only while the store still holds the same turn (a cheap metadata read), so another process's quarter is seen.
+ */
+export async function loadGame(id: string): Promise<GameState | null> {
+  if (!isSaveId(id)) return null;
+  const cached = cache.get(id);
+  if (cached) {
+    const head = await store.head(id);
+    if (head?.turn === cached.turn) {
+      remember(id, cached);
+      return cached;
+    }
+    cache.delete(id);
+  }
+  const json = await store.load(id);
+  if (json === null) return null;
+  const game = deserializeGame(json);
+  remember(id, game);
+  return game;
+}
+
+export async function deleteGame(id: string): Promise<void> {
+  if (!isSaveId(id)) return;
+  cache.delete(id);
+  await store.remove(id);
+}
+
+/**
+ * Play the quarter with the player's queued actions. They come from the browser, so they are untrusted:
+ * they must parse with the engine's ActionSchema (or the whole queue is refused), then `processTurn` checks
+ * ownership and validates each one, and records any it rejects. Refused if the game has moved on since the page
+ * was drawn (checked here, and again by the store's compare-and-set), so a double click cannot play two quarters.
+ */
+export async function advanceGame(id: string, expectedTurn: number, actions: readonly unknown[]): Promise<GameState> {
+  const parsed = ActionSchema.array().safeParse(actions);
+  if (!parsed.success) throw new Error("The queue holds an action the engine does not recognise.");
+  const run = async (): Promise<GameState> => {
+    const game = await loadGame(id);
+    if (!game) throw new Error("No such game.");
+    if (game.turn !== expectedTurn) throw new Error(`This game is already at turn ${game.turn}.`);
+    const next = processTurn(game, parsed.data).state;
+    await persist(id, next, expectedTurn);
+    return next;
+  };
+  const previous = locks.get(id) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(run);
+  locks.set(id, current);
+  try {
+    return await current;
+  } finally {
+    if (locks.get(id) === current) locks.delete(id);
+  }
+}

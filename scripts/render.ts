@@ -1,32 +1,12 @@
 /** Plain-text rendering of a game state for the CLI. No simulation logic here: only selectors and engine read-outs. */
 import {
-  membersOf,
   approvalOf,
   assessTerms,
-  confidenceSeats,
-  federalDebtToGdp,
   formationOf,
-  gdpPerCapita,
   governmentOf,
   jurisdictionIds,
   legislatureOf,
-  nationalGdp,
-  nationalOutputGap,
-  nationalPopulation,
-  nationalSupport,
-  pollAverage,
-  temperamentLabel,
-  temperamentOf,
-  pollIn,
-  pollsOf,
-  nationalUnemployment,
-  nextElectionOf,
-  officialOpposition,
-  partiesOf,
-  partyStatus,
   responsibilities,
-  statesOf,
-  supportIn,
   type AgreementTerms,
   type Assessment,
   type Bill,
@@ -38,6 +18,7 @@ import { INTERESTS, type InterestDefinition } from "../src/simulation/config/int
 import {
   agreementLabel, billLine, crisisName, date, describeAction, describeEvent,
   money, MOVE_LABELS, nation, organisationName, partyList as parties, pct, person, place, programmeName, short, signed, statusLabel, turnSummary, voteLine,
+  governmentLine, indicatorRows, legislatureView, partyRows, playerView, stateRows,
 } from "../src/presentation/index.js";
 
 export {
@@ -45,7 +26,6 @@ export {
   programmeName, short, signed, statusLabel, voteLine,
 };
 
-const millions = (v: number) => `${(v / 1e6).toFixed(2)}M`;
 
 /** A plain-text table; columns in `left` (by default the first) are left-aligned, the rest right-aligned. */
 export function table(headers: string[], rows: string[][], left: readonly number[] = [0]): string {
@@ -69,59 +49,21 @@ export function renderHeader(g: GameState): string {
 }
 
 export function renderEconomy(g: GameState, before?: IndicatorSnapshot): string {
-  const fb = g.federal.budget;
-  const gdp = nationalGdp(g);
-  const delta = (now: number, then: number | undefined, fmt: (v: number) => string) =>
-    then === undefined ? fmt(now) : `${fmt(then)} → ${fmt(now)}`;
-  const rows: string[][] = [
-    ["Population", delta(nationalPopulation(g), before?.population, millions)],
-    ["GDP (annual)", delta(gdp, before?.gdp, money)],
-    ["GDP per capita", delta(gdpPerCapita(g), before?.gdpPerCapita, (v) => `$${Math.round(v).toLocaleString("en-US")}`)],
-    ["Real growth (annualised)", delta(g.economy.realGrowth, before?.realGrowth, (v) => pct(v, 2))],
-    ["Unemployment", delta(nationalUnemployment(g), before?.unemployment, (v) => pct(v, 2))],
-    ["Inflation", delta(g.economy.inflation, before?.inflation, (v) => pct(v, 2))],
-    ["Central bank rate", delta(g.economy.policyRate, before?.policyRate, (v) => pct(v, 2))],
-    ["Output gap (GDP vs potential)", pct(nationalOutputGap(g) * 100, 2)],
-    ["Federal debt / GDP", delta(federalDebtToGdp(g) * 100, before ? before.debtToGdp * 100 : undefined, pct)],
-    ["Federal deficit (last quarter)", `${money(fb.accounts.deficit)} (${pct((fb.accounts.deficit * 4 * 100) / gdp)} of GDP, annualised)`],
-    ["Federal government approval", delta(g.federal.approval, before?.federalApproval, pct)],
-  ];
+  const rows = indicatorRows(g, before).map((r) => [r.label, r.before === null ? r.value : `${r.before} → ${r.value}`]);
   return section("National economy") + "\n" + table(["Indicator", "Value"], rows);
 }
 
-/** One-line description of who governs a jurisdiction. */
-export function governmentLine(g: GameState, j: JurisdictionId): string {
-  const gov = governmentOf(g, j);
-  if (!gov) return "no government";
-  const support = gov.supportPartyIds.length ? ` with confidence and supply from ${parties(g, gov.supportPartyIds)}` : "";
-  const status = gov.status === "caretaker" ? " — CARETAKER while a new government is formed" : "";
-  return `${parties(g, gov.partyIds)} (${gov.kind}${support}), ${confidenceSeats(g, j)}/${legislatureOf(g, j).totalSeats} seats${status}`;
-}
+export { governmentLine };
 
 export function renderLegislature(g: GameState, j: JurisdictionId): string {
-  const gov = governmentOf(g, j);
-  const leg = legislatureOf(g, j);
-  const opp = officialOpposition(leg, gov);
-  const rows = partiesOf(g)
-    .filter((p) => (leg.seats[p.id] ?? 0) > 0)
-    .sort((a, b) => (leg.seats[b.id] ?? 0) - (leg.seats[a.id] ?? 0))
-    .map((p) => {
-      const seats = leg.seats[p.id] ?? 0;
-      const role = gov?.leadPartyId === p.id ? "Government (lead)"
-        : gov?.partyIds.includes(p.id) ? "Government"
-        : gov?.supportPartyIds.includes(p.id) ? "Confidence & supply"
-        : p.id === opp ? "Official Opposition" : "Opposition";
-      return [`${p.id === g.playerPartyId ? "▶ " : "  "}${p.name}`, String(seats), "█".repeat(Math.round((seats / leg.totalSeats) * 50)), role];
-    });
-  const head = j === "federal" ? "Prime Minister" : "Chief Minister";
-  const title = j === "federal" ? `Federal Parliament (${leg.totalSeats} seats, majority ${leg.majority})` : `${place(g, j)} Assembly (${leg.totalSeats} seats, majority ${leg.majority})`;
-  const formation = formationOf(g, j);
-  return section(title) + "\n" + table(["Party", "Seats", "", "Role"], rows) +
-    `\n\nGovernment: ${governmentLine(g, j)}` +
-    `\n${head}: ${gov ? `${person(g, gov.headId)} (${short(g, gov.leadPartyId)})` : "—"}${gov?.priority ? ` · priority: ${gov.priority}` : ""}` +
-    `\nLeader of the Opposition: ${opp ? `${person(g, g.parties[opp]!.leaderId)} (${short(g, opp)})` : "—"}` +
-    (formation ? `\nGovernment formation: round ${formation.rounds + 1}, since ${date(g, formation.startedTurn)}` : "") +
-    `\nNext election: ${date(g, nextElectionOf(g, j))}`;
+  const v = legislatureView(g, j);
+  const rows = v.seats.map((r) => [`${r.isPlayer ? "▶ " : "  "}${r.name}`, String(r.seats), "█".repeat(Math.round((r.seats / v.totalSeats) * 50)), r.role]);
+  return section(`${v.title} (${v.totalSeats} seats, majority ${v.majority})`) + "\n" + table(["Party", "Seats", "", "Role"], rows) +
+    `\n\nGovernment: ${v.government}` +
+    `\n${v.headTitle}: ${v.head}${v.priority ? ` · priority: ${v.priority}` : ""}` +
+    `\nLeader of the Opposition: ${v.leaderOfOpposition}` +
+    (v.formation ? `\nGovernment formation: round ${v.formation.round}, since ${v.formation.since}` : "") +
+    `\nNext election: ${v.nextElection}`;
 }
 
 export const renderFederal = (g: GameState) => renderLegislature(g, "federal");
@@ -144,61 +86,36 @@ export function renderGovernment(g: GameState, j: JurisdictionId): string {
     `\n  Partner satisfaction: ${satisfaction || "single-party government"}`;
 }
 
-export function renderParties(g: GameState, before?: IndicatorSnapshot): string {
-  const support = pollAverage(g, "federal");
-  const polls = pollsOf(g, "federal");
-  const rows = partiesOf(g).map((p) => {
-    const led = jurisdictionIds(g).filter((j) => j !== "federal" && partyStatus(g, p.id, j) === "governing").length;
-    const share = support[p.id];
-    const range = polls.map((x) => (x.shares[p.id] ?? 0) * 100);
-    const shareText = share === undefined ? "—" : `${pct(share * 100)} (${Math.min(...range).toFixed(0)}–${Math.max(...range).toFixed(0)})`;
-    return [
-      `${p.id === g.playerPartyId ? "▶ " : "  "}${p.shortName} ${p.name}`,
-      shareText,
-      String(g.federal.parliament.seats[p.id] ?? 0),
-      statusLabel(g, p.id, "federal"),
-      String(led),
-      String(Math.round(p.credibility)),
-      money(p.cash),
-      temperamentLabel(temperamentOf(g, p)),
-    ];
-  });
+export function renderParties(g: GameState): string {
+  const rows = partyRows(g).map((p) => [
+    `${p.isPlayer ? "▶ " : "  "}${p.shortName} ${p.name}`,
+    p.poll ? `${pct(p.poll.average)} (${p.poll.low.toFixed(0)}–${p.poll.high.toFixed(0)})` : "—",
+    String(p.federalSeats),
+    p.federalStatusLabel,
+    String(p.statesLed),
+    String(p.credibility),
+    p.cash,
+    p.style,
+  ]);
   return section("Parties") + "\n" + table(["Party", "Poll average (range)", "Fed. seats", "Federal status", "States led", "Credibility", "Cash", "Style (from ideology, leader, size and polls)"], rows, [0, 7]);
 }
 
 export function renderStates(g: GameState): string {
-  const rows = statesOf(g).map((s) => {
-    const gov = s.government;
-    return [
-      s.name,
-      millions(s.economy.population),
-      money(s.economy.gdp),
-      pct(s.economy.unemployment),
-      pct(s.economy.realGrowth),
-      pct((s.budget.debt / s.economy.gdp) * 100),
-      gov ? `${parties(g, gov.partyIds)}${gov.supportPartyIds.length ? ` (cs: ${parties(g, gov.supportPartyIds)})` : ""}${gov.status === "caretaker" ? " [caretaker]" : ""}` : "—",
-      gov ? person(g, gov.headId) : "—",
-      pct(s.approval, 0),
-      date(g, s.nextElectionTurn),
-    ];
-  });
+  const rows = stateRows(g).map((s) => [s.name, s.population, s.gdp, s.unemployment, s.growth, s.debtToGdp, s.government, s.chiefMinister, s.approval, s.nextElection]);
   return section("States") + "\n" +
     table(["State", "Pop.", "GDP", "Unemp.", "Growth", "Debt/GDP", "Government", "Chief Minister", "Appr.", "Election"], rows);
 }
 
 export function renderPlayerStatus(g: GameState): string {
   const p = g.parties[g.playerPartyId]!;
-  const rows = jurisdictionIds(g).map((j) => {
-    const leg = legislatureOf(g, j);
-    const contested = j === "federal" ? p.contestsFederalElections : p.scope === "national" || p.homeStateId === j;
-    return [place(g, j), statusLabel(g, p.id, j), `${leg.seats[p.id] ?? 0}/${leg.totalSeats}`, contested ? pct(pollIn(g, p.id, j) * 100) : "—"];
-  });
-  const factions = p.factions.map((f) => `${f.name} ${Math.round(f.strength * 100)}% (mood ${Math.round(f.satisfaction)})`).join(", ");
+  const v = playerView(g);
+  const rows = v.position.map((r) => [r.place, r.status, r.seats, r.poll ?? "—"]);
+  const factions = v.factions.map((f) => `${f.name} ${f.strength}% (mood ${f.mood})`).join(", ");
   const shadow = p.shadowCabinets.federal;
-  return section(`Your party: ${p.name}`) + "\n" +
-    `Leader: ${person(g, p.leaderId)} · Deputy: ${person(g, p.deputyLeaderId)} · Cash ${money(p.cash)} · ${membersOf(p).toLocaleString("en-US")} members` +
-    `\nCredibility ${Math.round(p.credibility)}/100 · Discipline ${Math.round(p.discipline * 100)}%` +
-    `\nFactions: ${factions}\nManifesto priorities: ${p.manifesto.priorities.join(", ")}` +
+  return section(`Your party: ${v.name}`) + "\n" +
+    `Leader: ${v.leader} · Deputy: ${v.deputy} · Cash ${v.cash} · ${v.members} members` +
+    `\nCredibility ${v.credibility}/100 · Discipline ${v.discipline}%` +
+    `\nFactions: ${factions}\nManifesto priorities: ${v.priorities.join(", ")}` +
     (shadow ? `\nFederal shadow cabinet: ${Object.entries(shadow).slice(0, 4).map(([post, id]) => `${post}: ${person(g, id)}`).join(", ")}…` : "") +
     "\n\n" + table(["Jurisdiction", "Status", "Seats", "Poll"], rows);
 }
@@ -308,7 +225,7 @@ export function renderOverview(g: GameState, before?: IndicatorSnapshot): string
     renderEconomy(g, before),
     renderFederal(g),
     ...formations,
-    renderParties(g, before),
+    renderParties(g),
     renderStates(g),
     renderPlayerStatus(g),
   ].join("\n");

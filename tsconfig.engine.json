@@ -1,0 +1,18 @@
+{
+  "//": "The engine and the presentation layer, checked without DOM or Node types: they must run anywhere (npm run typecheck).",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2022"
+    ],
+    "types": [],
+    "plugins": [],
+    "incremental": false
+  },
+  "include": [
+    "src/simulation",
+    "src/presentation",
+    "types/engine-globals.d.ts"
+  ],
+  "exclude": []
+}

@@ -5,8 +5,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { describeAction, describeEvent, turnSummary } from "../src/presentation/index.js";
-import { availableActions, partiesOf, processTurn, type GameState } from "../src/simulation/index.js";
+import {
+  describeAction, describeEvent, describePrediction, indicatorRows, jurisdictionViews, partyRows, playerView, stateRows, turnSummary,
+} from "../src/presentation/index.js";
+import { availableActions, jurisdictionIds, partiesOf, predictAction, processTurn, statesOf, type GameState } from "../src/simulation/index.js";
 import { breathe, newGame } from "./helpers.js";
 
 function sources(dir: string): string[] {
@@ -16,7 +18,11 @@ function sources(dir: string): string[] {
   });
 }
 
-const FORBIDDEN = [/from "react/, /from "next/, /supabase/, /from "node:/, /from "fs"/, /Math\.random/, /\bconsole\./, /\bprocess\./, /\bDate\.now/];
+const FORBIDDEN = [
+  /from "react/, /from "next/, /supabase/, /from "node:/, /from "fs"/, /Math\.random/, /\bconsole\./, /\bprocess\./, /\bDate\.now/,
+  // Browser globals (tsconfig.engine.json also checks these layers without DOM types).
+  /\bwindow\.[A-Za-z_$]/, /\bdocument\.[A-Za-z_$]/, /\blocalStorage\b/, /\bsessionStorage\b/, /\bfetch\(/, /\bnavigator\.[A-Za-z_$]/,
+];
 
 describe("purity", () => {
   it("keeps the engine and the presentation layer framework-free and deterministic", () => {
@@ -56,3 +62,32 @@ describe("presentation", () => {
     for (const p of partiesOf(game)) for (const o of availableActions(game, p.id)) expect(clean(describeAction(game, o.action)), o.key).toBe(true);
   });
 });
+
+describe("overview and predictions", () => {
+  const clean = (text: string) => text.length > 0 && !/undefined|NaN|Infinity/.test(text);
+  const texts = (value: unknown): string[] =>
+    typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(texts) : value && typeof value === "object" ? Object.values(value).flatMap(texts) : [];
+
+  it("gives every front end the same overview rows, comparing with last quarter once there is one", () => {
+    let game = newGame("overview", { kind: "existing", partyId: "sdp" });
+    expect(indicatorRows(game).every((r) => r.before === null)).toBe(true);
+    game = processTurn(game, [], { autopilot: true }).state;
+    expect(indicatorRows(game).some((r) => r.before !== null)).toBe(true);
+    expect(partyRows(game).map((p) => p.id)).toEqual(partiesOf(game).map((p) => p.id));
+    expect(partyRows(game).filter((p) => p.isPlayer).map((p) => p.id)).toEqual(["sdp"]);
+    expect(stateRows(game).map((s) => s.id)).toEqual(statesOf(game).map((s) => s.id));
+    expect(playerView(game).position.map((r) => r.jurisdictionId)).toEqual(jurisdictionIds(game));
+    for (const v of jurisdictionViews(game)) expect(v.seats.reduce((n, r) => n + r.seats, 0)).toBe(v.totalSeats);
+    for (const t of texts([indicatorRows(game), partyRows(game), stateRows(game), playerView(game), jurisdictionViews(game)])) expect(clean(t), t).toBe(true);
+  });
+
+  it("words every prediction for every option the catalogue offers", () => {
+    const game = newGame("presentation", { kind: "existing", partyId: "sdp" });
+    for (const o of availableActions(game, "sdp")) {
+      const p = describePrediction(game, predictAction(game, o.action));
+      expect(p.ok, o.key).toBe(o.problem === null);
+      for (const t of [p.headline, ...p.effects, ...p.votes, ...p.verdicts]) expect(clean(t), `${o.key}: ${t}`).toBe(true);
+    }
+  }, 60_000);
+});
+

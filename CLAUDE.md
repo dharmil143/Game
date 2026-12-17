@@ -19,5 +19,6 @@
 - Catalogue ranges come from the validator's bounds (`validate.ts`, `Bounds`): change a rule there and the catalogue follows.
 - Routine campaigning and question time are standing orders (`parties/standing.ts`); the `standing` flag on an action is the engine's alone.
 - History records are shared between quarters (not copied, not frozen): never write to a past `TurnRecord` in the engine.
-- Before finishing: `npm run typecheck && npm test`. `checkInvariants` must stay empty.
+- Web: `src/app` and `src/server` run the engine server-side; the browser gets view data and presentation text, never a `GameState`. Words and view rows belong in `src/presentation`, shared with the CLI. Server actions treat their input as untrusted (parse with `ActionSchema`). Build and dev use `--webpack` (see ARCHITECTURE "Web front end").
+- Before finishing: `npm run typecheck && npm test` (and `npm run build` after web changes). `checkInvariants` must stay empty.
 - See `docs/ARCHITECTURE.md` for the pipeline, equations and decisions.
