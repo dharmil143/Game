@@ -214,6 +214,7 @@ import {
 } from "../src/simulation/index.js";
 import { billStake, courtOutcome, courtProblem, INTERESTS, standingOf, type Bill } from "../src/simulation/index.js";
 import { interestTag } from "./render.js";
+import { CATEGORY_LABELS } from "../src/presentation/index.js";
 
 /** A flag on the party menu when something inside the party needs attention. */
 function partyAlert(g: GameState): string {
@@ -1329,11 +1330,6 @@ function checkQueue(g: GameState, queued: Action[]): void {
   for (const o of outcomes) console.log(`  ${o.status === "applied" ? "✓" : "✗"} ${describeAction(g, o.action)}${o.status === "applied" ? "" : ` — would be rejected: ${o.reason}`}`);
 }
 
-const CATEGORY_LABELS: Record<ActionCategory, string> = {
-  formation: "Forming a government", government: "Running the government", budget: "The budget", legislation: "Bills, amendments and repeals",
-  voting: "Whipping votes (free)", opposition: "Holding the government to account", crisis: "Crises", federalState: "Federal-state relations",
-  foreign: "Foreign affairs", campaign: "Campaigning and positioning", party: "Your party",
-};
 
 /** Every option the engine's catalogue lists, by category: what you can do now, and why the rest is closed. */
 async function catalogueMenu(g: GameState): Promise<Action | null> {

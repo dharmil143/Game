@@ -763,6 +763,32 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
 - **NPC renegotiation (D7).** A lead party only puts revised coalition terms forward when `validateActions` accepts them (partners
   short of politicians for their portfolios, agreements it did not form). Four 30-year runs now have no rejected NPC actions.
 
+## Web front end (src/app, src/server)
+
+- **Layers.** `src/simulation` (engine) ← `src/presentation` (text and view rows, framework-free) ← `src/server`
+  (games and saves, Node only) ← `src/app` (Next.js pages, server actions and one client component). Nothing
+  below imports from above. The CLI's overview tables (`render.ts`) read the same rows as the web
+  (`indicatorRows`, `partyRows`, `legislatureView`, `stateRows`, `playerView` in presentation/overview.ts), so
+  the two cannot drift; the CLI's output was checked byte for byte against the previous code.
+- **Choosing moves.** The Act view lists `availableActions` by category (labels in presentation/actions.ts), with
+  closed groups and their `problem`. Options of one `group` share a picker. Amounts are sliders over the
+  catalogue's own ranges and choices are its own values; composed parts (`editable`: terms, packages,
+  appointments, orders) are submitted as the engine drafted them for now. Predictions are `predictAction`
+  worded by `describePrediction`. The queue is checked whole with `validateActions` after every change; its
+  outcomes come back in canonical order and are matched to the queue by content.
+- **Server actions are the only way in** (`src/app/actions.ts`), and treat their input as untrusted: save ids
+  must be server-made UUIDs, a queue must parse with `ActionSchema` or is refused whole, and `processTurn`
+  then checks ownership and validity as for any player. `advanceGame` takes the turn the page showed and
+  refuses a stale one, and runs one quarter at a time per game, so a double click plays one quarter.
+- **Saves and cache.** A save is `serializeGame` plus a small metadata file (party, turn, date, seed), each
+  written to a temporary file and renamed into place. The last few parsed games are cached in memory (on
+  `globalThis`, which survives dev reloads), since parsing and checking a late save costs more than a quarter.
+- **Build.** The engine imports its modules ESM-style (`./format.js`) for tsx and Node. Turbopack, Next 16's
+  default, cannot map those to `.ts`, so `dev` and `build` run with `--webpack` and `next.config.ts` sets
+  webpack's `extensionAlias`.
+- **Queue in the browser.** The queued moves live in `localStorage` per game and turn, so a reload keeps them;
+  playing the quarter clears them.
+
 ## Key decisions (and alternatives considered)
 
 1. **Electoral system: proportional representation, D'Hondt.**
@@ -799,10 +825,13 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
 7. **Coalition talks converge.** Formation pressure and a widening partner search
    let grand coalitions or tolerated minorities form against a dominant but
    isolated party, instead of repeated snap elections.
-8. **Next.js, Supabase and Playwright aren't installed yet.** The engine and CLI
-   come first. The repo is laid out so that `create-next-app` can be added at the
-   root with `src/app`, importing the engine from `src/simulation`. Persistence is
-   a JSON string, which fits a Supabase `jsonb` column.
+8. **The engine runs on the server.** The web interface (Next.js, `src/app`) keeps
+   the game state on the server and sends the browser only view data and text;
+   a late game is ~5 MB, and the engine and its config stay out of the bundle.
+   Saves go through a `SaveStore` (`src/server/store.ts`); the file store is for
+   local play, and a Supabase store can implement the same interface (the save is
+   a JSON string, which fits a `jsonb` column). Supabase and Playwright aren't
+   installed yet.
 9. **Individual MPs aren't tracked.** Legislatures store seats per party. Votes are
    counted per party, with faction rebels. Each party has a pool of notable
    politicians who fill leadership, cabinet and shadow posts. Their competence and

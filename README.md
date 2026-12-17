@@ -7,7 +7,8 @@ country. One turn is one quarter.
 Milestones 1 to 7: the simulation engine, parliamentary and coalition gameplay,
 an economy with sectors, budgets, public services and delayed policy
 consequences, crises and news, federalism and state politics, party internals,
-international relations with a simulated world, and a CLI. There is no web interface yet.
+international relations with a simulated world, a CLI, and the first slice of a
+web interface (Next.js).
 
 ## Run it
 
@@ -21,7 +22,28 @@ npm run simulate -- --turns 12 --autopilot --party cu --seed my-seed
 npm run simulate -- --load saves/veridia-veridia-t1.json --turns 4
 npm test                                  # engine, parliament and determinism tests
 npm run typecheck
+npm run dev                               # web interface at http://localhost:3000
+npm run build && npm start                # the same, production build
 ```
+
+## The web interface
+
+Start a game as any party and seed, or continue a saved one. Each game has five views:
+
+- **Overview:** your party (leader, money, factions, status and polls in every legislature), the
+  national economy against last quarter, every party and the federal parliament.
+- **Last quarter:** what you did and whether it worked, what the other parties did, and events at
+  home, in the states and abroad.
+- **Act:** every move the engine offers this quarter, by category, with the closed ones and why.
+  Adjust amounts and choices within the engine's ranges, see the predicted effects, votes and
+  verdicts, and queue moves. The engine checks the whole queue (slots, money, clashes) as you build
+  it. Then end the quarter.
+- **Legislatures** and **States.**
+
+Games are saved after every quarter in `saves/web/` (set `VERIDIA_SAVE_DIR` to put them elsewhere).
+Not in the web interface yet: founding a new party, reworking coalition terms, budget packages,
+appointments and standing orders by hand (they are submitted as the engine drafts them), and the
+CLI's detailed screens (economy, crises, the world, party internals). Use `npm run play` for those.
 
 `--autopilot` lets the NPC logic play your party as well. Without it, your
 party takes no actions in `simulate`.
@@ -142,6 +164,8 @@ the country.
 ## Where things are
 
 - `src/simulation/`: standalone engine, no UI, database or network dependencies. Import from `src/simulation/index.ts`.
+- `src/presentation/`: plain-language text and view rows shared by the CLI and the web.
+- `src/app/`: the Next.js web interface. `src/server/`: its server-side access to the engine and saves.
 - `scripts/`: CLI (`play.ts`, `scenario.ts`, `simulate.ts`, `render.ts`, `render-economy.ts`, `render-events.ts`, `render-states.ts`, `render-party.ts`, `render-world.ts`).
 - `tests/`: Vitest suites.
 - `docs/ARCHITECTURE.md`: design, turn pipeline, parliamentary rules, equations and decisions.

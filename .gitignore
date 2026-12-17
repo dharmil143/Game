@@ -6,3 +6,5 @@ node_modules/
 saves/
 coverage/
 *.tsbuildinfo
+.next/
+next-env.d.ts
