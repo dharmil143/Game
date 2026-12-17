@@ -53,9 +53,10 @@ export function packageProblem(game: GameState, partyId: PartyId, j: Jurisdictio
   if (pkg.focus && !canFund(level, pkg.focus)) return `${pkg.focus} is not a ${level} responsibility`;
   if (pkg.focus && !departmentsFor(level).includes(pkg.focus)) return `${pkg.focus} is not a ${level} department`;
   const budget = budgetOf(game, j);
-  if (pkg.focus && (budget.spending[pkg.focus] ?? 0) + pkg.spendingChange / 100 < 0) return `${pkg.focus} spending cannot go below zero`;
+  // 1e-9 of slack: a change that lands exactly on a bound is accepted (actions/validate.ts, Bounds).
+  if (pkg.focus && (budget.spending[pkg.focus] ?? 0) + pkg.spendingChange / 100 < -1e-11) return `${pkg.focus} spending cannot go below zero`;
   const { minRatio, maxRatio } = PARAMS.actions;
-  const inRange = (r: number) => r >= minRatio && r <= maxRatio;
+  const inRange = (r: number) => r >= minRatio - 1e-11 && r <= maxRatio + 1e-11;
   if (!inRange(totalSpendingRatio(budget) + pkg.spendingChange / 100) || !inRange(revenueRatio(game, j) + pkg.taxChange / 100)) {
     return `budget ratios must stay between ${minRatio * 100}% and ${maxRatio * 100}% of GDP`;
   }

@@ -21,6 +21,7 @@
  * Value of confidence and supply for support party s:
  *     supportBase + concessionValue × (1 if the concession is a manifesto priority, else 0.4)
  *   − 0.8 × ideologyWeight × distance(s, centre) + relations as above
+ *   − the same subordination cost when s is larger than the head party (propping up a smaller party's government)
  * A party accepts when value ≥ reservation, where the reservation is the value
  * of opposition (oppositionValue or supportReservation) plus an electoral term:
  * parties polling above their last election result find opposition more
@@ -105,21 +106,7 @@ function governingValue(game: GameState, terms: AgreementTerms, partyId: PartyId
   }
 
   if (terms.headPartyId === partyId) value += N.headOfGovernmentBonus;
-  else {
-    value -= N.juniorCost;
-    const headSeats = seats[terms.headPartyId] ?? 1;
-    const larger = (seats[partyId] ?? 0) - headSeats;
-    if (larger > 0) {
-      const leader = game.politicians[party.leaderId];
-      const ambition = (leader?.ambition ?? 50) / 100;
-      const cost = N.subordinationCost * ambition * Math.min(1, (2 * larger) / headSeats);
-      value -= cost;
-      if (cost > 0.1) {
-        reasons.unshift(`will not serve under a smaller party's leader`);
-        demands.unshift({ kind: "headOfGovernment" });
-      }
-    }
-  }
+  else value -= N.juniorCost + subordination(game, terms, partyId, reasons, demands);
 
   const ownPriorities = allowedPriorities(game, partyId, j);
   const matched = terms.priorities.filter((a) => prioritiesIn(game, partyId, j).includes(a)).length;
@@ -148,10 +135,31 @@ function governingValue(game: GameState, terms: AgreementTerms, partyId: PartyId
   return value;
 }
 
+/**
+ * The cost to a party of serving under (or propping up) a smaller party's government, scaled by its leader's
+ * ambition: subordinationCost × ambition × min(1, 2·(seats_p − seats_head)/seats_head).
+ */
+function subordination(game: GameState, terms: AgreementTerms, partyId: PartyId, reasons: string[], demands: Demand[]): number {
+  const seats = legislatureOf(game, terms.jurisdictionId).seats;
+  const headSeats = seats[terms.headPartyId] ?? 1;
+  const larger = (seats[partyId] ?? 0) - headSeats;
+  if (larger <= 0) return 0;
+  const leader = game.politicians[must(game.parties, partyId).leaderId];
+  const ambition = (leader?.ambition ?? 50) / 100;
+  const cost = N.subordinationCost * ambition * Math.min(1, (2 * larger) / headSeats);
+  if (cost > 0.1) {
+    const governing = terms.governingPartyIds.includes(partyId);
+    reasons.unshift(governing ? `will not serve under a smaller party's leader` : `will not prop up a smaller party's government`);
+    // A support party cannot take the head post without joining; it can only ask for more.
+    if (governing) demands.unshift({ kind: "headOfGovernment" });
+  }
+  return cost;
+}
+
 function supportValue(game: GameState, terms: AgreementTerms, partyId: PartyId, reasons: string[], demands: Demand[]): number {
   const party = must(game.parties, partyId);
   const concession = terms.supportConcessions[partyId];
-  let value = N.supportBase;
+  let value = N.supportBase - subordination(game, terms, partyId, reasons, demands);
   if (concession) value += N.concessionValue * (prioritiesIn(game, partyId, terms.jurisdictionId).includes(concession) ? 1 : 0.4);
   const wanted = allowedPriorities(game, partyId, terms.jurisdictionId)[0];
   if (wanted && concession !== wanted) {

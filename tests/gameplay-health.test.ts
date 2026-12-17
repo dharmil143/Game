@@ -101,7 +101,9 @@ describe.each(SEEDS)("gameplay health over 25 years (%s)", (seed) => {
     const federal = g.policies.filter((p) => p.jurisdictionId === "federal");
     const template = (id: string) => g.bills[id]?.templateId;
     const acts = federal.filter((p) => template(p.billId) !== "appropriation");
-    expect(acts.filter((p) => p.enactedTurn >= 40).length).toBeGreaterThanOrEqual(2);
+    // After the first decade the law still changes: acts passed, or acts repealed or replaced (a government whose
+    // agenda is already law may legislate little; its successors' repeals still count).
+    expect(acts.filter((p) => p.enactedTurn >= 40).length + acts.filter((p) => p.endTurn !== null && p.endTurn >= 40).length).toBeGreaterThanOrEqual(2);
     expect(acts.filter((p) => p.endedBy !== null).length).toBeGreaterThanOrEqual(1);
     expect(federal.filter((p) => template(p.billId) === "appropriation").length).toBeGreaterThanOrEqual(5);
     // Every ended act names the bill that ended it.

@@ -24,7 +24,7 @@
  */
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
-import { FEDERAL, type Faction, type FactionConcession, type GameState, type Ideology, type Party, type PartyId, type PolicyArea } from "../../model/types.js";
+import { FEDERAL, type Faction, type FactionConcession, type GameState, type Ideology, type Party, type PartyId, type PolicyArea, type WhipRegime } from "../../model/types.js";
 import { governmentOf, ideologicalCentre, jurisdictionIds } from "../../selectors.js";
 import { ideologyDistance } from "../../core/ideology.js";
 import { membersOfParty } from "../politicians/careers.js";
@@ -120,13 +120,23 @@ function coalitionCentre(game: GameState, partyId: PartyId): Ideology | null {
   return null;
 }
 
+/**
+ * Satisfaction a whip regime costs (or gives) a faction each quarter:
+ *   strict −strictCost × (0.2 + distance(faction, leader's faction)), free +freeGain, normal 0.
+ */
+export function regimeMood(game: GameState, party: Party, faction: Faction, regime: WhipRegime): number {
+  const lf = leaderFaction(game, party);
+  const toLeader = lf ? ideologyDistance(faction.ideology, lf.ideology) : 0;
+  return regime === "strict" ? -I.strictCost * (0.2 + toLeader) : regime === "free" ? I.freeGain : 0;
+}
+
 /** Quarterly faction moods, strengths and the party line. `reachChange` in points. */
 export function updateFactions(game: GameState, party: Party, reachChange: number, governing: boolean): void {
   const lf = leaderFaction(game, party);
   const coalition = coalitionCentre(game, party.id);
   for (const f of party.factions) {
     const toLeader = lf ? ideologyDistance(f.ideology, lf.ideology) : 0;
-    const regime = party.whipRegime === "strict" ? -I.strictCost * (0.2 + toLeader) : party.whipRegime === "free" ? I.freeGain : 0;
+    const regime = regimeMood(game, party, f, party.whipRegime);
     f.satisfaction = clamp(
       f.satisfaction + P.factionReversion * (I.restingSatisfaction - f.satisfaction) + (governing ? P.factionGoverningBonus : 0) + 2 * reachChange +
         I.priorityWeight * (priorityMatch(party, f) - 0.5) -

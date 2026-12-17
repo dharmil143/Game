@@ -42,6 +42,7 @@ import {
   type CountryId,
   type DiplomaticMove,
   type GameState,
+  type VoteChoice,
   type Ideology,
   type InternationalAgreement,
   type Party,
@@ -275,15 +276,15 @@ export function ratificationStance(game: GameState, config: ScenarioConfig, ag: 
   };
 }
 
-function predictRatification(game: GameState, config: ScenarioConfig, ag: InternationalAgreement, ctx?: TurnContext) {
-  const whips: Record<string, "yes" | "no" | "abstain"> = {};
+function predictRatification(game: GameState, config: ScenarioConfig, ag: InternationalAgreement, ctx?: TurnContext, given: Readonly<Record<string, VoteChoice>> = {}) {
+  const whips: Record<string, VoteChoice> = { ...given };
   if (ctx) for (const w of whipsOf(ctx)) if (w.target.kind === "agreement" && w.target.agreementId === ag.id) whips[w.partyId] = w.choice;
   return conductVote(game, FEDERAL, ratificationStance(game, config, ag), { turn: ctx?.turn ?? game.turn + 1, rule: "relative", whips, dissent: true });
 }
 
-/** Predicted ratification vote on an agreement (CLI and NPCs). */
-export function ratificationVote(game: GameState, config: ScenarioConfig, ag: InternationalAgreement) {
-  return predictRatification(game, config, ag);
+/** Predicted ratification vote on an agreement (CLI, NPCs and predictAction), with any whips already set. */
+export function ratificationVote(game: GameState, config: ScenarioConfig, ag: InternationalAgreement, whips: Readonly<Record<string, VoteChoice>> = {}) {
+  return predictRatification(game, config, ag, undefined, whips);
 }
 
 /** A draft as an agreement record (not yet stored). */
@@ -442,48 +443,86 @@ function emitAct(ctx: TurnContext, by: CountryId, target: CountryId, move: Diplo
   ctx.events.push({ kind: "diplomacy", turn: ctx.turn, by, target, move, detail });
 }
 
+/** What a bilateral act does at once: relations and trust between the two, talks progress, and how much a running dispute between them eases (if there is one). */
+export interface ActImpact {
+  relations: number;
+  trust: number;
+  talks: number;
+  dispute: number;
+}
+
+/**
+ * The immediate impact of a bilateral act (sanctions, ambassadors, talks, aid), from the quarter's opening snapshot:
+ *   sanctions −sanctionShock relations, −sanctionTrust trust; lifting them or restoring an ambassador +5 relations;
+ *   recall −recallShock; talks progress talksGain × trust/50 × (0.5 + 0.5 × willingness), easing a dispute by
+ *   talksDispute × willingness (willingness = 1 − hawkishness); aid +aidRelations × e relations and 3e trust,
+ *   e = min(1, annual / (aidScale × recipient GDP)). applyAct applies exactly this; predictions read it.
+ */
+export function actImpact(game: GameState, config: ScenarioConfig, by: CountryId, act: ForeignAct): ActImpact {
+  const none = { relations: 0, trust: 0, talks: 0, dispute: 0 };
+  switch (act.move) {
+    case "sanctions":
+      return { ...none, relations: -W.sanctionShock, trust: -W.sanctionTrust };
+    case "liftSanctions":
+    case "restore":
+      return { ...none, relations: 5 };
+    case "recall":
+      return { ...none, relations: -W.recallShock };
+    case "talks": {
+      const trust = relationOf(game, by, act.target).trust;
+      const willing = 1 - profileOf(game, config, act.target).hawkishness;
+      return { ...none, talks: W.talksGain * (trust / 50) * (0.5 + 0.5 * willing), dispute: W.talksDispute * willing };
+    }
+    case "aid": {
+      const effect = Math.min(1, act.annual / (W.aidScale * profileOf(game, config, act.target).gdp));
+      return { ...none, relations: W.aidRelations * effect, trust: 3 * effect };
+    }
+    default:
+      return none;
+  }
+}
+
 export function applyAct(ctx: TurnContext, by: CountryId, act: ForeignAct): void {
   const w = ctx.next.world;
   const prev = ctx.prev as GameState;
+  const impact = () => actImpact(prev, ctx.config, by, act);
   switch (act.move) {
     case "sanctions":
       if (sanctioning(ctx.next, by, act.target)) return;
       w.sanctions.push({ by, target: act.target, startTurn: ctx.turn, endTurn: null });
-      shock(ctx, by, act.target, -W.sanctionShock, -W.sanctionTrust);
+      shock(ctx, by, act.target, impact().relations, impact().trust);
       emitAct(ctx, by, act.target, "sanctions", "imposed sanctions");
       return;
     case "liftSanctions":
       for (const s of w.sanctions) if (s.endTurn === null && s.by === by && s.target === act.target) s.endTurn = ctx.turn;
-      shock(ctx, by, act.target, 5);
+      shock(ctx, by, act.target, impact().relations);
       emitAct(ctx, by, act.target, "liftSanctions", "lifted sanctions");
       return;
     case "recall":
       if (recalled(ctx.next, by, act.target)) return;
       w.recalls.push({ by, target: act.target, turn: ctx.turn, endTurn: null });
-      shock(ctx, by, act.target, -W.recallShock);
+      shock(ctx, by, act.target, impact().relations);
       emitAct(ctx, by, act.target, "recall", "recalled its ambassador");
       return;
     case "restore":
       for (const r of w.recalls) if (r.endTurn === null && r.by === by && r.target === act.target) r.endTurn = ctx.turn;
-      shock(ctx, by, act.target, 5);
+      shock(ctx, by, act.target, impact().relations);
       emitAct(ctx, by, act.target, "restore", "sent its ambassador back");
       return;
     case "talks": {
       // Talks achieve as much as the other side is willing to give.
       const key = pairKey(by, act.target);
-      const trust = relationOf(prev, by, act.target).trust;
-      const willing = 1 - profileOf(prev, ctx.config, act.target).hawkishness;
-      w.talks[key] = (w.talks[key] ?? 0) + W.talksGain * (trust / 50) * (0.5 + 0.5 * willing);
+      const { talks, dispute } = impact();
+      w.talks[key] = (w.talks[key] ?? 0) + talks;
       const d = w.disputes.find((x) => x.resolvedTurn === null && x.countryIds.includes(by) && x.countryIds.includes(act.target));
-      if (d) d.intensity = Math.max(0, d.intensity - W.talksDispute * willing);
+      if (d) d.intensity = Math.max(0, d.intensity - dispute);
       emitAct(ctx, by, act.target, "talks", d ? `held talks, easing the dispute over ${d.issue}` : "held talks");
       return;
     }
     case "aid": {
-      const recipientGdp = profileOf(prev, ctx.config, act.target).gdp;
+      const { relations, trust } = impact();
       w.aid.push({ donor: by, recipient: act.target, annual: act.annual, startTurn: ctx.turn, endTurn: ctx.turn + W.aidQuarters - 1 });
-      const effect = Math.min(1, act.annual / (W.aidScale * recipientGdp));
-      shock(ctx, by, act.target, W.aidRelations * effect, 3 * effect);
+      shock(ctx, by, act.target, relations, trust);
       emitAct(ctx, by, act.target, "aid", `pledged $${Math.round(act.annual / 1e6)}m a year in humanitarian aid`);
       return;
     }
@@ -532,6 +571,11 @@ function majorEconomy(game: GameState, config: ScenarioConfig, by: CountryId, ta
   return profileOf(game, config, by).gdp >= 0.3 * profileOf(game, config, target).gdp;
 }
 
+/** Annual aid a country may still pledge: aidMaxShareOfGdp of its GDP less what it has pledged (the rule actProblem applies). */
+export function aidLimit(game: GameState, config: ScenarioConfig, by: CountryId): number {
+  return aidRoom(game, by, profileOf(game, config, by).gdp);
+}
+
 /** Problems with an act, the same for every country (Veridia's validator adds its own checks). */
 export function actProblem(game: GameState, config: ScenarioConfig, by: CountryId, act: ForeignAct): string | null {
   if ("target" in act) {
@@ -557,7 +601,7 @@ export function actProblem(game: GameState, config: ScenarioConfig, by: CountryI
     case "aid": {
       if (act.annual <= 0) return "aid must be positive";
       if (sanctioning(game, by, act.target)) return "aid cannot go to a country under your sanctions";
-      const room = aidRoom(game, by, profileOf(game, config, by).gdp);
+      const room = aidLimit(game, config, by);
       return act.annual > room ? `aid pledges are capped at ${(W.aidMaxShareOfGdp * 100).toFixed(1)}% of GDP ($${Math.round(room / 1e6)}m a year left)` : null;
     }
     case "tariff":

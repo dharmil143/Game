@@ -21,8 +21,10 @@
  *     no votes, so a minority government can be installed if enough parties
  *     abstain. Members and support parties vote yes. Others judge the
  *     proposed government's acceptability:
- *        A = 0.6 − distance(party, government centre) + relation(party, head party) / 200
- *     yes when A > 0.35, abstain when A > 0, no otherwise.
+ *        A = 0.6 − distance(party, government centre) + relation(party, government) / 200
+ *     where relation(party, government) is the seat-weighted mean of its relations with the governing parties:
+ *     a government is judged by who makes it up, so a small party fronting a large one's government gains it
+ *     no goodwill the large party lacks. Yes when A > 0.35, abstain when A > 0, no otherwise.
  *  5. If no government is formed for `maxFormationRounds` quarters, a snap
  *     election is called — unless a regular election is due anyway. The same
  *     happens at once when a second government in one parliament loses a
@@ -57,9 +59,13 @@ export function investitureStance(game: GameState, terms: AgreementTerms): Stanc
   const members = new Set([...terms.governingPartyIds, ...terms.supportPartyIds]);
   const centre = ideologicalCentre(game, terms.jurisdictionId, terms.governingPartyIds);
   const mid = (C.investitureYesAbove + C.investitureAbstainAbove) / 2;
+  const seats = legislatureOf(game, terms.jurisdictionId).seats;
+  const weights = terms.governingPartyIds.map((p) => Math.max(seats[p] ?? 0, 1));
+  const total = sum(weights);
   return (party: Party, ideology) => {
     if (members.has(party.id)) return 1;
-    const a = 0.6 - ideologyDistance(ideology, centre) + mutualRelation(game, party.id, terms.headPartyId) / 200;
+    const relation = terms.governingPartyIds.reduce((r, p, i) => r + weights[i]! * mutualRelation(game, party.id, p), 0) / total;
+    const a = 0.6 - ideologyDistance(ideology, centre) + relation / 200;
     return a - mid;
   };
 }

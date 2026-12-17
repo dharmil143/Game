@@ -179,7 +179,10 @@ any party may propose a government. Proposals are ranked by the formateur's
 seats, so the largest party gets the first chance but is not guaranteed the
 government. Every partner must accept: NPCs answer with `assessTerms`, and a
 human answers next quarter. Then comes the investiture: yes > no is enough, so a
-minority government can take office if others abstain. NPC formateurs search
+minority government can take office if others abstain. MPs judge a proposed government by everyone in it (their
+seat-weighted relations with its governing parties, and its seat-weighted centre), not by its head party alone, so a
+small, inoffensive party fronting a large party's government gains nothing at investiture; and a party much larger than
+the head pays the same subordination cost as a support party as it would as a partner. NPC formateurs search
 coalitions of up to three partners plus an optional support party, and widen the
 search as rounds fail. A human who declines (or ignores) an offer is not courted
 again by that formateur in the same talks. After three failed rounds a snap
@@ -700,6 +703,22 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   one question per quarter), so the whole queue is validated before submission. A test checks that every action the NPC playbook
   takes over 24 quarters on two seeds appears in the catalogue for that party and jurisdiction. The CLI's "Everything you can do
   this quarter" lists it by category, with the reason each closed move is closed. About 600 options and 16 ms per party.
+  Ranges are the validator's own bounds for the current state (`spendingChangeBounds`, `taxChangeBounds`, `spendingRatioBounds`,
+  `revenueRatioBounds` in validate.ts; campaign room, funds and `aidLimit` for money), rounded inwards to the step, and each says
+  whether 0 is allowed (`zero`: allowed, excluded, or notAll for the two halves of a budget change). Every value from min to max,
+  with any choice and the other amounts anywhere in their ranges, passes validation: a test tries the ends, the middle and 0 of
+  every range in every combination over 25 quarters on two seeds, and narrowed states (a department nearly cut to zero, a tax at
+  its legal maximum, a party short of money). Aid pledges are government money, bounded by `aidLimit` (a share of GDP), not by
+  the $1 billion cap on party money.
+- **Predictions (`actions/predict.ts`, `predictAction(game, action)`).** One call for every action type: the validator's verdict,
+  a certainty (exact, estimate, none), numeric `effects` (measure, target, value, unit, when), the predicted `votes` (bill,
+  repeal, budget, amendment, motion, investiture, ratification) and other parties' or countries' `verdicts`. It calls the
+  functions the turn uses (billVote, motionVote, investitureVote, ratificationVote, readAssessment, questionImpact and
+  impactEffects, campaignShift, positionOutcome, slateOutcome, courtOutcome, concessionEffects, regimeMood, visitSupport,
+  actImpact, ...); several were lifted out of the turn's phases for this, unchanged (a check replays games against the previous
+  code byte for byte). Plain data; the text belongs to src/presentation. Over four 20-year runs, predicted bill and repeal votes
+  matched the result 99% of the time, investitures 99%, partner answers 92% (formateurs read partners with deliberate
+  uncertainty), motions decided a quarter later 90%, and question impacts always had the right sign.
 - **History and saves (D1).** Turn records never change once written, so `cloneGame` (turn/context.ts) shares them between the
   caller's game, the frozen snapshot and the next state; only the rest of the state is copied (twice) a quarter. The records are
   not frozen (the snapshot freezes everything else and its own history array), so `processTurn` neither mutates nor freezes its
@@ -722,8 +741,13 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   now campaign in the same state in the same quarter.
 - **Small national parties (opinion/challengers.ts, goals/goals.ts).** Money drove the small parties down: campaigns compound
   the big parties' cash. Two money-free paths now act through log-odds: protest against unpopular governments (larger for
-  parties ideologically far from the government, none for parties that governed there in the last four years) and ownership of
-  issues in the news (a running crisis in an area the party's factions own). NRP now ends a 25-year autopilot run at 7–11%
+  parties ideologically far from the government, none for parties that governed there in the last four years, or that turned
+  down a place in its government in that time or in the current parliament) and ownership of issues in the news (a running
+  crisis in an area the party's factions own). Protest against the federal government and ownership of federal crises move a
+  state's federal lean; protest against the state government and its own crises move state support: voters punish a
+  government at its own elections. (Applied to state support, federal protest had made state legislatures far less stable:
+  state budget defeats 10.7 and no-confidence falls 12.8 per 40 years, against 4.5 and 9.8 now; and a party that never
+  answered an offer kept the whole bonus, so a passive CU ended on 33% of the vote against 22% for an active one.) NRP now ends a 25-year autopilot run at 7–11%
   (it fell to 5–7%). Objectives scale with size: national parties under 15% of the opening federal seats (and founded parties)
   play for a breakthrough, a place in government, cabinet time, a policy win, a state foothold and double digits rather than
   the premiership, and every party's legacy counts acts passed while it sat in that government. NPC minor parties now score
@@ -811,8 +835,10 @@ Each module's header comment gives its equations, and every coefficient is in
   `room = 1 − ln(support/baseline)⁺/liftCap` (campaigns persuade the persuadable),
   credibility adds `0.02·(c − 50)/50`, parliamentary votes and scrutiny shift
   support, challengers gain `protestEffect·max(0, protestApproval − A)/protestApproval·min(1, distance/2)`
-  from each government they are outside (none if they governed there within `protestMemory` quarters) and
-  `ownershipEffect·severity·attention/100` for each running crisis in an area they own (opinion/challengers.ts),
+  from each government they are outside (none if they governed there within `protestMemory` quarters, or declined a place
+  in its government in that time or in the current parliament) and
+  `ownershipEffect·severity·attention/100` for each running crisis in an area they own (opinion/challengers.ts): in the
+  state's federal lean for the federal government and federal crises, in state support for the state's own,
   and support reverts to a baseline that drifts towards current support
   and is pulled towards the state's structural support
   (`b' ∝ b^(1−d−s)·current^d·structural^s`), so a sustained lead shifts the

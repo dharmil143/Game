@@ -9,6 +9,8 @@ const TaxSchema = z.enum([...FEDERAL_TAXES, ...STATE_TAXES]);
 const partyId = z.string().min(1);
 const jurisdictionId = z.string().min(1);
 const money = z.number().positive().max(1e9);
+/** Government money (aid pledges, $ a year): bounded by the validator's own limit, a share of GDP; this only rejects nonsense. */
+const publicMoney = z.number().positive().max(1e13);
 
 export const AgreementTermsSchema = z.object({
   jurisdictionId,
@@ -87,5 +89,5 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("sanctions"), partyId, countryId: z.string().min(1), impose: z.boolean() }),
   z.object({ type: z.literal("ambassador"), partyId, countryId: z.string().min(1), recall: z.boolean() }),
   z.object({ type: z.literal("diplomaticTalks"), partyId, countryId: z.string().min(1) }),
-  z.object({ type: z.literal("humanitarianAid"), partyId, countryId: z.string().min(1), amount: money }),
+  z.object({ type: z.literal("humanitarianAid"), partyId, countryId: z.string().min(1), amount: publicMoney }),
 ]);

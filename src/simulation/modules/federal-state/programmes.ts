@@ -121,6 +121,15 @@ const complies = (game: GameState, p: FederalProgramme, stateId: StateId, requir
   (budgetOf(game, stateId).spending[p.department] ?? 0) >= required - 1e-9;
 
 /** Intergovernmental phase, part 1: answers, lapsed invitations, new offers, conditions and expiry. */
+/** The programme a `proposeProgramme` creates in `turn`, every state invited (states then judge it with programmeStance). */
+export function draftProgramme(game: GameState, partyId: PartyId, department: DepartmentId, grantPp: number, turn: number): FederalProgramme {
+  return {
+    id: `programme-${department}-${turn}`, partyId, department, grant: grantPp / 100, match: S.matchRatio * grantPp,
+    proposedTurn: turn, endTurn: turn + S.programmeQuarters, endedTurn: null,
+    participants: statesOf(game).map((s) => ({ stateId: s.id, status: "invited", joinedTurn: null, requiredSpending: 0 })),
+  };
+}
+
 export function processProgrammes(ctx: TurnContext): void {
   const { next, turn } = ctx;
   for (const a of ctx.accepted) {
@@ -148,13 +157,9 @@ export function processProgrammes(ctx: TurnContext): void {
   }
   for (const a of ctx.accepted) {
     if (a.type !== "proposeProgramme" || proposeProblem(next, a.partyId, a.department, a.grant)) continue;
-    const id = `programme-${a.department}-${turn}`;
-    next.programmes.push({
-      id, partyId: a.partyId, department: a.department, grant: a.grant / 100, match: S.matchRatio * a.grant,
-      proposedTurn: turn, endTurn: turn + S.programmeQuarters, endedTurn: null,
-      participants: statesOf(next).map((s) => ({ stateId: s.id, status: "invited", joinedTurn: null, requiredSpending: 0 })),
-    });
-    ctx.events.push({ kind: "programmeProposed", turn, programmeId: id, partyId: a.partyId });
+    const p = draftProgramme(next, a.partyId, a.department, a.grant, turn);
+    next.programmes.push(p);
+    ctx.events.push({ kind: "programmeProposed", turn, programmeId: p.id, partyId: a.partyId });
   }
   for (const p of next.programmes) {
     if (!isRunningProgramme(p)) continue;

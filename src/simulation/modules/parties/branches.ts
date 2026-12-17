@@ -28,7 +28,7 @@ import { PARAMS } from "../../config/parameters.js";
 import { canActOn } from "../../config/powers.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
-import { POLICY_AREAS, type GameState, type Initiative, type Party, type PartyBranch, type PolicyArea, type StateId } from "../../model/types.js";
+import { POLICY_AREAS, type GameState, type Initiative, type Party, type PartyBranch, type PartyId, type PolicyArea, type StateId } from "../../model/types.js";
 import { areaSalience, contestsState, statesOf } from "../../selectors.js";
 import { addSupport, type TurnContext } from "../../turn/context.js";
 import { ledgerOf } from "./finance.js";
@@ -87,13 +87,22 @@ export function initialBranches(game: GameState, config: ScenarioConfig, party: 
 /** Organising whose effect arrives this quarter (ordered in the last initiativeQuarters quarters). */
 const arriving = (i: Initiative, turn: number) => i.turn < turn && turn <= i.turn + I.initiativeQuarters;
 
+/**
+ * Log-odds a leader's visit moves the party's support in the state the quarter after it is ordered:
+ *   visitSupport × (popularity − 40)/50   (an unpopular leader costs support)
+ */
+export function visitSupport(game: GameState, partyId: PartyId): number {
+  const party = game.parties[partyId];
+  const leader = party ? game.politicians[party.leaderId] : undefined;
+  return I.visitSupport * ((leader?.popularity ?? 50) - 40) / 50;
+}
+
 /** A leader's visit ordered last quarter moves support now (before vote intention is updated). */
 export function visitEffects(ctx: TurnContext): void {
   for (const party of Object.values(ctx.next.parties)) {
-    const leader = ctx.next.politicians[party.leaderId];
     for (const i of party.initiatives) {
       if (i.kind !== "visit" || i.turn !== ctx.turn - 1) continue;
-      addSupport(ctx, [i.stateId], party.id, I.visitSupport * ((leader?.popularity ?? 50) - 40) / 50);
+      addSupport(ctx, [i.stateId], party.id, visitSupport(ctx.next, party.id));
     }
   }
 }

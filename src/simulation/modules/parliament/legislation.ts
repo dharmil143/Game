@@ -34,7 +34,7 @@
 import { BUDGET_TEMPLATE_ID, opposedTemplates } from "../../config/bills.js";
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
-import { FEDERAL, type Bill, type BillStatus, type EnactedPolicy, type GameState, type VoteChoice, type VoteResult } from "../../model/types.js";
+import { FEDERAL, type Bill, type BillStatus, type EnactedPolicy, type GameState, type PartyId, type VoteChoice, type VoteResult } from "../../model/types.js";
 import { areaSalience, gdpOf, governmentOf, jurisdictionIds, nationalUnemployment, nationalWeight, statesIn } from "../../selectors.js";
 import { liveAct, serviceQualityIn } from "../policies/effects.js";
 import { implementationCapacity, stretchedRamp } from "../policies/implementation.js";
@@ -183,6 +183,17 @@ function enact(ctx: TurnContext, bill: Bill, turn: number): void {
   ctx.effects.enactedBillIds.push(bill.id);
 }
 
+/**
+ * The final vote on a bill. Supply follows confidence: parties judge a budget by whether they tolerate the government
+ * (no dissent, investiture threshold); other bills on their merits, with rebels.
+ */
+export function billVote(game: GameState, config: ScenarioConfig, bill: Bill, turn: number, whips: Record<PartyId, VoteChoice> = {}): VoteResult {
+  const tolerance = bill.kind === "budget" ? toleranceStance(game, bill.jurisdictionId) : null;
+  return tolerance
+    ? conductVote(game, bill.jurisdictionId, supplyStance(tolerance, bill), { turn, rule: "relative", whips, dissent: false, threshold: investitureThreshold() })
+    : conductVote(game, bill.jurisdictionId, billStance(game, config, bill), { turn, rule: "relative", whips, dissent: true });
+}
+
 function decide(ctx: TurnContext, original: Bill): void {
   const turn = ctx.turn;
   advance(original, "debate", turn);
@@ -190,11 +201,7 @@ function decide(ctx: TurnContext, original: Bill): void {
   advance(original, "amendments", turn);
   const bill = runAmendments(ctx, original);
   advance(bill, "vote", turn);
-  // Supply follows confidence: parties judge the budget by whether they tolerate the government.
-  const tolerance = bill.kind === "budget" ? toleranceStance(ctx.next, bill.jurisdictionId) : null;
-  const result = tolerance
-    ? conductVote(ctx.next, bill.jurisdictionId, supplyStance(tolerance, bill), { turn, rule: "relative", whips: billWhips(ctx, bill.id), dissent: false, threshold: investitureThreshold() })
-    : conductVote(ctx.next, bill.jurisdictionId, billStance(ctx.next, ctx.config, bill), { turn, rule: "relative", whips: billWhips(ctx, bill.id), dissent: true });
+  const result = billVote(ctx.next, ctx.config, bill, turn, billWhips(ctx, bill.id));
   bill.vote = result;
   advance(bill, result.passed ? "enacted" : "rejected", turn, `${result.yes}–${result.no} (${result.abstain} abstained)`);
   ctx.next.bills[bill.id] = bill;

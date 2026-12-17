@@ -9,8 +9,12 @@
  *    with draftTerms / applyDemand / counterProposal / readAssessment, or packageProblem).
  *  - `group`: options that differ only in one target or area share a group, so a front end can
  *    show them as one picker (e.g. "askQuestion:federal" with one option per policy area).
- *  - `amounts`: numeric fields the player may change, with their range. `choices`: fields with a
- *    fixed set of always-valid values (accept/decline, how to whip, a budget's focus).
+ *  - `amounts`: numeric fields the player may change, with their range now: the validator's own bounds
+ *    (validate.ts, Bounds) for this state of the game, so every value from min to max passes (with any
+ *    `choices` value and the other amounts anywhere in their ranges), except that `zero` may rule 0 out. Budget
+ *    and tax ranges are rounded inwards to the step, so both ends are on the step grid. `choices`: fields with a
+ *    fixed set of always-valid values (accept/decline, how to whip, a budget's focus). The default in `action`
+ *    lies within the range.
  *  - `cost`: action slots used (actionCost), counted in `jurisdictionId` (actionJurisdiction).
  *  - `problem`: why validateActions would reject it if submitted alone this quarter, or null.
  *    Several options can each be fine alone and still not fit together (slots, money, one question a
@@ -23,7 +27,7 @@
 import { BILL_TEMPLATES } from "../../config/bills.js";
 import { INTERESTS } from "../../config/interests.js";
 import { PARAMS } from "../../config/parameters.js";
-import { canActOn, departmentsFor, taxesFor } from "../../config/powers.js";
+import { canActOn, canFund, departmentsFor, taxesFor } from "../../config/powers.js";
 import { getScenario } from "../../config/index.js";
 import {
   AGREEMENT_KINDS,
@@ -48,8 +52,8 @@ import { bestProposal } from "../coalition/formation.js";
 import { draftTerms } from "../coalition/agreement.js";
 import { unresolved } from "../events/triggers.js";
 import { PROGRAMME_AREAS } from "../federal-state/programmes.js";
-import { aidRoom, foreignIds } from "../international/world.js";
-import { nationalGdp } from "../../selectors.js";
+import { foreignIds } from "../international/world.js";
+import { aidLimit } from "../international/diplomacy.js";
 import { choosePackage } from "../npc/decide.js";
 import { budgetQuarterNext, repealableActs } from "../parliament/statute.js";
 import { fundsInState } from "../parties/branches.js";
@@ -57,7 +61,7 @@ import { campaignRoom } from "../parties/finance.js";
 import { contenders } from "../parties/leadership.js";
 import { candidateMoves } from "../parties/positioning.js";
 import { eligibleFor } from "../politicians/careers.js";
-import { actionCost, actionJurisdiction, validateActions } from "./validate.js";
+import { actionCost, actionJurisdiction, revenueRatioBounds, spendingChangeBounds, spendingRatioBounds, taxChangeBounds, validateActions, type Bounds } from "./validate.js";
 
 export type ActionCategory =
   | "formation" | "government" | "budget" | "legislation" | "voting" | "opposition"
@@ -70,6 +74,8 @@ export interface AmountRange {
   max: number;
   step: number;
   unit: "$" | "pp of GDP" | "rate points" | "share";
+  /** Whether 0 is accepted: "allowed"; "excluded" (an empty change); "notAll" (the amounts marked so may not all be 0). */
+  zero: "allowed" | "excluded" | "notAll";
 }
 
 export interface ActionChoice {
@@ -103,6 +109,24 @@ interface Draft {
   editable?: ActionOption["editable"];
 }
 
+/** A range from validator bounds, rounded inwards to the step grid (so a slider's ends are valid values). */
+function range(field: string, b: Bounds, step: number, unit: AmountRange["unit"], zero: AmountRange["zero"] = "allowed"): AmountRange {
+  const snap = (x: number) => Math.round(x * 1e6) / 1e6;
+  return { field, min: snap(Math.ceil(b.min / step - 1e-9) * step), max: snap(Math.floor(b.max / step + 1e-9) * step), step, unit, zero };
+}
+
+/** A money range: whole dollars from min to what can be spent. */
+function money(field: string, min: number, available: number, step: number): AmountRange {
+  return { field, min, max: Math.max(min, Math.floor(available)), step, unit: "$", zero: "allowed" };
+}
+
+/** A default within the range near `preferred`, never 0 where 0 is excluded. */
+function pick(r: AmountRange, preferred: number): number {
+  const v = Math.min(r.max, Math.max(r.min, preferred));
+  if (v !== 0 || r.zero !== "excluded") return v;
+  return r.max >= r.step ? r.step : r.min <= -r.step ? -r.step : preferred;
+}
+
 const areasIn = (j: JurisdictionId): PolicyArea[] => POLICY_AREAS.filter((a) => canActOn(levelOf(j), a));
 const seated = (game: GameState, partyId: PartyId) => jurisdictionIds(game).filter((j) => (legislatureOf(game, j).seats[partyId] ?? 0) > 0);
 const termsOf = (t: AgreementTerms): AgreementTerms => ({
@@ -115,7 +139,6 @@ const termsOf = (t: AgreementTerms): AgreementTerms => ({
 function legislatureDrafts(game: GameState, party: Party, out: Draft[]): void {
   const me = party.id;
   const config = getScenario(game.scenarioId);
-  const M = PARAMS.actions;
   for (const j of seated(game, me)) {
     const gov = governmentOf(game, j);
     const forming = formationOf(game, j);
@@ -136,20 +159,30 @@ function legislatureDrafts(game: GameState, party: Party, out: Draft[]): void {
     if (leads) {
       for (const area of areasIn(j)) out.push({ category: "government", group: `setPriority:${j}`, action: { type: "setPriority", partyId: me, jurisdictionId: j, area } });
       for (const department of departmentsFor(levelOf(j))) {
-        out.push({ category: "budget", group: `adjustSpending:${j}`, action: { type: "adjustSpending", partyId: me, jurisdictionId: j, department, change: 0.1 },
-          amounts: [{ field: "change", min: -M.maxBudgetChange, max: M.maxBudgetChange, step: 0.05, unit: "pp of GDP" }] });
+        const r = range("change", spendingChangeBounds(game, j, department), 0.05, "pp of GDP", "excluded");
+        out.push({ category: "budget", group: `adjustSpending:${j}`, action: { type: "adjustSpending", partyId: me, jurisdictionId: j, department, change: pick(r, 0.1) }, amounts: [r] });
       }
       for (const tax of taxesFor(levelOf(j))) {
-        out.push({ category: "budget", group: `adjustTax:${j}`, action: { type: "adjustTax", partyId: me, jurisdictionId: j, tax, change: 0.5 },
-          amounts: [{ field: "change", min: -M.maxTaxChange, max: M.maxTaxChange, step: 0.1, unit: "rate points" }] });
+        const r = range("change", taxChangeBounds(game, j, tax), 0.1, "rate points", "excluded");
+        out.push({ category: "budget", group: `adjustTax:${j}`, action: { type: "adjustTax", partyId: me, jurisdictionId: j, tax, change: pick(r, 0.5) }, amounts: [r] });
       }
-      out.push({ category: "budget", action: { type: "adjustBudget", partyId: me, jurisdictionId: j, spendingChange: 0, taxChange: 0 },
-        amounts: [{ field: "spendingChange", min: -M.maxBudgetChange, max: M.maxBudgetChange, step: 0.05, unit: "pp of GDP" }, { field: "taxChange", min: -M.maxBudgetChange, max: M.maxBudgetChange, step: 0.05, unit: "pp of GDP" }] });
+      const spendingRange = range("spendingChange", spendingRatioBounds(game, j), 0.05, "pp of GDP", "notAll");
+      const taxRange = range("taxChange", revenueRatioBounds(game, j), 0.05, "pp of GDP", "notAll");
+      const taxOnly = pick(spendingRange, 0) === 0 ? pick(taxRange, 0.1) : pick(taxRange, 0);
+      out.push({ category: "budget", action: { type: "adjustBudget", partyId: me, jurisdictionId: j, spendingChange: pick(spendingRange, 0), taxChange: taxOnly },
+        amounts: [spendingRange, taxRange] });
       if (budgetQuarterNext(game)) {
-        const pkg = choosePackage(game, config, party, j) ?? { spendingChange: 0, taxChange: 0, focus: null };
-        out.push({ category: "budget", action: { type: "setBudgetPackage", partyId: me, jurisdictionId: j, package: pkg }, editable: "package",
-          amounts: [{ field: "package.spendingChange", min: -M.maxBudgetChange, max: M.maxBudgetChange, step: 0.05, unit: "pp of GDP" }, { field: "package.taxChange", min: -M.maxBudgetChange, max: M.maxBudgetChange, step: 0.05, unit: "pp of GDP" }],
-          choices: [{ field: "package.focus", values: [null, ...departmentsFor(levelOf(j))] }] });
+        // The package's spending floor holds whichever department it focuses on.
+        const focuses = departmentsFor(levelOf(j)).filter((d) => canFund(levelOf(j), d));
+        const ratio = spendingRatioBounds(game, j);
+        const floor = Math.max(ratio.min, ...focuses.map((d) => spendingChangeBounds(game, j, d).min));
+        const pkgSpending = range("package.spendingChange", { min: floor, max: ratio.max }, 0.05, "pp of GDP", "notAll");
+        const pkgTax = range("package.taxChange", revenueRatioBounds(game, j), 0.05, "pp of GDP", "notAll");
+        const chosen = choosePackage(game, config, party, j) ?? { spendingChange: 0, taxChange: 0, focus: null };
+        const spendingChange = pick(pkgSpending, chosen.spendingChange);
+        const taxChange = pick(pkgTax, chosen.taxChange === 0 && spendingChange === 0 ? 0.1 : chosen.taxChange);
+        out.push({ category: "budget", action: { type: "setBudgetPackage", partyId: me, jurisdictionId: j, package: { ...chosen, spendingChange, taxChange } }, editable: "package",
+          amounts: [pkgSpending, pkgTax], choices: [{ field: "package.focus", values: [null, ...focuses] }] });
       }
       if (gov.partyIds.length > 1 || gov.supportPartyIds.length > 0) {
         out.push({ category: "government", action: { type: "renegotiate", partyId: me, terms: termsOf(gov.agreement) }, editable: "terms" });
@@ -184,10 +217,11 @@ function legislatureDrafts(game: GameState, party: Party, out: Draft[]): void {
     if (opposition) {
       for (const area of areasIn(j)) out.push({ category: "opposition", group: `askQuestion:${j}`, action: { type: "askQuestion", partyId: me, jurisdictionId: j, area } });
       out.push({ category: "opposition", action: { type: "scrutinizeSpending", partyId: me, jurisdictionId: j } });
-      const funds = Math.floor(fundsInState(party, j === FEDERAL ? null : j));
+      // A state campaign also counts against the party's campaign spending limit there (validate.ts, campaignSpend).
+      const funds = j === FEDERAL ? fundsInState(party, null) : Math.min(fundsInState(party, j), campaignRoom(game, me, j));
+      const r = money("amount", 1, funds, 10_000);
       for (const area of areasIn(j)) {
-        out.push({ category: "opposition", group: `criticismCampaign:${j}`, action: { type: "criticismCampaign", partyId: me, jurisdictionId: j, area, amount: Math.max(1, Math.min(250_000, funds)) },
-          amounts: [{ field: "amount", min: 1, max: Math.max(1, funds), step: 10_000, unit: "$" }] });
+        out.push({ category: "opposition", group: `criticismCampaign:${j}`, action: { type: "criticismCampaign", partyId: me, jurisdictionId: j, area, amount: pick(r, 250_000) }, amounts: [r] });
       }
       for (const kind of ["opposition", "inquiry"] as const) {
         for (const area of areasIn(j)) out.push({ category: "opposition", group: `tableMotion:${kind}:${j}`, action: { type: "tableMotion", partyId: me, jurisdictionId: j, kind, area } });
@@ -212,8 +246,8 @@ function federalStateDrafts(game: GameState, party: Party, out: Draft[]): void {
   const S = PARAMS.states;
   if (governmentOf(game, FEDERAL)?.leadPartyId === me) {
     for (const department of Object.keys(PROGRAMME_AREAS) as Array<keyof typeof PROGRAMME_AREAS>) {
-      out.push({ category: "federalState", group: "proposeProgramme", action: { type: "proposeProgramme", partyId: me, department, grant: 0.3 },
-        amounts: [{ field: "grant", min: S.minGrant, max: S.maxGrant, step: 0.05, unit: "pp of GDP" }] });
+      const r = range("grant", { min: S.minGrant, max: S.maxGrant }, 0.05, "pp of GDP");
+      out.push({ category: "federalState", group: "proposeProgramme", action: { type: "proposeProgramme", partyId: me, department, grant: pick(r, 0.3) }, amounts: [r] });
     }
   }
   for (const p of game.programmes.filter((x) => x.endedTurn === null && x.proposedTurn === game.turn)) {
@@ -238,11 +272,10 @@ function foreignDrafts(game: GameState, party: Party, out: Draft[]): void {
   for (const a of game.world.agreements.filter((x) => x.status === "offered" && x.parties.includes(VERIDIA))) {
     out.push({ category: "foreign", group: "answerAgreement", action: { type: "answerAgreement", partyId: me, agreementId: a.id, accept: true }, choices: [{ field: "accept", values: [true, false] }] });
   }
-  const room = aidRoom(game, VERIDIA, nationalGdp(game));
+  const aid = money("amount", 1e6, aidLimit(game, config, VERIDIA), 1e6);
   for (const id of foreignIds(game)) {
     out.push({ category: "foreign", group: "diplomaticTalks", action: { type: "diplomaticTalks", partyId: me, countryId: id } });
-    out.push({ category: "foreign", group: "humanitarianAid", action: { type: "humanitarianAid", partyId: me, countryId: id, amount: Math.max(1e6, Math.round((0.25 * room) / 1e6) * 1e6) },
-      amounts: [{ field: "amount", min: 1e6, max: Math.max(1e6, Math.floor(room)), step: 1e6, unit: "$" }] });
+    out.push({ category: "foreign", group: "humanitarianAid", action: { type: "humanitarianAid", partyId: me, countryId: id, amount: pick(aid, Math.round((0.25 * aid.max) / 1e6) * 1e6) }, amounts: [aid] });
     for (const impose of [true, false]) out.push({ category: "foreign", group: "sanctions", action: { type: "sanctions", partyId: me, countryId: id, impose } });
     for (const recall of [true, false]) out.push({ category: "foreign", group: "ambassador", action: { type: "ambassador", partyId: me, countryId: id, recall } });
     for (const kind of AGREEMENT_KINDS.filter((k) => k !== "membership")) {
@@ -267,13 +300,12 @@ function partyDrafts(game: GameState, party: Party, out: Draft[]): void {
   // The orders in force, to edit: campaign share 0..maxShare, reserve, states (null = all), branches; question time on/off.
   out.push({ category: "campaign", action: { type: "setStandingOrders", partyId: me, orders: structuredClone(party.standingOrders) }, editable: "orders" });
   for (const s of statesOf(game).filter((x) => party.branches[x.id])) {
-    const max = Math.max(1, Math.floor(Math.min(fundsInState(party, s.id), campaignRoom(game, me, s.id))));
-    out.push({ category: "campaign", group: "campaign", action: { type: "campaign", partyId: me, stateId: s.id, amount: Math.max(1, Math.floor(Math.min(max, 0.3 * party.cash))) },
-      amounts: [{ field: "amount", min: 1, max, step: 10_000, unit: "$" }] });
-    const funds = Math.max(10_000, Math.floor(fundsInState(party, s.id)));
+    const r = money("amount", 1, Math.min(fundsInState(party, s.id), campaignRoom(game, me, s.id)), 10_000);
+    out.push({ category: "campaign", group: "campaign", action: { type: "campaign", partyId: me, stateId: s.id, amount: pick(r, Math.floor(0.3 * party.cash)) }, amounts: [r] });
+    const funds = money("amount", 10_000, fundsInState(party, s.id), 10_000);
     for (const kind of INITIATIVE_KINDS) {
-      out.push({ category: "campaign", group: `organize:${s.id}`, action: { type: "organize", partyId: me, stateId: s.id, kind, amount: kind === "visit" ? PARAMS.internal.visitCost : Math.min(250_000, funds) },
-        amounts: kind === "visit" ? [] : [{ field: "amount", min: 10_000, max: funds, step: 10_000, unit: "$" }] });
+      out.push({ category: "campaign", group: `organize:${s.id}`, action: { type: "organize", partyId: me, stateId: s.id, kind, amount: kind === "visit" ? PARAMS.internal.visitCost : pick(funds, 250_000) },
+        amounts: kind === "visit" ? [] : [funds] });
     }
   }
   for (const move of candidateMoves(game, groups, me)) {

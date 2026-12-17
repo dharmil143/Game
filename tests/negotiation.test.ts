@@ -3,6 +3,7 @@ import {
   acceptCounter,
   applyDemand,
   assessTerms,
+  investitureVote,
   counterProposal,
   draftTerms,
   endNegotiation,
@@ -11,7 +12,7 @@ import {
   validateTerms,
 } from "../src/simulation/index.js";
 import type { AgreementTerms } from "../src/simulation/index.js";
-import { newGame, openFederalFormation } from "./helpers.js";
+import { newGame, openFederalFormation, setFederalSeats } from "./helpers.js";
 
 describe("coalition negotiation", () => {
   const game = newGame();
@@ -144,5 +145,38 @@ describe("agreement validation", () => {
     expect(validateTerms(game, same, "renegotiation")).toBeNull();
     const changed = draftTerms(game, "federal", gov.leadPartyId, [...gov.partyIds, "lib"], gov.supportPartyIds);
     expect(validateTerms(game, changed, "renegotiation")).toMatch(/cannot change who/);
+  });
+
+  it("judges a government at investiture by all who make it up, so a small figurehead launders nothing", () => {
+    const g = newGame();
+    setFederalSeats(g, { cpa: 6, cu: 87, green: 14, hrl: 6, lib: 44, nrp: 6, sdp: 25, wp: 12 });
+    openFederalFormation(g);
+    // Make the small party far better liked than the large one: under a head-party rule its premiership would pass.
+    for (const p of Object.keys(g.parties)) {
+      if (p === "nrp" || p === "cu") continue;
+      g.parties[p]!.relations.nrp = 60;
+      g.parties.nrp!.relations[p] = 60;
+      g.parties[p]!.relations.cu = -40;
+      g.parties.cu!.relations[p] = -40;
+    }
+    const big = draftTerms(g, "federal", "cu", ["nrp"]);
+    const fronted = { ...draftTerms(g, "federal", "nrp", ["cu"]) };
+    const a = investitureVote(g, big, g.turn + 1);
+    const b = investitureVote(g, fronted, g.turn + 1);
+    expect([b.yes, b.no, b.abstain]).toEqual([a.yes, a.no, a.abstain]);
+  });
+
+  it("a much larger party will not prop up a smaller party's government without a price", () => {
+    const g = newGame();
+    setFederalSeats(g, { cpa: 6, cu: 87, green: 14, hrl: 6, lib: 44, nrp: 6, sdp: 25, wp: 12 });
+    openFederalFormation(g);
+    const small = draftTerms(g, "federal", "nrp", [], ["cu"]);
+    const verdict = assessTerms(g, small, "cu");
+    expect(verdict.reasons).toContain("will not prop up a smaller party's government");
+    expect(verdict.demands.some((d) => d.kind === "headOfGovernment")).toBe(false); // a support party cannot take the head post
+    const ambition = (g.politicians[g.parties.cu!.leaderId]?.ambition ?? 50) / 100;
+    setFederalSeats(g, { cpa: 6, cu: 6, green: 14, hrl: 6, lib: 44, nrp: 87, sdp: 25, wp: 12 });
+    const equalised = assessTerms(g, draftTerms(g, "federal", "nrp", [], ["cu"]), "cu");
+    expect(equalised.value - verdict.value).toBeCloseTo(0.6 * ambition, 1);
   });
 });

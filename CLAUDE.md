@@ -15,6 +15,8 @@
 - Policies change budgets only through `applyBudgetChanges`, at `startTurn` (and reversed at expiry). Policy stage and strength are derived from the turn.
 - Party internals: anything that changes politicians must replace `game.politicians` (derived groupings are cached per record). Party money never touches government budgets.
 - Front ends list moves with `availableActions` (the catalogue only proposes; `validateActions` decides) and show text from `src/presentation` (framework-free, never imported by the engine).
+- Front ends predict with `predictAction`, which must call the functions the turn uses. A formula a prediction needs is lifted out of its phase into an exported function both call, never copied.
+- Catalogue ranges come from the validator's bounds (`validate.ts`, `Bounds`): change a rule there and the catalogue follows.
 - Routine campaigning and question time are standing orders (`parties/standing.ts`); the `standing` flag on an action is the engine's alone.
 - History records are shared between quarters (not copied, not frozen): never write to a past `TurnRecord` in the engine.
 - Before finishing: `npm run typecheck && npm test`. `checkInvariants` must stay empty.

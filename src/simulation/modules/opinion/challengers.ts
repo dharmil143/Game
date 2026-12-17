@@ -5,18 +5,26 @@
  *   protestEffect × max(0, protestApproval − A_G)/protestApproval × min(1, distance(p, lead of G)/2)
  * where distance is between perceived positions (core/ideology.ts). Discontented voters go to the parties least
  * like the government. A party that sat in G's jurisdiction's government (lead, partner or support) within
- * `protestMemory` quarters is part of the establishment there and gains nothing.
+ * `protestMemory` quarters is part of the establishment there and gains nothing; so is one that turned down a place
+ * in a government there (declined, or left unanswered, an offer to join or support it) in that time or in the current
+ * parliament (since the jurisdiction's last election): voters do not reward a party for refusing the responsibility it
+ * was offered. Protest begins only below protestApproval, so an
+ * ordinary mid-term government feeds the opposition little and an unpopular one a lot.
  *
  * Issue ownership. Each running crisis affecting s in an area the party's factions own (its brand, opinion/appeal.ts)
  * gives  ownershipEffect × severity × attention/100  to a party outside the responsible government: voters turn to
  * the party known for the issue while it dominates the news.
  *
- * Both act through log-odds and renormalisation (opinion/update.ts), from the frozen snapshot.
+ * Both act through log-odds and renormalisation (opinion/update.ts), from the frozen snapshot. Voters punish a
+ * government at its own elections: protest against the federal government, and ownership of crises the federal
+ * government answers for, move the state's federal lean (how its voters judge the parties federally); protest against
+ * the state government and ownership of the state's own crises move state support, which both votes build on.
  */
 import { PARAMS } from "../../config/parameters.js";
 import { ideologyDistance } from "../../core/ideology.js";
 import { must, sortedKeys } from "../../core/math.js";
 import { FEDERAL, type GameState, type Government, type JurisdictionId, type PartyId, type StateId } from "../../model/types.js";
+import { formateurOf } from "../coalition/agreement.js";
 import { definitionOf } from "../events/crises.js";
 import { unresolved } from "../events/triggers.js";
 import { brandOf } from "./appeal.js";
@@ -26,9 +34,10 @@ const O = PARAMS.opinion;
 const ESTABLISHMENT = new WeakMap<GameState, Map<JurisdictionId, Set<PartyId>>>();
 
 /**
- * Parties that governed in each jurisdiction (lead, partner or support) within `protestMemory` quarters. One pass over
- * the government history per snapshot (cached on the game object; the turn reads the frozen snapshot), not one per
- * party, state and government.
+ * Parties that governed in each jurisdiction (lead, partner or support), or declined a place in its government,
+ * within `protestMemory` quarters (refusals: or in the current parliament). One pass over the government history and
+ * the turn records since the earliest of those
+ * per snapshot (cached on the game object; the turn reads the frozen snapshot), not one per party, state and government.
  */
 function establishment(game: GameState): Map<JurisdictionId, Set<PartyId>> {
   const cached = ESTABLISHMENT.get(game);
@@ -40,11 +49,30 @@ function establishment(game: GameState): Map<JurisdictionId, Set<PartyId>> {
     for (const p of [...g.partyIds, ...g.supportPartyIds]) set.add(p);
     out.set(g.jurisdictionId, set);
   }
+  // Refusals count for protestMemory quarters, and for the rest of the parliament in which they were made.
+  const since = new Map<JurisdictionId, number>();
+  for (let i = game.elections.length - 1; i >= 0; i--) {
+    const e = game.elections[i]!;
+    if (!since.has(e.jurisdictionId)) since.set(e.jurisdictionId, Math.min(e.turn, game.turn - O.protestMemory + 1));
+  }
+  const earliest = Math.min(game.turn - O.protestMemory + 1, ...since.values());
+  for (let i = game.history.length - 1; i >= 0; i--) {
+    const record = game.history[i]!;
+    if (record.turn < earliest) break;
+    for (const e of record.events) {
+      // An offer is declined by a prospective partner; the formateur's own invalid proposal is not a refusal.
+      if (e.kind !== "offerDeclined" || e.partyId === formateurOf(e.agreementId, e.jurisdictionId)) continue;
+      if (record.turn < (since.get(e.jurisdictionId) ?? game.turn - O.protestMemory + 1)) continue;
+      const set = out.get(e.jurisdictionId) ?? new Set<PartyId>();
+      set.add(e.partyId);
+      out.set(e.jurisdictionId, set);
+    }
+  }
   if (Object.isFrozen(game)) ESTABLISHMENT.set(game, out);
   return out;
 }
 
-/** Whether the party governed in the jurisdiction (lead, partner or support) within the last `protestMemory` quarters. */
+/** Whether the party governed in the jurisdiction (lead, partner or support), or declined to, within the last `protestMemory` quarters. */
 export function establishedIn(game: GameState, partyId: PartyId, j: JurisdictionId): boolean {
   return establishment(game).get(j)?.has(partyId) ?? false;
 }
@@ -58,22 +86,28 @@ function protest(game: GameState, gov: Government | null, approval: number, j: J
   return O.protestEffect * discontent * Math.min(1, (lead ? ideologyDistance(party.perceived, lead.perceived) : 1) / 2);
 }
 
-/** Log-odds each party gains this quarter in a state from protest and issue ownership. */
-export function challengerShift(game: GameState, stateId: StateId): Record<PartyId, number> {
+/** Log-odds each party gains this quarter in a state from protest and issue ownership: in state support, and in the state's federal lean. */
+export function challengerShift(game: GameState, stateId: StateId): { support: Record<PartyId, number>; lean: Record<PartyId, number> } {
   const state = must(game.states, stateId);
   const crises = unresolved(game).filter((c) => c.stateIds.includes(stateId) && definitionOf(c).area !== null);
-  const out: Record<PartyId, number> = {};
+  const support: Record<PartyId, number> = {};
+  const lean: Record<PartyId, number> = {};
   for (const p of sortedKeys(state.support)) {
     const party = game.parties[p];
     if (!party) continue;
-    let shift = protest(game, game.federal.government, game.federal.approval, FEDERAL, p) + protest(game, state.government, state.approval, stateId, p);
+    let own = protest(game, state.government, state.approval, stateId, p);
+    let federal = protest(game, game.federal.government, game.federal.approval, FEDERAL, p);
     const brand = brandOf(party);
     for (const c of crises) {
       const gov = c.jurisdictionId === FEDERAL ? game.federal.government : game.states[c.jurisdictionId]?.government ?? null;
       if (gov && (gov.partyIds.includes(p) || gov.supportPartyIds.includes(p))) continue;
-      if (brand.includes(definitionOf(c).area!)) shift += O.ownershipEffect * c.severity * c.attention / 100;
+      if (!brand.includes(definitionOf(c).area!)) continue;
+      const gain = O.ownershipEffect * c.severity * c.attention / 100;
+      if (c.jurisdictionId === FEDERAL) federal += gain;
+      else own += gain;
     }
-    if (shift !== 0) out[p] = shift;
+    if (own !== 0) support[p] = own;
+    if (federal !== 0) lean[p] = federal;
   }
-  return out;
+  return { support, lean };
 }
