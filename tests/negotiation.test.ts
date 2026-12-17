@@ -12,6 +12,7 @@ import {
   validateTerms,
 } from "../src/simulation/index.js";
 import type { AgreementTerms } from "../src/simulation/index.js";
+import { investitureStance } from "../src/simulation/modules/coalition/formation.js";
 import { newGame, openFederalFormation, setFederalSeats } from "./helpers.js";
 
 describe("coalition negotiation", () => {
@@ -164,6 +165,26 @@ describe("agreement validation", () => {
     const a = investitureVote(g, big, g.turn + 1);
     const b = investitureVote(g, fronted, g.turn + 1);
     expect([b.yes, b.no, b.abstain]).toEqual([a.yes, a.no, a.abstain]);
+  });
+
+  it("weighs the governing parties by seats in the investiture stance, whatever their order", () => {
+    const g = newGame();
+    setFederalSeats(g, { cpa: 6, cu: 87, green: 14, hrl: 6, lib: 44, nrp: 6, sdp: 25, wp: 12 });
+    openFederalFormation(g);
+    g.parties.lib!.relations.nrp = 80;
+    g.parties.nrp!.relations.lib = 80;
+    g.parties.lib!.relations.cu = -20;
+    g.parties.cu!.relations.lib = -20;
+    const small = investitureStance(g, draftTerms(g, "federal", "nrp", ["cu"]));
+    const large = investitureStance(g, draftTerms(g, "federal", "cu", ["nrp"]));
+    const lib = g.parties.lib!;
+    expect(small(lib, lib.ideology)).toBeCloseTo(large(lib, lib.ideology), 12);
+    // Relation term: (6·80 + 87·(−20)) / 93 / 200, not the small head's 80 / 200.
+    const flipped = structuredClone(g);
+    flipped.parties.lib!.relations.nrp = -20;
+    flipped.parties.nrp!.relations.lib = -20;
+    const shift = small(lib, lib.ideology) - investitureStance(flipped, draftTerms(flipped, "federal", "nrp", ["cu"]))(lib, lib.ideology);
+    expect(shift).toBeCloseTo((6 * 100) / 93 / 200, 12);
   });
 
   it("a much larger party will not prop up a smaller party's government without a price", () => {

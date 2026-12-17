@@ -58,6 +58,30 @@ describe("challengers", () => {
     expect(establishedIn(later, outsider, "federal")).toBe(false);
   });
 
+  it("count a refusal for the rest of its parliament, and forget it once an election has passed and protestMemory too", () => {
+    const game = fresh();
+    const gov = game.federal.government!;
+    const outsider = ["nrp", "green", "wp"].find((p) => !gov.partyIds.includes(p) && !gov.supportPartyIds.includes(p) && !establishedIn(game, p, "federal"))!;
+    const offer = `agr-federal-${game.turn}-${gov.leadPartyId}`;
+    const refusal = { ...game.history.at(-1)!, turn: game.turn, events: [{ kind: "offerDeclined" as const, turn: game.turn, jurisdictionId: "federal", agreementId: offer, partyId: outsider, reason: "declined the offer" }] };
+    const lastElection = Math.max(...game.elections.filter((e) => e.jurisdictionId === "federal").map((e) => e.turn));
+    expect(lastElection).toBeLessThanOrEqual(game.turn);
+    const at = (turn: number, elections = game.elections) => ({ ...game, turn, elections, history: [...game.history.slice(0, -1), refusal] });
+    const beyondMemory = game.turn + PARAMS.opinion.protestMemory + 4;
+    // Same parliament, long after protestMemory: still counts.
+    expect(establishedIn(at(beyondMemory), outsider, "federal")).toBe(true);
+    // An election after the refusal, but protestMemory not yet passed: still counts.
+    const election = { ...game.elections.find((e) => e.jurisdictionId === "federal")!, turn: game.turn + 1 };
+    expect(establishedIn(at(game.turn + 2, [...game.elections, election]), outsider, "federal")).toBe(true);
+    // Both passed: forgotten.
+    expect(establishedIn(at(beyondMemory, [...game.elections, election]), outsider, "federal")).toBe(false);
+    // An election in another jurisdiction does not end the federal parliament.
+    const stateElection = { ...game.elections.find((e) => e.jurisdictionId !== "federal")!, turn: game.turn + 1 };
+    expect(establishedIn(at(beyondMemory, [...game.elections, stateElection]), outsider, "federal")).toBe(true);
+    // With no election on record the game's first parliament runs from turn 0.
+    expect(establishedIn({ ...at(beyondMemory), elections: [] }, outsider, "federal")).toBe(true);
+  });
+
   it("gain while a crisis in an area they own dominates the news, unless they govern", () => {
     const game = fresh();
     for (const s of Object.values(game.states)) s.approval = 70;

@@ -836,7 +836,9 @@ Each module's header comment gives its equations, and every coefficient is in
   credibility adds `0.02·(c − 50)/50`, parliamentary votes and scrutiny shift
   support, challengers gain `protestEffect·max(0, protestApproval − A)/protestApproval·min(1, distance/2)`
   from each government they are outside (none if they governed there within `protestMemory` quarters, or declined a place
-  in its government in that time or in the current parliament) and
+  in its government in that time or in the current parliament, which before a jurisdiction's first election runs from
+  turn 0; every partner that refuses an offer is recorded, and a refusal over the price counts like any other, since voters
+  see a party that stayed out, not the terms it was offered) and
   `ownershipEffect·severity·attention/100` for each running crisis in an area they own (opinion/challengers.ts): in the
   state's federal lean for the federal government and federal crises, in state support for the state's own,
   and support reverts to a baseline that drifts towards current support

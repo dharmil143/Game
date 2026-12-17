@@ -7,8 +7,9 @@
  * like the government. A party that sat in G's jurisdiction's government (lead, partner or support) within
  * `protestMemory` quarters is part of the establishment there and gains nothing; so is one that turned down a place
  * in a government there (declined, or left unanswered, an offer to join or support it) in that time or in the current
- * parliament (since the jurisdiction's last election): voters do not reward a party for refusing the responsibility it
- * was offered. Protest begins only below protestApproval, so an
+ * parliament (since the jurisdiction's last election, or turn 0 before its first): voters do not reward a party for
+ * refusing the responsibility it was offered. Every refusal counts, including one over the price (an NPC whose
+ * assessTerms finds the terms too poor): voters see a party that stayed out, not the terms it was offered. Protest begins only below protestApproval, so an
  * ordinary mid-term government feeds the opposition little and an unpopular one a lot.
  *
  * Issue ownership. Each running crisis affecting s in an area the party's factions own (its brand, opinion/appeal.ts)
@@ -28,6 +29,7 @@ import { formateurOf } from "../coalition/agreement.js";
 import { definitionOf } from "../events/crises.js";
 import { unresolved } from "../events/triggers.js";
 import { brandOf } from "./appeal.js";
+import { jurisdictionIds } from "../../selectors.js";
 
 const O = PARAMS.opinion;
 
@@ -36,8 +38,9 @@ const ESTABLISHMENT = new WeakMap<GameState, Map<JurisdictionId, Set<PartyId>>>(
 /**
  * Parties that governed in each jurisdiction (lead, partner or support), or declined a place in its government,
  * within `protestMemory` quarters (refusals: or in the current parliament). One pass over the government history and
- * the turn records since the earliest of those
- * per snapshot (cached on the game object; the turn reads the frozen snapshot), not one per party, state and government.
+ * the turn records since the earliest of those per snapshot: cached on frozen games (the turn reads its frozen snapshot,
+ * one pass a quarter). An unfrozen game is scanned on every call, since it may have changed; nothing outside the turn
+ * calls this in a loop (predictions and the catalogue never reach it; all states of a 30-year game take about 2 ms).
  */
 function establishment(game: GameState): Map<JurisdictionId, Set<PartyId>> {
   const cached = ESTABLISHMENT.get(game);
@@ -49,20 +52,25 @@ function establishment(game: GameState): Map<JurisdictionId, Set<PartyId>> {
     for (const p of [...g.partyIds, ...g.supportPartyIds]) set.add(p);
     out.set(g.jurisdictionId, set);
   }
-  // Refusals count for protestMemory quarters, and for the rest of the parliament in which they were made.
-  const since = new Map<JurisdictionId, number>();
+  // Refusals count for protestMemory quarters, and for the rest of the parliament in which they were made. A jurisdiction
+  // with no election on record is still in the parliament the game began with (from turn 0).
+  const window = game.turn - O.protestMemory + 1;
+  const since = new Map<JurisdictionId, number>(jurisdictionIds(game).map((j) => [j, Math.min(0, window)]));
+  const seen = new Set<JurisdictionId>();
   for (let i = game.elections.length - 1; i >= 0; i--) {
     const e = game.elections[i]!;
-    if (!since.has(e.jurisdictionId)) since.set(e.jurisdictionId, Math.min(e.turn, game.turn - O.protestMemory + 1));
+    if (seen.has(e.jurisdictionId)) continue;
+    seen.add(e.jurisdictionId);
+    since.set(e.jurisdictionId, Math.min(e.turn, window));
   }
-  const earliest = Math.min(game.turn - O.protestMemory + 1, ...since.values());
+  const earliest = Math.min(window, ...since.values());
   for (let i = game.history.length - 1; i >= 0; i--) {
     const record = game.history[i]!;
     if (record.turn < earliest) break;
     for (const e of record.events) {
       // An offer is declined by a prospective partner; the formateur's own invalid proposal is not a refusal.
       if (e.kind !== "offerDeclined" || e.partyId === formateurOf(e.agreementId, e.jurisdictionId)) continue;
-      if (record.turn < (since.get(e.jurisdictionId) ?? game.turn - O.protestMemory + 1)) continue;
+      if (record.turn < (since.get(e.jurisdictionId) ?? window)) continue;
       const set = out.get(e.jurisdictionId) ?? new Set<PartyId>();
       set.add(e.partyId);
       out.set(e.jurisdictionId, set);

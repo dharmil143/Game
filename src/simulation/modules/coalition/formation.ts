@@ -12,6 +12,7 @@
  *  3. Every partner must accept. NPC parties decide with `assessTerms`
  *     against the previous-quarter snapshot; a human party's answer is
  *     awaited for one quarter, and lower-ranked proposals wait with it.
+ *     Every partner that refuses is recorded (an offerDeclined event each; opinion/challengers.ts reads them).
  *     A human party that declines (or does not answer) is recorded as having
  *     rebuffed that formateur, which then does not court it again in the same
  *     talks. (NPC refusals need no record: NPCs predict them exactly.) Each formation round also lowers every party's
@@ -205,21 +206,29 @@ function investitureWhips(ctx: TurnContext, j: JurisdictionId): Record<PartyId, 
   return out;
 }
 
-type PartnerVerdict = { status: "accepted" } | { status: "declined"; partyId: PartyId; reason: string } | { status: "awaiting"; partyIds: PartyId[] };
+interface Refusal {
+  partyId: PartyId;
+  reason: string;
+}
+
+/** Every partner that refuses is recorded (one offerDeclined each, in list order), so the record does not depend on party order. */
+type PartnerVerdict = { status: "accepted" } | { status: "declined"; refusals: Refusal[] } | { status: "awaiting"; partyIds: PartyId[] };
 
 function partnerVerdict(ctx: TurnContext, c: Candidate, answers: ReadonlyMap<string, boolean>): PartnerVerdict {
   const awaiting: PartyId[] = [];
+  const refusals: Refusal[] = [];
   for (const p of [...c.terms.governingPartyIds.slice(1), ...c.terms.supportPartyIds]) {
     if (ctx.humanPartyIds.has(p)) {
       if (c.awaiting?.includes(p)) {
         const answer = answers.get(`${p}|${c.offerId}`);
-        if (answer !== true) return { status: "declined", partyId: p, reason: answer === false ? "declined the offer" : "did not respond" };
+        if (answer !== true) refusals.push({ partyId: p, reason: answer === false ? "declined the offer" : "did not respond" });
       } else awaiting.push(p);
       continue;
     }
     const a = assessTerms(ctx.prev, c.terms, p);
-    if (!a.accepts) return { status: "declined", partyId: p, reason: a.reasons[0] ?? "the terms are not good enough" };
+    if (!a.accepts) refusals.push({ partyId: p, reason: a.reasons[0] ?? "the terms are not good enough" });
   }
+  if (refusals.length) return { status: "declined", refusals };
   return awaiting.length ? { status: "awaiting", partyIds: awaiting } : { status: "accepted" };
 }
 
@@ -257,8 +266,10 @@ function processJurisdiction(ctx: TurnContext, j: JurisdictionId): void {
       continue; // this formateur has already been turned down by that party in these talks
     }
     if (verdict.status === "declined") {
-      if (ctx.humanPartyIds.has(verdict.partyId)) formation.rebuffs.push({ formateurId: c.terms.formateurId, partyId: verdict.partyId });
-      ctx.events.push({ kind: "offerDeclined", turn: ctx.turn, jurisdictionId: j, agreementId: c.offerId, partyId: verdict.partyId, reason: verdict.reason });
+      for (const r of verdict.refusals) {
+        if (ctx.humanPartyIds.has(r.partyId)) formation.rebuffs.push({ formateurId: c.terms.formateurId, partyId: r.partyId });
+        ctx.events.push({ kind: "offerDeclined", turn: ctx.turn, jurisdictionId: j, agreementId: c.offerId, partyId: r.partyId, reason: r.reason });
+      }
       continue;
     }
     if (verdict.status === "awaiting") {

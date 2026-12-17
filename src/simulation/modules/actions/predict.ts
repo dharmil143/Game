@@ -22,7 +22,7 @@ import { billTemplate } from "../../config/bills.js";
 import { RESPONSES } from "../../config/events.js";
 import { getScenario } from "../../config/index.js";
 import { PARAMS } from "../../config/parameters.js";
-import { must } from "../../core/math.js";
+import { must, sortedKeys } from "../../core/math.js";
 import {
   FEDERAL,
   VERIDIA,
@@ -36,7 +36,7 @@ import {
   type PolicyEffects,
   type VoteResult,
 } from "../../model/types.js";
-import { demographicsOf, formationOf, governmentOf, statesIn, statesOf } from "../../selectors.js";
+import { demographicsOf, formationOf, governmentOf, jurisdictionIds, statesIn, statesOf } from "../../selectors.js";
 import { assessTerms, readAssessment } from "../coalition/negotiation.js";
 import { investitureVote } from "../coalition/formation.js";
 import { proportionalChanges, fiscalImpact } from "../economy/fiscal.js";
@@ -152,7 +152,7 @@ function partyVerdicts(game: GameState, viewerId: PartyId, terms: AgreementTerms
 
 /** Changes in each faction's satisfaction, one effect per faction that moves. */
 function moods(satisfaction: Readonly<Record<string, number>>, when: PredictedEffect["when"]): PredictedEffect[] {
-  return Object.keys(satisfaction).sort().filter((f) => satisfaction[f] !== 0).map((f) => effect("factionMood", f, satisfaction[f]!, "points", when));
+  return sortedKeys(satisfaction).filter((f) => satisfaction[f] !== 0).map((f) => effect("factionMood", f, satisfaction[f]!, "points", when));
 }
 
 /** An opposition activity's impact and what it does (impactEffects, as applyImpact applies it). */
@@ -210,7 +210,7 @@ function predictParts(game: GameState, a: Action): Parts {
     case "proposeGovernment":
       return { ...NONE, certainty: "estimate", verdicts: partyVerdicts(game, a.partyId, a.terms), votes: [vote("investiture", a.terms.jurisdictionId, investitureVote(game, a.terms, turn))] };
     case "respondToOffer": {
-      for (const j of Object.keys(game.states).concat(FEDERAL)) {
+      for (const j of jurisdictionIds(game)) {
         const offer = formationOf(game, j)?.pendingOffers.find((o) => o.agreement.id === a.agreementId);
         if (!offer) continue;
         const own = assessTerms(game, offer.agreement, a.partyId);
@@ -420,7 +420,7 @@ function predictParts(game: GameState, a: Action): Parts {
       return {
         ...NONE, certainty: "estimate",
         effects: [
-          ...Object.keys(o.standing).sort().map((i) => effect("standing", i, o.standing[i]!, "points", "now")),
+          ...sortedKeys(o.standing).map((i) => effect("standing", i, o.standing[i]!, "points", "now")),
           effect("donations", null, o.donations, "$", "next"),
           ...o.endorsements.map((j) => effect("endorsement", j, 1, "index", "eventual")),
           ...moods(o.satisfaction, "now"),
