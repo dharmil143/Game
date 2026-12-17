@@ -11,6 +11,8 @@ import { generatePartyPoliticians } from "../politicians/generate.js";
 import { getScenario } from "../../config/index.js";
 import { initialBranches } from "./branches.js";
 import { anchorsWithNewParty } from "../opinion/appeal.js";
+import { INTERESTS } from "../../config/interests.js";
+import { interestAffinity } from "../interests/stakes.js";
 
 type PartyDefinition = Omit<Party, "leaderId" | "deputyLeaderId" | "stateLeaderIds" | "relations">;
 
@@ -130,6 +132,11 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
     state.federalLean = Object.fromEntries(sortedKeys({ ...state.federalLean, [party.id]: 0 }).map((p) => [p, state.federalLean[p] ?? 0]));
   }
   game.federal.parliament.seats[party.id] = 0;
+  // Organised interests judge a new party by its ideology alone.
+  for (const def of INTERESTS) {
+    const record = game.interests[def.id];
+    if (record) record.standing[party.id] = interestAffinity(def, party.ideology);
+  }
   party.branches = initialBranches(game, getScenario(game.scenarioId), party, NEW_PARTY.members);
   // The newcomer starts from its own position; the others keep the appeal shift they had built up.
   for (const state of statesOf(game)) {

@@ -9,6 +9,8 @@ import type { TurnContext } from "../../turn/context.js";
 import { spendInState } from "../parties/branches.js";
 import { fundraisingYield, ledgerOf } from "../parties/finance.js";
 import { concessionEffects } from "../parties/factions.js";
+import { courtEffects } from "../interests/interests.js";
+import { interestDefinition } from "../../config/interests.js";
 import { applySelection, slateOutcome } from "../parties/candidates.js";
 import { organizeCost } from "../parties/organizing.js";
 import { droppedBy, emphasisedPriorities, factionReaction, flipCost, movedIdeology, type PositionMove } from "../parties/positioning.js";
@@ -72,6 +74,18 @@ export function applyAction(ctx: TurnContext, action: Action): void {
         kind: "factionDeal", turn: ctx.turn, partyId: action.partyId, factionId: action.factionId, concession: action.concession,
         detail: action.concession === "priority" ? `adopted ${added ?? "their priority"} in the manifesto` : `consulted the ${faction?.name ?? action.factionId}`,
       });
+      return;
+    }
+    case "courtInterest": {
+      const party = must(next.parties, action.partyId);
+      const { standing, satisfaction } = courtEffects(prev as GameState, action.partyId, action.interestId);
+      for (const id of Object.keys(standing).sort()) {
+        const record = must(next.interests, id);
+        record.standing[party.id] = clamp((record.standing[party.id] ?? 0) + (standing[id] ?? 0), -100, 100);
+      }
+      for (const f of party.factions) f.satisfaction = clamp(f.satisfaction + (satisfaction[f.id] ?? 0), 0, 100);
+      const def = interestDefinition(action.interestId);
+      ctx.events.push({ kind: "interest", turn: ctx.turn, interestId: def.id, partyId: party.id, move: "courted", jurisdictionId: null, detail: `${party.name} courted the ${def.name}` });
       return;
     }
     case "setDiscipline":

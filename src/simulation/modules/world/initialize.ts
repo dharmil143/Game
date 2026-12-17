@@ -58,6 +58,7 @@ import { seatLegislature } from "../elections/applyResult.js";
 import { formGovernmentNow } from "../coalition/formation.js";
 import { transferShares } from "../federal-state/transfers.js";
 import { buildParty, definitionFromConfig, foundParty, type NewPartyInput } from "../parties/createParty.js";
+import { initialInterests } from "../interests/interests.js";
 
 export type PlayerChoice = { kind: "existing"; partyId: PartyId } | { kind: "new"; party: NewPartyInput };
 
@@ -332,6 +333,7 @@ export function initializeWorld(options: InitOptions): GameState {
     crises: [],
     programmes: [],
     world: initialWorld(config),
+    interests: initialInterests(parties),
     history: [],
   };
   calibrateEconomy(config, game);

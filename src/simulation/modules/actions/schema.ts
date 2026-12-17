@@ -62,6 +62,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("endorseCandidate"), partyId, candidateId: z.string() }),
   z.object({ type: z.literal("resignLeader"), partyId }),
   z.object({ type: z.literal("negotiateFaction"), partyId, factionId: z.string(), concession: z.enum(["priority", "consult"]) }),
+  z.object({ type: z.literal("courtInterest"), partyId, interestId: z.string().min(1) }),
   z.object({ type: z.literal("setDiscipline"), partyId, regime: z.enum(["free", "normal", "strict"]) }),
   z.object({ type: z.literal("reposition"), partyId, axis: z.enum(["economic", "social"]), direction: z.union([z.literal(1), z.literal(-1)]) }),
   z.object({ type: z.literal("emphasise"), partyId, area: PolicyAreaSchema }),

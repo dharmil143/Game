@@ -56,6 +56,26 @@ export {
 } from "./modules/parties/leadership.js";
 export { slateOutcome, selectionProblem, hasSlate, candidateShifts, primaryCost, type SlateOutcome } from "./modules/parties/candidates.js";
 export { donationsFor, fundraisingYield, campaignRoom, campaignSpent, emptyLedger, ledgerIncome, ledgerSpending } from "./modules/parties/finance.js";
+export {
+  baseShare,
+  courtEffects,
+  courtOutcome,
+  courtedRecently,
+  courtProblem,
+  endorsementChoice,
+  endorsementOpen,
+  endorsementShift,
+  endorsementsIn,
+  interestGrievance,
+  initialInterests,
+  interestDonationsFor,
+  interestGifts,
+  standingTarget,
+  type CourtEffects,
+  type CourtOutcome,
+} from "./modules/interests/interests.js";
+export { agreementStake, billInterests, billStake, interestAffinity, lobby, standingOf, tradeDepth } from "./modules/interests/stakes.js";
+export { INTERESTS, INTEREST_IDS, interestDefinition, type InterestDefinition } from "./config/interests.js";
 export { organizeCost, organizeProblem, appointProblem } from "./modules/parties/organizing.js";
 export { volunteers } from "./modules/parties/branches.js";
 export { roleMap, rolesOf, roleLabel, careerOf, currentAge, eligibleFor, poolOf, isActive, type Role, type RoleKind } from "./modules/politicians/careers.js";

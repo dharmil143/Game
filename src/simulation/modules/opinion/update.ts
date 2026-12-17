@@ -22,6 +22,7 @@
  *   + ρ × (ln baseline + shift − ln current) (reversion to the normal vote, moved by how voters see the
  *                                              party's position and manifesto: opinion/appeal.ts)
  *   + credibilityEffect × (credibility − 50) / 50   (last quarter's credibility)
+ *   + endorseEffect × base share of each interest endorsing it before an election (interests/interests.ts)
  *   + parliamentary effects (how it voted on bills, effective scrutiny)
  *   + ε
  * Losses by governing parties flow to everyone else through renormalisation.
@@ -57,6 +58,7 @@ export function messageFactor(game: GameState, partyId: string): number {
 import { areaSalience, nationalDemographics, populationWeights, statesOf } from "../../selectors.js";
 import { stateGroupResponses } from "./groups.js";
 import { appealShift } from "./appeal.js";
+import { endorsementShift } from "../interests/interests.js";
 import { crisisGroupResponses } from "../events/crises.js";
 import type { TurnContext } from "../../turn/context.js";
 
@@ -178,6 +180,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
   const parliamentary = ctx.effects.supportDelta[state.id] ?? {};
 
   const shift = appealShift(ctx.prev as GameState, ctx.config.groups, state.id);
+  const endorsed = endorsementShift(ctx.prev as GameState, state.id);
   const deltas: Record<PartyId, number> = {};
   for (const p of sortedKeys(before.support)) {
     const current = must(before.support, p);
@@ -189,6 +192,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
       O.campaignEffect * persuadable(current, baseline) * organizationFactor(ctx.prev as GameState, p, state.id) * messageFactor(ctx.prev as GameState, p) * Math.sqrt((spend[p] ?? 0) / state.economy.population) +
       O.supportReversion * (Math.log(baseline) + (shift[p] ?? 0) - Math.log(current)) +
       O.credibilityEffect * ((must(ctx.prev.parties, p).credibility - 50) / 50) +
+      (endorsed[p] ?? 0) +
       (parliamentary[p] ?? 0) +
       ctx.rng("support", state.id, p).normal(0, O.supportNoiseSd);
   }

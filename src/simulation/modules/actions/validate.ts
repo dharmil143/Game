@@ -11,7 +11,7 @@
  * alongside its national leadership rather than competing for its time.
  * Money spent in a state comes from the branch first, then the national party.
  * Campaign spending in a state is capped over four quarters (finance.ts).
- * Internal party business (leadership, factions, discipline, officials) counts
+ * Internal party business (leadership, factions, discipline, officials, courting interests) counts
  * as federal and party business; candidate selection and organising count in
  * the jurisdiction concerned.
  */
@@ -25,6 +25,7 @@ import { answerProblem, proposeProblem } from "../federal-state/programmes.js";
 import { challengeProblem } from "../federal-state/relations.js";
 import { challengeLeaderProblem, endorseProblem, resignProblem } from "../parties/leadership.js";
 import { concessionProblem } from "../parties/factions.js";
+import { courtProblem } from "../interests/interests.js";
 import { positionProblem } from "../parties/positioning.js";
 import { packageProblem, repealProblem } from "../parliament/statute.js";
 import { selectionProblem, slateOutcome } from "../parties/candidates.js";
@@ -96,6 +97,7 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "endorseCandidate":
     case "resignLeader":
     case "negotiateFaction":
+    case "courtInterest":
     case "setDiscipline":
     case "reposition":
     case "emphasise":
@@ -370,6 +372,8 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       return resignProblem(game, a.partyId) ?? once(budget, "leadership", "acting on the leadership");
     case "negotiateFaction":
       return concessionProblem(game, a.partyId, a.factionId, a.concession) ?? once(budget, `faction:${a.factionId}`, "negotiating with this faction");
+    case "courtInterest":
+      return courtProblem(game, a.partyId, a.interestId) ?? once(budget, "court", "courting an interest");
     case "reposition":
       return positionProblem(game, a.partyId, { kind: "reposition", axis: a.axis, direction: a.direction }) ?? once(budget, "position", "changing the party's positioning");
     case "emphasise":

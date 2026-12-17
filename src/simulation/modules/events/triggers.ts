@@ -48,6 +48,7 @@ import {
 import type { TurnContext } from "../../turn/context.js";
 import { stateConfigOf } from "../economy/update.js";
 import { rebelsIn } from "../parliament/voting.js";
+import { interestGrievance } from "../interests/interests.js";
 
 const C = PARAMS.crises;
 
@@ -158,6 +159,8 @@ export function readMetric(game: GameState, config: ScenarioConfig, events: read
       }
       return { value };
     }
+    case "interestGrievance":
+      return { value: place.jurisdictionId === FEDERAL && trigger.interest ? interestGrievance(game, trigger.interest) : 0 };
     case "strikeRisk":
       return state
         ? { value: Math.max(0, state.economy.unemployment - state.economy.naturalUnemployment) / 2 + Math.max(0, game.economy.inflation - 4) / 2 }

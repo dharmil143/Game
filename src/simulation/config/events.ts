@@ -61,13 +61,17 @@ export type Metric =
   | "partnerDiscontent" // 45 − lowest partner satisfaction
   | "rebellion" // MPs of governing parties who rebelled this quarter + 10 per government bill defeated
   | "inquiryFindings" // impact of an inquiry report against the government this quarter
-  | "pollSlump"; // last election share − current support, pp (the party's own legislature)
+  | "pollSlump" // last election share − current support, pp (the party's own legislature)
+  // Organised interests (modules/interests/)
+  | "interestGrievance"; // −standing of `interest` towards the federal lead party (0 if it is friendly)
 
 export interface Trigger {
   metric: Metric;
   service?: ServiceId;
   sector?: SectorId;
   hazard?: "flood" | "drought" | "storm";
+  /** For "interestGrievance": the organised interest (config/interests.ts). */
+  interest?: string;
   threshold: number;
   full: number;
   chance: readonly [number, number];
@@ -216,6 +220,68 @@ export const EVENT_DEFINITIONS: readonly EventDefinition[] = [
     responses: { emergencyFunding: 0.7, regulation: 0.5, requestAssistance: 0.3, federalAssistance: 0.4 },
     implications: "Young adults and low-income workers hold the state government responsible.",
     resolution: "Housing quality recovers above 45.",
+  },
+  // --- Organised interests (config/interests.ts): campaigns against a federal government they resent.
+  // Pressure eases as the government wins the interest back (courting, or votes and acts it wants).
+  {
+    id: "industrial-action", category: "social", title: "Union industrial action", scope: "national", area: "laborStandards",
+    description: "The Trade Union Congress calls coordinated strikes against the government's record on pay, jobs and services.",
+    trigger: t("interestGrievance", 30, 75, [0.08, 0.35], { interest: "unions" }), severity: { base: 0.3, perPressure: 0.4 }, escalation: 0.06, decay: 0.1,
+    cooldown: 10, maxQuarters: 6, newsworthiness: 1.0, blame: 0.6,
+    impacts: { sectors: { manufacturing: -1.5, services: -0.4 }, targets: { consumption: -0.2 } }, department: "industry",
+    responses: { unionTalks: 0.9, emergencyLegislation: 0.4, regulation: 0.2 },
+    implications: "Workers side with the unions; business owners want the disruption ended. Winning the unions back ends it.",
+    resolution: "A settlement is reached, or the unions are won back.",
+  },
+  {
+    id: "investment-strike", category: "economic", title: "Business investment freeze", scope: "national", area: "economicDevelopment",
+    description: "The Business Council warns that firms are shelving investment until the government changes course.",
+    trigger: t("interestGrievance", 30, 75, [0.08, 0.3], { interest: "business" }), severity: { base: 0.3, perPressure: 0.4 }, escalation: 0.05, decay: 0.08,
+    cooldown: 12, maxQuarters: 8, newsworthiness: 0.9, blame: 0.5,
+    impacts: { targets: { investment: -0.6 } }, department: null,
+    responses: { regulation: 0.7, emergencyLegislation: 0.3 },
+    implications: "Small business owners and professionals worry about jobs and growth; the left calls it blackmail.",
+    resolution: "Business confidence returns, or the government wins business back.",
+  },
+  {
+    id: "farm-blockades", category: "social", title: "Farm blockades", scope: "national", area: "agriculture",
+    description: "Farmers block roads and ports with tractors in protest at government policy.",
+    trigger: t("interestGrievance", 30, 75, [0.1, 0.35], { interest: "farmers" }), severity: { base: 0.3, perPressure: 0.4 }, escalation: 0.06, decay: 0.1,
+    cooldown: 10, maxQuarters: 6, newsworthiness: 1.1, blame: 0.6,
+    impacts: { sectors: { agriculture: -1.5 }, targets: { exports: -0.1 } }, department: "industry",
+    responses: { emergencyFunding: 0.6, regulation: 0.5 },
+    implications: "Rural voters back the farmers; city voters tire of the disruption.",
+    resolution: "The farmers win concessions, or the protests run out of steam.",
+  },
+  {
+    id: "climate-protests", category: "social", title: "Climate protests", scope: "national", area: "environment",
+    description: "Mass climate marches and sit-ins accuse the government of betraying the environment.",
+    trigger: t("interestGrievance", 30, 75, [0.1, 0.35], { interest: "climate" }), severity: { base: 0.25, perPressure: 0.4 }, escalation: 0.06, decay: 0.1,
+    cooldown: 10, maxQuarters: 6, newsworthiness: 1.0, blame: 0.6,
+    impacts: {}, department: "environment",
+    responses: { regulation: 0.7, emergencyFunding: 0.4 },
+    implications: "Young adults and professionals side with the protesters; others are unmoved.",
+    resolution: "The government moves on climate, or the movement's attention turns elsewhere.",
+  },
+  {
+    id: "energy-warnings", category: "economic", title: "Energy industry warnings", scope: "national", area: "energy",
+    description: "Energy producers halt projects and warn of supply shortfalls and higher bills.",
+    trigger: t("interestGrievance", 30, 75, [0.08, 0.3], { interest: "energy" }), severity: { base: 0.3, perPressure: 0.4 }, escalation: 0.05, decay: 0.08,
+    cooldown: 12, maxQuarters: 8, newsworthiness: 0.9, blame: 0.4,
+    impacts: { sectors: { energy: -1.5 }, targets: { investment: -0.2, inflation: 0.2 } }, department: "industry",
+    responses: { regulation: 0.7, emergencyFunding: 0.3 },
+    implications: "Households fear higher bills; environmentalists call it scaremongering.",
+    resolution: "Producers resume investment, or the government gives ground.",
+  },
+  {
+    id: "pensioner-protests", category: "social", title: "Pensioner protests", scope: "national", area: "welfare",
+    description: "The Seniors' Association rallies retirees against cuts to pensions and care.",
+    trigger: t("interestGrievance", 30, 75, [0.1, 0.35], { interest: "seniors" }), severity: { base: 0.25, perPressure: 0.4 }, escalation: 0.05, decay: 0.1,
+    cooldown: 10, maxQuarters: 6, newsworthiness: 1.0, blame: 0.7,
+    impacts: {}, department: "welfare",
+    responses: { publicAssistance: 0.8, emergencyFunding: 0.5 },
+    implications: "Retirees vote, and they are angry. Others sympathise.",
+    resolution: "Pensions and care are protected, or the government wins the seniors back.",
   },
   {
     id: "healthcare-shortage", category: "social", title: "Healthcare shortages", scope: "state", area: "healthcare",

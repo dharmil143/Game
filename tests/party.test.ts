@@ -18,13 +18,13 @@ import { backing, challengeLeaderProblem, contenders } from "../src/simulation/m
 import { careerOf, isActive, roleMap } from "../src/simulation/modules/politicians/careers.js";
 import { nextElectionOf } from "../src/simulation/selectors.js";
 import { PARAMS } from "../src/simulation/config/parameters.js";
-import { canonical, newGame } from "./helpers.js";
+import { breathe, canonical, newGame } from "./helpers.js";
 
 const autopilot = { autopilot: true };
 const I = PARAMS.internal;
 
 /** Run with an event collector. */
-function run(game: GameState, quarters: number) {
+async function run(game: GameState, quarters: number) {
   const events: GameState["history"][number]["events"] = [];
   let state = game;
   for (let i = 0; i < quarters; i++) {
@@ -32,6 +32,7 @@ function run(game: GameState, quarters: number) {
     state = r.state;
     events.push(...r.record.events);
     expect(checkInvariants(state)).toEqual([]);
+    await breathe();
   }
   return { state, events };
 }
@@ -45,9 +46,9 @@ function sour(game: GameState, partyId: string): void {
 }
 
 describe("politicians and careers", () => {
-  it("gives office holders experience and replaces those who retire", { timeout: 30_000 }, () => {
+  it("gives office holders experience and replaces those who retire", { timeout: 30_000 }, async () => {
     const start = newGame("careers");
-    const { state, events } = run(start, 40);
+    const { state, events } = await run(start, 40);
     const leaderBefore = start.politicians[start.parties.lib!.leaderId]!;
     const leaderAfter = state.politicians[leaderBefore.id]!;
     if (isActive(leaderAfter) && state.parties.lib!.leaderId === leaderBefore.id) expect(leaderAfter.experience).toBeGreaterThan(leaderBefore.experience);
@@ -60,8 +61,8 @@ describe("politicians and careers", () => {
     if (appointed?.kind === "careerChange") expect(careerOf(state, appointed.politicianId).map((c) => c.role)).toContain(appointed.role);
   });
 
-  it("never gives one politician incompatible roles", () => {
-    const { state } = run(newGame("roles"), 24);
+  it("never gives one politician incompatible roles", async () => {
+    const { state } = await run(newGame("roles"), 24);
     for (const [, roles] of roleMap(state)) {
       expect(roles.filter((r) => r.kind === "minister").length).toBeLessThanOrEqual(1);
       expect(roles.some((r) => r.kind === "leader") && roles.some((r) => r.kind === "deputy")).toBe(false);
@@ -108,12 +109,12 @@ describe("leadership", () => {
     expect(challengeLeaderProblem(game, "lib", weakest.id)).toMatch(/count on only/);
   });
 
-  it("governments survive a change of leader in a governing party", () => {
+  it("governments survive a change of leader in a governing party", async () => {
     const lead = newGame("formation").federal.government!.leadPartyId;
     const game = newGame("formation", { kind: "existing", partyId: lead });
     const t1 = processTurn(game, [{ type: "resignLeader", partyId: lead }]);
     expect(own(t1, lead)).toMatchObject({ status: "applied" });
-    const { state } = run(t1.state, 3);
+    const { state } = await run(t1.state, 3);
     expect(state.parties[lead]!.leaderId).not.toBe(game.parties[lead]!.leaderId);
     expect(state.federal.government).not.toBeNull();
   });
@@ -127,8 +128,8 @@ describe("factions, unity and discipline", () => {
     expect(partyUnity(game, game.parties.sdp!)).toBeLessThan(before);
   });
 
-  it("keeps faction strengths a valid distribution over decades", { timeout: 60_000 }, () => {
-    const { state } = run(newGame("factions"), 60);
+  it("keeps faction strengths a valid distribution over decades", { timeout: 60_000 }, async () => {
+    const { state } = await run(newGame("factions"), 60);
     for (const party of Object.values(state.parties)) {
       const total = party.factions.reduce((a, f) => a + f.strength, 0);
       expect(total).toBeCloseTo(1, 6);
@@ -177,8 +178,8 @@ describe("candidate selection", () => {
     expect(selectionProblem(near, regional.id, stateId, "leadership")).toMatch(/choose their own/);
   });
 
-  it("every party has candidates chosen before each election", () => {
-    const { events } = run(newGame("slates"), 20);
+  it("every party has candidates chosen before each election", async () => {
+    const { events } = await run(newGame("slates"), 20);
     const elections = events.filter((e) => e.kind === "electionHeld");
     expect(elections.length).toBeGreaterThan(0);
     expect(events.some((e) => e.kind === "candidatesSelected")).toBe(true);
@@ -257,14 +258,12 @@ describe("party finances", () => {
 });
 
 describe("long-run behaviour", () => {
-  it("keeps leadership turnover plausible and elections stable over thirty years", { timeout: 120_000 }, () => {
-    for (const seed of ["turnover-a", "turnover-b"]) {
-      const { state, events } = run(newGame(seed), 120);
-      const changes = events.filter((e) => e.kind === "leadershipElection" && e.winnerId !== e.incumbentId).length;
-      const parties = Object.keys(state.parties).length;
-      expect(changes / parties).toBeLessThan(8); // fewer than one change every ~4 years per party
-      expect(state.federal.government).not.toBeNull();
-    }
+  it.each(["turnover-a", "turnover-b"])("keeps leadership turnover plausible and elections stable over thirty years (%s)", { timeout: 120_000 }, async (seed) => {
+    const { state, events } = await run(newGame(seed), 120);
+    const changes = events.filter((e) => e.kind === "leadershipElection" && e.winnerId !== e.incumbentId).length;
+    const parties = Object.keys(state.parties).length;
+    expect(changes / parties).toBeLessThan(8); // fewer than one change every ~4 years per party
+    expect(state.federal.government).not.toBeNull();
   });
 
   it("is deterministic and survives save and load", () => {
@@ -275,8 +274,8 @@ describe("long-run behaviour", () => {
     expect(canonical(processTurn(restored, [], autopilot).state)).toBe(canonical(processTurn(a, [], autopilot).state));
   });
 
-  it("runs the player's party by NPC rules on autopilot", () => {
-    const { events } = run(newGame("parity-m6", { kind: "existing", partyId: "sdp" }), 30);
+  it("runs the player's party by NPC rules on autopilot", async () => {
+    const { events } = await run(newGame("parity-m6", { kind: "existing", partyId: "sdp" }), 30);
     const sdp = events.filter((e) => e.kind === "candidatesSelected" && e.partyId === "sdp");
     const cu = events.filter((e) => e.kind === "candidatesSelected" && e.partyId === "cu");
     expect(sdp.length).toBeGreaterThan(0);

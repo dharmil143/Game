@@ -531,6 +531,44 @@ export const PARAMS = {
     challengeCooldown: 4,
   },
   /** Internal party politics (Milestone 6). Equations: parties/factions.ts, parties/leadership.ts, politicians/careers.ts, parties/candidates.ts, parties/branches.ts, parties/organization.ts. */
+  /** Organised interests (modules/interests/, config/interests.ts). */
+  interests: {
+    /** Affinity = clamp(maxAffinity × (1 − distance / affinityScale), ±maxAffinity): how an interest sees a party's ideology. */
+    affinityScale: 0.8,
+    maxAffinity: 60,
+    /** Target standing adds legacy × stake for each live act the party sponsored (federal 1, state population share). */
+    legacy: 25,
+    /** Standing moves this share of the way to its target each quarter. */
+    reversion: 0.08,
+    /** Standing per unit of stake for a party's MPs voting yes (net of no) on a bill or treaty, × place weight. */
+    vote: 12,
+    /** Extra standing for the sponsor of a bill put to the vote, and for the federal lead party when it signs a deal or imposes sanctions (partners half). */
+    sponsor: 8,
+    /** Courting: standing gained (halved if courted in the last year); interests at odds with it (distance > rivalDistance) lose rivalCost. */
+    courtGain: 12,
+    rivalDistance: 0.9,
+    rivalCost: 3,
+    /** Faction satisfaction moves factionEcho × the standing a party wins or loses with an interest tied to it (not drift). */
+    factionEcho: 0.25,
+    /** Courting makes factions further than this from the interest uneasy: −courtFaction satisfaction. */
+    courtFactionDistance: 0.8,
+    courtFaction: 2,
+    // Money
+    /** An interest gives to parties above donateFloor, weight (standing − floor) / (100 − floor) × (1 + access [governing]); it spends all its funds once the weights sum to 1. */
+    donateFloor: 20,
+    access: 0.5,
+    // Endorsements
+    /** In the endorseWindow quarters before an election an interest endorses its best party there if its standing is at least endorseThreshold. */
+    endorseWindow: 2,
+    endorseThreshold: 40,
+    /** Log-odds per quarter for the endorsed party: endorseEffect × the share of the state's voters in the interest's base groups (weighted). */
+    endorseEffect: 0.06,
+    // Pressure on parties and governments
+    /** Bill stance (and treaty stance) += lobbyWeight × Σ stake × max(0, standing) / 100: parties listen to friends. */
+    lobbyWeight: 0.25,
+    /** NPCs court an interest when it would bring at least this much more a quarter (donations) or win an endorsement. */
+    npcCourtMin: 60_000,
+  },
   internal: {
     // Factions (satisfaction points per quarter unless stated)
     restingSatisfaction: 55,
@@ -622,8 +660,8 @@ export const PARAMS = {
     /** Log-odds next quarter: visitSupport × (leader popularity − 40) / 50. */
     visitSupport: 0.02,
     // Finance
-    /** Quarterly donations per pp of reach, × credibility / 50, more while governing and before elections. */
-    donationsPerPoint: 30_000,
+    /** Quarterly small donations per pp of reach, × credibility / 50, more while governing and before elections. */
+    donationsPerPoint: 20_000,
     donationsGoverning: 0.3,
     campaignContributions: 0.5,
     /** Legal cap on donations and fundraising together, $ per quarter. */

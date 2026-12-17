@@ -155,6 +155,7 @@ import {
   renderDisputes,
   renderFactions,
   renderFinances,
+  renderInterests,
   renderLeadership,
   renderMembership,
   renderPartyHistory,
@@ -200,6 +201,8 @@ import {
   type OfficialPost,
   type Party,
 } from "../src/simulation/index.js";
+import { billStake, courtOutcome, courtProblem, INTERESTS, standingOf, type Bill } from "../src/simulation/index.js";
+import { interestTag } from "./render.js";
 
 /** A flag on the party menu when something inside the party needs attention. */
 function partyAlert(g: GameState): string {
@@ -517,7 +520,8 @@ function templateLabel(g: GameState, j: JurisdictionId, t: (typeof BILL_TEMPLATE
   const replaces = opposedTemplates(t.id).map((o) => liveAct(g, j, o, g.turn + 1)).filter((p) => p !== undefined).map((p) => p.title);
   const law = inForceIn(g, j, t.id, g.turn + 1) ? " — ALREADY LAW" : replaces.length ? ` — REPLACES ${replaces.join(", ")}` : "";
   const delivery = implementationCapacity(g, getScenario(g.scenarioId), j, responsibleMinister(g, j, t.area), g.turn + 1).capacity;
-  return `${t.title} [${t.effects.category}] delivery ~${Math.round(delivery * 100)}%, ${fiscal}${spend ? ` (spending ${spend > 0 ? "+" : ""}${spend}pp)` : ""}; starts ${lag}q after enactment, full in ${t.effects.rampQuarters}q, ${duration}${law}`;
+  const interests = interestTag((def) => def.stakes[t.id] ?? 0);
+  return `${t.title} [${t.effects.category}] delivery ~${Math.round(delivery * 100)}%, ${fiscal}${spend ? ` (spending ${spend > 0 ? "+" : ""}${spend}pp)` : ""}; starts ${lag}q after enactment, full in ${t.effects.rampQuarters}q, ${duration}${interests ? `; interests: ${interests}` : ""}${law}`;
 }
 
 /** Predicted result of a vote, one line. */
@@ -527,6 +531,10 @@ function predicted(g: GameState, j: JurisdictionId, yes: number, no: number, pas
 
 async function repealMenu(g: GameState, j: JurisdictionId): Promise<Action | null> {
   const me = g.playerPartyId;
+  const interests = (bill: Bill) => {
+    const tag = interestTag((def) => billStake(g, bill, def));
+    return tag ? `; interests: ${tag}` : "";
+  };
   const config = getScenario(g.scenarioId);
   const acts = repealableActs(g, j);
   if (!acts.length) {
@@ -539,7 +547,7 @@ async function repealMenu(g: GameState, j: JurisdictionId): Promise<Action | nul
     const vote = conductVote(g, j, billStance(g, config, bill), { turn: g.turn + 1, rule: "relative", dissent: true });
     const saves = -bill.fiscalImpact;
     return {
-      label: `${p.title} (enacted ${p.enactedTurn}, ${saves >= 0 ? "saves" : "costs"} ${money(Math.abs(saves))}/yr; ${predicted(g, j, vote.yes, vote.no, vote.passed)})${problem ? ` — unavailable: ${problem}` : ""}`,
+      label: `${p.title} (enacted ${p.enactedTurn}, ${saves >= 0 ? "saves" : "costs"} ${money(Math.abs(saves))}/yr; ${predicted(g, j, vote.yes, vote.no, vote.passed)}${interests(bill)})${problem ? ` — unavailable: ${problem}` : ""}`,
       value: problem ? BACK : p.billId,
     };
   });
@@ -865,6 +873,25 @@ async function factionAction(g: GameState): Promise<Action | null> {
   return choose("Negotiate", [...options, { label: "Back", value: null }]);
 }
 
+/** Court an organised interest: each option shows the standing, money, endorsements and faction mood it would bring. */
+async function courtAction(g: GameState): Promise<Action | null> {
+  const me = g.playerPartyId;
+  const party = g.parties[me]!;
+  console.log(renderInterests(g, me));
+  const options = INTERESTS.map((def) => {
+    const problem = courtProblem(g, me, def.id);
+    const o = courtOutcome(g, me, def.id);
+    const rivals = Object.entries(o.standing).filter(([id]) => id !== def.id).map(([id, d]) => `${INTERESTS.find((x) => x.id === id)?.shortName ?? id} ${pp(d)}`).join(", ");
+    const gain = o.standing[def.id] ?? 0;
+    const label = `${def.name}: standing ${Math.round(standingOf(g, def.id, me))} ${pp(gain)}` +
+      `${rivals ? `; ${rivals}` : ""}; interest money ${o.donations >= 0 ? "+" : "−"}${money(Math.abs(o.donations))}/quarter` +
+      `${o.endorsements.length ? `; wins its endorsement in ${o.endorsements.map((j) => place(g, j)).join(", ")}` : ""}` +
+      `; factions ${factionDeltas(party, o.satisfaction)}${problem ? ` — unavailable: ${problem}` : ""}`;
+    return { label, value: problem ? null : ({ type: "courtInterest", partyId: me, interestId: def.id } as Action) };
+  });
+  return choose("Court", [...options, { label: "Back", value: null }]);
+}
+
 async function disciplineAction(g: GameState): Promise<Action | null> {
   const me = g.playerPartyId;
   const party = g.parties[me]!;
@@ -932,12 +959,14 @@ async function partyMenu(g: GameState): Promise<Action | null> {
       { label: "Candidate selection", value: "candidates" },
       { label: "Membership and branches", value: "membership" },
       { label: "Finances", value: "finances" },
+      { label: "Organised interests: standing, money, endorsements, grievances", value: "interests" },
       { label: "Party history", value: "history" },
       { label: "▸ Campaign in a state", value: "campaign" },
       { label: `▸ Fundraise (about ${money(Math.min(fundraisingYield(g, party), PARAMS.internal.donationCap))})`, value: "fundraise" },
       { label: "▸ Organise in a state: recruit, engage members, invest, leader's visit", value: "organize" },
       { label: party.contest ? "▸ Leadership contest: endorse a candidate" : "▸ Leadership: challenge, or stand down", value: "lead" },
       { label: "▸ Negotiate with a faction", value: "faction" },
+      { label: "▸ Court an organised interest", value: "court" },
       { label: `▸ Party discipline (whip now ${party.whipRegime})`, value: "discipline" },
       { label: "▸ Appoint the deputy or a party official", value: "appoint" },
       { label: "▸ Choose candidates", value: "select" },
@@ -959,12 +988,14 @@ async function partyMenu(g: GameState): Promise<Action | null> {
       case "candidates": console.log(renderCandidates(g, me)); break;
       case "membership": console.log(renderMembership(g, me)); break;
       case "finances": console.log(renderFinances(g, me)); break;
+      case "interests": console.log(renderInterests(g, me)); break;
       case "history": console.log(renderPartyHistory(g, me)); break;
       case "campaign": return campaignAction(g);
       case "fundraise": return { type: "fundraise", partyId: me };
       case "organize": return organizeAction(g);
       case "lead": return leadershipAction(g);
       case "faction": return factionAction(g);
+      case "court": return courtAction(g);
       case "discipline": return disciplineAction(g);
       case "appoint": return appointAction(g);
       case "select": return selectAction(g);

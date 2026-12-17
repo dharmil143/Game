@@ -5,9 +5,10 @@
  *
  *   donations   = donationsPerPoint × reach (pp) × credibility / 50
  *                 × (1 + donationsGoverning [governing]) × (1 + campaignContributions [election within 2 quarters])
+ *                 (small donors; organised interests give on top: interests/interests.ts)
  *   fundraising = (fundraiseBase + fundraisePerMember × members) × (0.8 + 0.4 treasurer competence / 100)
  *                 × fundraisingFatigue^(drives in the last four quarters)
- *   donations + fundraising ≤ donationCap each quarter (fundraising counts first)
+ *   donations + interest money + fundraising ≤ donationCap each quarter (fundraising counts first, then small donors)
  *   campaign spending in a state over four quarters ≤ campaignLimitPerResident × population
  */
 import { PARAMS } from "../../config/parameters.js";
@@ -21,7 +22,7 @@ const I = PARAMS.internal;
 const P = PARAMS.parties;
 
 export function emptyLedger(): PartyLedger {
-  return { dues: 0, donations: 0, fundraising: 0, publicFunding: 0, administration: 0, seatCosts: 0, campaigns: 0, organising: 0 };
+  return { dues: 0, donations: 0, interestDonations: 0, fundraising: 0, publicFunding: 0, administration: 0, seatCosts: 0, campaigns: 0, organising: 0 };
 }
 
 /** This quarter's ledger of a party, created on first use. */
@@ -29,10 +30,11 @@ export function ledgerOf(ctx: TurnContext, partyId: PartyId): PartyLedger {
   return (ctx.effects.ledgers[partyId] ??= emptyLedger());
 }
 
-export const ledgerIncome = (l: PartyLedger) => l.dues + l.donations + l.fundraising + l.publicFunding;
+export const ledgerIncome = (l: PartyLedger) => l.dues + l.donations + l.interestDonations + l.fundraising + l.publicFunding;
 export const ledgerSpending = (l: PartyLedger) => l.administration + l.seatCosts + l.campaigns + l.organising;
 
-function electionSoon(game: GameState, party: Party): boolean {
+/** Whether the party faces an election (federal, or in a state it contests) within two quarters. */
+export function electionSoon(game: GameState, party: Party): boolean {
   const soon = (t: number) => t - game.turn <= 2;
   return (party.contestsFederalElections && soon(game.federal.nextElectionTurn)) ||
     Object.keys(party.branches).some((s) => soon(game.states[s]?.nextElectionTurn ?? Infinity));

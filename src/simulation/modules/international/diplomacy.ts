@@ -49,6 +49,7 @@ import {
 import { governmentOf } from "../../selectors.js";
 import { addApproval, whipsOf, type TurnContext } from "../../turn/context.js";
 import { conductVote, type StanceFn } from "../parliament/voting.js";
+import { agreementStake, lobby } from "../interests/stakes.js";
 import {
   activeConflict,
   activeDispute,
@@ -253,7 +254,10 @@ function partnerIdeology(game: GameState, config: ScenarioConfig, ag: Internatio
   return other ? profileOf(game, config, other).ideology : { economic: 0, social: 0 };
 }
 
-/** How Veridian parties view ratifying an agreement: governing parties back their own government's deals. */
+/**
+ * How Veridian parties view ratifying an agreement: governing parties back their own government's deals,
+ * and parties weigh what their friendly interests stand to win or lose from opening trade (interests/stakes.ts).
+ */
 export function ratificationStance(game: GameState, config: ScenarioConfig, ag: InternationalAgreement): StanceFn {
   const gov = governmentOf(game, FEDERAL);
   const org = ag.organizationId ? organisation(config, ag.organizationId) : undefined;
@@ -267,7 +271,7 @@ export function ratificationStance(game: GameState, config: ScenarioConfig, ag: 
     else if (ag.kind === "treaty") view = 0.3 - 0.3 * Math.max(0, ideology.social);
     else if (org?.kind === "security") view = 0.4 * ideology.social + 0.1;
     else view = 0.3;
-    return side + view;
+    return side + view + lobby(game, party.id, (def) => agreementStake(config, ag, def));
   };
 }
 

@@ -10,6 +10,7 @@ import { PARAMS } from "./config/parameters.js";
 import { getScenario } from "./config/index.js";
 import { aidPaid, duesPaid } from "./modules/international/world.js";
 import { eventDefinition } from "./config/events.js";
+import { INTERESTS } from "./config/interests.js";
 import { canFund, canLevy } from "./config/powers.js";
 import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, partiesOf, statesOf } from "./selectors.js";
 
@@ -314,6 +315,23 @@ function checkWorld(game: GameState, out: string[]): void {
   }
 }
 
+function checkInterests(game: GameState, out: string[]): void {
+  for (const def of INTERESTS) {
+    const record = game.interests[def.id];
+    if (!record) {
+      out.push(`interest ${def.id}: missing`);
+      continue;
+    }
+    for (const p of sortedKeys(game.parties)) {
+      const s = record.standing[p];
+      if (s === undefined) out.push(`interest ${def.id}: no standing for ${p}`);
+      else if (!Number.isFinite(s) || s < -100 - EPS || s > 100 + EPS) out.push(`interest ${def.id}: standing for ${p} out of range (${s})`);
+    }
+    for (const p of sortedKeys(record.standing)) if (!game.parties[p]) out.push(`interest ${def.id}: standing for unknown party ${p}`);
+  }
+  for (const id of sortedKeys(game.interests)) if (!INTERESTS.some((d) => d.id === id)) out.push(`unknown interest ${id}`);
+}
+
 export function checkInvariants(game: GameState): string[] {
   const out: string[] = [];
   if (!game.parties[game.playerPartyId]) out.push(`player party ${game.playerPartyId} does not exist`);
@@ -328,6 +346,7 @@ export function checkInvariants(game: GameState): string[] {
   checkFederalism(game, out);
   checkPartyOrganisation(game, out);
   checkWorld(game, out);
+  checkInterests(game, out);
   game.history.forEach((h, i) => {
     if (h.turn !== i) out.push(`history entry ${i} is for turn ${h.turn}`);
   });
