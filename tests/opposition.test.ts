@@ -19,6 +19,7 @@ const groups = getScenario("veridia").groups;
 function withHealth(level: number): GameState {
   const game = newGame();
   for (const s of Object.values(game.states)) s.services.health.quality = level;
+  game.parties.lib!.standingOrders.questions = false; // compare a hand-asked question with none
   return game;
 }
 

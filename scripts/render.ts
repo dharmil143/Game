@@ -1,16 +1,8 @@
 /** Plain-text rendering of a game state for the CLI. No simulation logic here: only selectors and engine read-outs. */
 import {
-  countryName,
-  getScenario,
-  VERIDIA,
-  type CountryId,
   membersOf,
   approvalOf,
   assessTerms,
-  findCrisis,
-  severityLabel,
-  RESPONSES,
-  type CrisisMove,
   confidenceSeats,
   federalDebtToGdp,
   formationOf,
@@ -35,26 +27,25 @@ import {
   responsibilities,
   statesOf,
   supportIn,
-  turnToDate,
-  type ActionOutcome,
   type AgreementTerms,
   type Assessment,
   type Bill,
-  type GameEvent,
   type GameState,
   type IndicatorSnapshot,
   type JurisdictionId,
-  type PartyStatus,
-  type VoteResult,
 } from "../src/simulation/index.js";
 import { INTERESTS, type InterestDefinition } from "../src/simulation/config/interests.js";
+import {
+  agreementLabel, billLine, crisisName, date, describeAction, describeEvent,
+  money, MOVE_LABELS, nation, organisationName, partyList as parties, pct, person, place, programmeName, short, signed, statusLabel, turnSummary, voteLine,
+} from "../src/presentation/index.js";
 
-export const pct = (v: number, d = 1) => `${v.toFixed(d)}%`;
-export const money = (v: number): string =>
-  v < 0 ? `−${money(-v)}`
-    : v >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v).toLocaleString("en-US")}`;
+export {
+  agreementLabel, billLine, crisisName, describeAction, describeEvent, money, MOVE_LABELS, nation, organisationName, pct, person, place,
+  programmeName, short, signed, statusLabel, voteLine,
+};
+
 const millions = (v: number) => `${(v / 1e6).toFixed(2)}M`;
-export const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 
 /** A plain-text table; columns in `left` (by default the first) are left-aligned, the rest right-aligned. */
 export function table(headers: string[], rows: string[][], left: readonly number[] = [0]): string {
@@ -67,37 +58,9 @@ export function section(title: string): string {
   return `\n━━ ${title} ${"━".repeat(Math.max(0, 70 - title.length))}`;
 }
 
-export const short = (g: GameState, id: string) => g.parties[id]?.shortName ?? id;
 
-export const MOVE_LABELS: Record<CrisisMove, string> = {
-  criticise: "criticised the government",
-  alternative: "proposed an alternative response",
-  support: "backed the government",
-  challengeSpending: "challenged inadequate spending",
-};
 
-/** "Floods in Coastland", "Recession", "Corruption scandal (federal)". */
-export function crisisName(g: GameState, id: string): string {
-  const c = findCrisis(g, id);
-  if (!c) return id;
-  const where = c.stateIds.length === 1 ? ` in ${g.states[c.stateIds[0]!]?.name ?? c.stateIds[0]}` : c.jurisdictionId === "federal" ? "" : ` (${place(g, c.jurisdictionId)})`;
-  return `${c.title.toLowerCase()}${where}`;
-}
 
-const STATUS_LABELS: Record<PartyStatus, string> = {
-  governing: "leads the government",
-  coalitionPartner: "coalition partner",
-  supportParty: "confidence & supply",
-  officialOpposition: "official opposition",
-  opposition: "opposition",
-  unrepresented: "no seats",
-};
-/** Readable label for a party's status in a jurisdiction. */
-export const statusLabel = (g: GameState, partyId: string, j: JurisdictionId) => STATUS_LABELS[partyStatus(g, partyId, j)];
-export const person = (g: GameState, id: string) => g.politicians[id]?.name ?? "—";
-export const place = (g: GameState, j: JurisdictionId) => (j === "federal" ? "Federal" : g.states[j]?.name ?? j);
-const parties = (g: GameState, ids: readonly string[]) => ids.map((p) => short(g, p)).join(" + ") || "—";
-const date = (g: GameState, turn: number) => turnToDate(turn, g.startYear).label;
 
 export function renderHeader(g: GameState): string {
   const player = g.parties[g.playerPartyId];
@@ -242,11 +205,6 @@ export function renderPlayerStatus(g: GameState): string {
 
 // --- Parliament ----------------------------------------------------------------
 
-export function billLine(g: GameState, b: Bill): string {
-  const fiscal = b.fiscalImpact === 0 ? "fiscally neutral" : `${b.fiscalImpact > 0 ? "costs" : "saves"} ${money(Math.abs(b.fiscalImpact))}/yr`;
-  const start = b.kind === "budget" ? "" : `, implementation from ${date(g, b.implementationTurn)}`;
-  return `${b.title} [${b.kind}, ${short(g, b.sponsorPartyId)}] — ${b.kind === "budget" ? b.area : `${b.effects.category}/${b.area}`}, ${fiscal}${start}`;
-}
 
 export function renderBill(g: GameState, b: Bill): string {
   return `  ${billLine(g, b)}\n    ${b.description}\n    Responsible: ${person(g, b.responsibleId)}` +
@@ -254,13 +212,6 @@ export function renderBill(g: GameState, b: Bill): string {
     (b.amendments.length ? `\n    Amendments: ${b.amendments.map((a) => `${a.kind} by ${short(g, a.partyId)} ${a.passed ? "carried" : "lost"}`).join(", ")}` : "");
 }
 
-export function voteLine(g: GameState, r: VoteResult): string {
-  const parts = r.byParty.map((v) => {
-    const rebels = v.yes + v.no + v.abstain - v[v.whip];
-    return `${short(g, v.partyId)} ${v.whip}${rebels ? ` (${rebels} rebel${rebels > 1 ? "s" : ""})` : ""}`;
-  });
-  return `${r.passed ? "CARRIED" : "DEFEATED"} ${r.yes}–${r.no}, ${r.abstain} abstained · ${parts.join(", ")}`;
-}
 
 /** Business before a legislature: bills awaiting their vote and tabled motions. */
 export function renderBusiness(g: GameState, j: JurisdictionId): string {
@@ -329,202 +280,26 @@ export function interestTag(stake: (def: InterestDefinition) => number): string 
 
 // --- Turn report ---------------------------------------------------------------------
 
-export function describeAction(g: GameState, a: ActionOutcome["action"]): string {
-  switch (a.type) {
-    case "campaign": return `campaigned in ${a.stateId} (${money(a.amount)})`;
-    case "fundraise": return "held a fundraising drive";
-    case "introduceRepeal": return `introduced a repeal of the ${g.bills[a.policyId]?.title ?? a.policyId}`;
-    case "setBudgetPackage": return `set the ${place(g, a.jurisdictionId)} budget package (spending ${signed(a.package.spendingChange, 2)}pp${a.package.focus ? ` on ${a.package.focus}` : ""}, revenue ${signed(a.package.taxChange, 2)}pp of GDP)`;
-    case "reposition": return `moved the party line ${a.direction > 0 ? "up" : "down"} the ${a.axis} axis`;
-    case "emphasise": return `made ${a.area} the party's headline issue`;
-    case "setPriority": return `set the ${place(g, a.jurisdictionId)} government priority to ${a.area}`;
-    case "adjustBudget": return `adjusted the ${place(g, a.jurisdictionId)} budget across the board (spending ${signed(a.spendingChange, 1)}pp, revenue ${signed(a.taxChange, 1)}pp of GDP)`;
-    case "adjustSpending": return `changed ${place(g, a.jurisdictionId)} ${a.department} spending by ${signed(a.change, 2)}pp of GDP`;
-    case "adjustTax": return `changed the ${place(g, a.jurisdictionId)} ${a.tax} rate by ${signed(a.change, 2)} points`;
-    case "proposeGovernment": return `proposed a ${place(g, a.terms.jurisdictionId)} government: ${parties(g, a.terms.governingPartyIds)}${a.terms.supportPartyIds.length ? ` with ${parties(g, a.terms.supportPartyIds)} support` : ""}`;
-    case "respondToOffer": return `${a.accept ? "accepted" : "declined"} offer ${a.agreementId}`;
-    case "withdrawFromGovernment": return `withdrew from the ${place(g, a.jurisdictionId)} government`;
-    case "renegotiate": return `proposed revised ${place(g, a.terms.jurisdictionId)} coalition terms`;
-    case "introduceBill": return `introduced ${a.templateId} in ${place(g, a.jurisdictionId)}`;
-    case "proposeAmendment": return `proposed to ${a.kind} ${g.bills[a.billId]?.title ?? a.billId}`;
-    case "setWhip": return `whipped ${a.choice} on ${a.target.kind === "bill" ? g.bills[a.target.billId]?.title ?? a.target.billId : a.target.kind === "motion" ? `motion ${a.target.motionId}` : a.target.kind === "agreement" ? agreementLabel(g, a.target.agreementId) : `the ${place(g, a.target.jurisdictionId)} investiture`}`;
-    case "tableMotion": return `tabled ${a.kind === "inquiry" || a.kind === "opposition" ? "an" : "a"} ${a.kind} motion in ${place(g, a.jurisdictionId)}${a.area ? ` on ${a.area}` : ""}`;
-    case "askQuestion": return `asked questions on ${a.area} in ${place(g, a.jurisdictionId)}`;
-    case "scrutinizeSpending": return `scrutinised ${place(g, a.jurisdictionId)} spending`;
-    case "criticismCampaign": return `ran a ${money(a.amount)} campaign attacking the ${place(g, a.jurisdictionId)} government on ${a.area}`;
-    case "appointShadowCabinet": return `appointed a ${place(g, a.jurisdictionId)} shadow cabinet`;
-    case "challengeLeader": return `backed ${person(g, a.candidateId)} to challenge for the leadership`;
-    case "endorseCandidate": return `endorsed ${person(g, a.candidateId)} in the leadership contest`;
-    case "resignLeader": return `the leader stood down`;
-    case "negotiateFaction": return `${a.concession === "priority" ? "adopted the priority of" : "consulted"} the ${g.parties[a.partyId]?.factions.find((f) => f.id === a.factionId)?.name ?? a.factionId}`;
-    case "courtInterest": return `courted the ${INTERESTS.find((i) => i.id === a.interestId)?.name ?? a.interestId}`;
-    case "setDiscipline": return `set the whip to ${a.regime}`;
-    case "appointOfficial": return `appointed ${person(g, a.politicianId)} ${a.post === "deputy" ? "deputy leader" : `party ${a.post}`}`;
-    case "selectCandidates": return `chose ${place(g, a.jurisdictionId)} candidates (${a.approach})`;
-    case "organize": return a.kind === "visit" ? `sent the leader to ${place(g, a.stateId)}` : `funded ${a.kind} in ${place(g, a.stateId)} (${money(a.amount)})`;
-    case "respondToCrisis": return `responded to the ${crisisName(g, a.crisisId)}: ${RESPONSES[a.response].title.toLowerCase()}`;
-    case "crisisOpposition": return `${MOVE_LABELS[a.move]} on the ${crisisName(g, a.crisisId)}`;
-    case "proposeProgramme": return `offered the states a ${a.department} programme (grant ${a.grant.toFixed(2)}pp of state GDP a year)`;
-    case "answerProgramme": return `${a.accept ? "joined" : "declined"} the ${programmeName(g, a.programmeId)} in ${place(g, a.stateId)}`;
-    case "challengeFederal": return a.policyId
-      ? `refused to implement ${g.bills[a.policyId]?.title ?? a.policyId} in ${place(g, a.stateId)}`
-      : `challenged the federal government over ${place(g, a.stateId)}'s funding`;
-    case "proposeAgreement": return a.kind === "membership"
-      ? `applied to join the ${organisationName(g, a.counterpartId)}`
-      : `proposed a ${a.kind} agreement to ${nation(g, a.counterpartId)}${a.kind === "trade" ? ` (${Math.round(a.depth * 100)}% tariff cut)` : ""}`;
-    case "answerAgreement": return `${a.accept ? "accepted" : "declined"} the ${agreementLabel(g, a.agreementId)}`;
-    case "withdrawAgreement": return `withdrew from the ${agreementLabel(g, a.agreementId)}`;
-    case "sanctions": return `${a.impose ? "imposed sanctions on" : "lifted sanctions on"} ${nation(g, a.countryId)}`;
-    case "ambassador": return a.recall ? `recalled the ambassador from ${nation(g, a.countryId)}` : `sent the ambassador back to ${nation(g, a.countryId)}`;
-    case "diplomaticTalks": return `opened talks with ${nation(g, a.countryId)}`;
-    case "humanitarianAid": return `pledged ${money(a.amount)} a year in humanitarian aid to ${nation(g, a.countryId)}`;
-  }
-}
 
-/** A country's name (Veridia included). */
-export const nation = (g: GameState, id: CountryId) => countryName(getScenario(g.scenarioId), id);
 
-export function organisationName(g: GameState, id: string): string {
-  return getScenario(g.scenarioId).world.organizations.find((o) => o.id === id)?.name ?? id;
-}
 
-/** "trade agreement between Veridia and Calderra", "Veridia's membership of the …". */
-export function agreementLabel(g: GameState, id: string): string {
-  const ag = g.world.agreements.find((a) => a.id === id);
-  if (!ag) return id.startsWith("member-") ? `${organisationName(g, id.slice(7))} membership` : id;
-  if (ag.kind === "membership") return `${nation(g, ag.parties[0]!)} membership of the ${organisationName(g, ag.organizationId ?? "")}`;
-  return `${{ trade: "trade agreement", partnership: "strategic partnership", treaty: "treaty", membership: "membership" }[ag.kind]} between ${ag.parties.map((p) => nation(g, p)).join(" and ")}`;
-}
 
-const MOVE_ICON: Record<string, string> = { sanctions: "⛔", liftSanctions: "🔓", recall: "🧳", restore: "🤝", aid: "🛟", talks: "💬", tariff: "🧾" };
 
-export function programmeName(g: GameState, id: string): string {
-  const p = g.programmes.find((x) => x.id === id);
-  return p ? `federal ${p.department} programme` : id;
-}
 
-function outcomeLine(g: GameState, o: ActionOutcome): string {
-  const what = describeAction(g, o.action);
-  return o.status === "applied" ? `  ✓ ${what}` : `  ✗ ${what} — rejected: ${o.reason}`;
-}
-
-export function describeEvent(g: GameState, e: GameEvent): string {
-  const bill = (id: string) => g.bills[id]?.title ?? id;
-  switch (e.kind) {
-    case "electionHeld": {
-      const r = g.elections.find((x) => x.id === e.electionId);
-      const seats = r ? Object.entries(r.seats).filter(([, v]) => v > 0).sort(([, a], [, b]) => b - a).map(([p, v]) => `${short(g, p)} ${v}`).join(", ") : "";
-      return `🗳  ${place(g, e.jurisdictionId)} election: ${seats}`;
-    }
-    case "positioning": return `🧭 ${short(g, e.partyId)}: ${e.detail}${e.flipped ? " (seen as a flip-flop)" : ""}`;
-    case "governmentFormed":
-      return `🏛  New ${place(g, e.jurisdictionId)} government: ${parties(g, e.partyIds)} (${e.governmentKind})${e.supportPartyIds.length ? `, supported by ${parties(g, e.supportPartyIds)}` : ""}`;
-    case "formationStarted": return `⏳ ${place(g, e.jurisdictionId)}: coalition talks begin (${e.reason})`;
-    case "offerMade": return `✉  ${place(g, e.jurisdictionId)}: ${short(g, e.formateurId)} offers terms to ${parties(g, e.awaiting)} (answer next quarter)`;
-    case "offerDeclined": return `✗  ${place(g, e.jurisdictionId)}: ${short(g, e.partyId)} blocked ${e.agreementId} — ${e.reason}`;
-    case "investitureVote": return `⚖  ${place(g, e.jurisdictionId)} investiture of ${short(g, e.formateurId)}: ${voteLine(g, e.result)}`;
-    case "governmentFell": return `💥 The ${place(g, e.jurisdictionId)} government fell (${e.reason})`;
-    case "coalitionWithdrawal": return `🚪 ${short(g, e.partyId)} withdrew ${e.role === "partner" ? "from the" : "its confidence and supply from the"} ${place(g, e.jurisdictionId)} government`;
-    case "renegotiation": return `🤝 ${place(g, e.jurisdictionId)}: ${short(g, e.partyId)} renegotiated the coalition agreement — ${e.accepted ? "agreed" : e.detail}`;
-    case "snapElectionCalled": return `📣 Snap ${place(g, e.jurisdictionId)} election called for ${date(g, e.electionTurn)}`;
-    case "billIntroduced": return `📜 Introduced: ${g.bills[e.billId] ? billLine(g, g.bills[e.billId]!) : e.billId}`;
-    case "amendmentVote": return `✎  Amendment (${e.amendment}) by ${short(g, e.partyId)} to ${bill(e.billId)}: ${e.result.passed ? "carried" : "lost"} ${e.result.yes}–${e.result.no}`;
-    case "billVote": return `📜 ${bill(e.billId)}: ${voteLine(g, e.result)}`;
-    case "motionTabled": {
-      const m = g.motions[e.motionId];
-      return `📋 ${m ? `${short(g, m.partyId)} tabled a ${m.kind} motion in ${place(g, m.jurisdictionId)}${m.area ? ` on ${m.area}` : ""}` : e.motionId}`;
-    }
-    case "motionVote": {
-      const m = g.motions[e.motionId];
-      return `📋 ${m ? `${m.kind} motion (${short(g, m.partyId)})` : e.motionId}: ${voteLine(g, e.result)}`;
-    }
-    case "rebellion": return `⚡ ${e.rebels} ${short(g, e.partyId)} MPs rebelled on ${e.subject}`;
-    case "parliamentaryActivity": return `🎙  ${short(g, e.partyId)} ${e.summary} (${place(g, e.jurisdictionId)}, impact ${signed(e.impact)})`;
-    case "leaderChanged": return `👤 ${short(g, e.partyId)} has a new leader: ${person(g, e.politicianId)}`;
-    case "leadershipChallenge":
-      return e.challengerId ? `⚔  ${person(g, e.challengerId)} challenges ${person(g, e.incumbentId ?? "")} for the ${short(g, e.partyId)} leadership (${e.reason})` : `⚔  ${short(g, e.partyId)} leadership contest opens (${e.reason})`;
-    case "leadershipElection": {
-      const shares = Object.entries(e.shares).sort((a, b) => b[1] - a[1]).map(([c, s]) => `${person(g, c)} ${Math.round(s * 100)}%`).join(", ");
-      const verdict = e.incumbentId === null ? "is elected leader" : e.winnerId === e.incumbentId ? "survives the challenge" : "ousts the leader";
-      return `🗳  ${person(g, e.winnerId)} ${verdict} of the ${short(g, e.partyId)} (${shares})`;
-    }
-    case "leaderResigned": return `🚪 ${person(g, e.politicianId)} stands down as ${short(g, e.partyId)} leader (${e.reason}); ${person(g, e.interimId)} leads in the interim`;
-    case "creditRating": return `${e.detail.includes("upgraded") ? "📈" : "📉"} ${e.detail} (market confidence ${Math.round(e.confidence)})`;
-    case "interest": return `${e.move === "endorsed" ? "📣" : "🤝"} ${e.detail}`;
-    case "factionDeal": return `🤝 ${short(g, e.partyId)} and the ${g.parties[e.partyId]?.factions.find((f) => f.id === e.factionId)?.name ?? e.factionId}: ${e.detail}`;
-    case "candidatesSelected": {
-      const disputed = e.disputedBy ? `; the ${g.parties[e.partyId]?.factions.find((f) => f.id === e.disputedBy)?.name ?? e.disputedBy} dispute the nominations` : "";
-      return `📋 ${short(g, e.partyId)} chose ${place(g, e.jurisdictionId)} candidates (${e.approach}${e.automatic ? ", by default" : ""}): quality ${Math.round(e.quality)}${disputed}`;
-    }
-    case "careerChange": return `${person(g, e.politicianId)} (${short(g, e.partyId)}) ${e.started ? "becomes" : "leaves post as"} ${e.role}`;
-    case "politicianRetired": return `👋 ${person(g, e.politicianId)} (${short(g, e.partyId)}) ${e.reason}; ${person(g, e.successorId)} comes in`;
-    case "policyMilestone": return `⚙  ${e.summary} (${place(g, g.bills[e.billId]?.jurisdictionId ?? "federal")})`;
-    case "crisisStarted": return `🚨 ${crisisName(g, e.crisisId)} (${severityLabel(e.severity)})`;
-    case "crisisChanged": return `🚨 ${crisisName(g, e.crisisId)} is ${e.to === "escalating" ? "escalating" : "stabilising"} (${severityLabel(e.severity)})`;
-    case "crisisResolved": return `✅ ${crisisName(g, e.crisisId)} is over: ${e.outcome}`;
-    case "crisisResponse": return `🛟 ${short(g, e.partyId)} (${place(g, e.jurisdictionId)}): ${RESPONSES[e.response].title.toLowerCase()} for the ${crisisName(g, e.crisisId)} — ${e.result}`;
-    case "crisisOpposition": return `📢 ${short(g, e.partyId)} ${MOVE_LABELS[e.move]} on the ${crisisName(g, e.crisisId)} (impact ${signed(e.impact)})`;
-    case "ministerResigned": return `🚪 ${person(g, e.politicianId)} (${short(g, e.partyId)}) resigned from the ${place(g, e.jurisdictionId)} cabinet`;
-    case "programmeProposed": return `🤝 ${short(g, e.partyId)} offers the states a ${programmeName(g, e.programmeId)} (answers due next quarter)`;
-    case "programmeAnswer": return `🤝 ${place(g, e.stateId)} ${e.accepted ? "joins" : "declines"} the ${programmeName(g, e.programmeId)}`;
-    case "programmeCompliance": return e.complying
-      ? `✅ ${place(g, e.stateId)} meets the ${programmeName(g, e.programmeId)} conditions again: the grant resumes`
-      : `⛔ ${place(g, e.stateId)} cut its own spending below the ${programmeName(g, e.programmeId)} conditions: the grant is suspended`;
-    case "programmeEnded": return `🤝 The ${programmeName(g, e.programmeId)} has ended`;
-    case "federalChallenge": return `⚔  ${short(g, e.partyId)} (${place(g, e.stateId)}) ${e.policyId ? `refuses to implement ${g.bills[e.policyId]?.title ?? e.policyId}` : "takes on the federal government over funding"} — ${e.credible ? "a case that resonates" : "voters are unconvinced"} (impact ${signed(e.impact)})`;
-    case "foreignPolitics": return `🌐 ${nation(g, e.countryId)}: ${e.detail}${e.change === "election" || e.change === "coup" || e.change === "revolution" || e.change === "leader" ? ` — ${e.leader} leads` : ""}`;
-    case "diplomacy": return e.move === "tariff" ? `${MOVE_ICON.tariff} ${nation(g, e.by)} ${e.detail}` : `${MOVE_ICON[e.move]} ${nation(g, e.by)} → ${nation(g, e.target)}: ${e.detail}`;
-    case "agreementUpdate": return `📜 ${agreementLabel(g, e.agreementId)}: ${e.status === "ratificationFailed" ? "ratification failed" : e.status} — ${e.detail}`;
-    case "ratificationVote": return `🗳  Ratification of the ${agreementLabel(g, e.agreementId)}: ${voteLine(g, e.result)}`;
-    case "worldDevelopment": return `🌍 ${e.countryIds.length ? `${e.countryIds.map((c) => nation(g, c)).join("–")}: ` : ""}${e.detail}`;
-    case "stateElectionVerdict": return `${e.swing >= 0 ? "📈" : "📉"} ${short(g, e.partyId)} ${signed(e.swing, 1)} points in ${place(g, e.stateId)}: ${e.detail}`;
-  }
-}
-
-const jurisdictionOf = (g: GameState, e: GameEvent): JurisdictionId | null => {
-  if ("jurisdictionId" in e) return e.jurisdictionId;
-  if (e.kind === "ratificationVote") return "federal";
-  if ("billId" in e) return g.bills[e.billId]?.jurisdictionId ?? null;
-  if ("motionId" in e) return g.motions[e.motionId]?.jurisdictionId ?? null;
-  if ("crisisId" in e) return findCrisis(g, e.crisisId)?.jurisdictionId ?? null;
-  if ("stateId" in e) return e.stateId;
-  if ("programmeId" in e) return "federal";
-  return null;
-};
-
-const involvesPlayer = (g: GameState, e: GameEvent) =>
-  ("partyId" in e && e.partyId === g.playerPartyId) ||
-  ("awaiting" in e && e.awaiting.includes(g.playerPartyId)) ||
-  ("partyIds" in e && e.partyIds.includes(g.playerPartyId));
 
 export function renderTurnReport(g: GameState): string {
-  const record = g.history[g.history.length - 1];
-  if (!record) return "";
-  const mine = record.actions.filter((o) => o.action.partyId === g.playerPartyId);
-  const byParty = new Map<string, string[]>();
-  for (const o of record.actions) {
-    if (o.action.partyId === g.playerPartyId || o.status !== "applied") continue;
-    const list = byParty.get(o.action.partyId) ?? [];
-    list.push(describeAction(g, o.action));
-    byParty.set(o.action.partyId, list);
-  }
-  const federal = record.events.filter((e) => jurisdictionOf(g, e) === "federal" || involvesPlayer(g, e));
-  const abroad = record.events.filter((e) => isWorldEvent(e) && notable(e));
-  const elsewhere = record.events.filter((e) => !federal.includes(e) && !isWorldEvent(e) && e.kind !== "parliamentaryActivity" && e.kind !== "amendmentVote");
-  return section(`What happened in ${record.date}`) +
-    `\nYour actions:\n${mine.length ? mine.map((o) => outcomeLine(g, o)).join("\n") : "  (none)"}` +
-    `\nOther parties:\n${[...byParty].map(([p, list]) => `  ${short(g, p)}: ${list.join("; ")}`).join("\n") || "  (none)"}` +
-    `\nFederal parliament and your party:\n${federal.map((e) => `  ${describeEvent(g, e)}`).join("\n") || "  (quiet quarter)"}` +
-    (elsewhere.length ? `\nIn the states:\n${elsewhere.map((e) => `  ${describeEvent(g, e)}`).join("\n")}` : "") +
-    (abroad.length ? `\nAbroad:\n${abroad.map((e) => `  ${describeEvent(g, e)}`).join("\n")}` : "");
+  const t = turnSummary(g);
+  if (!t) return "";
+  const own = t.own.map((o) => (o.applied ? `  ✓ ${o.text}` : `  ✗ ${o.text} — rejected: ${o.reason}`));
+  const lines = (events: typeof t.home) => events.map((e) => `  ${e.text}`).join("\n");
+  return section(`What happened in ${t.date}`) +
+    `\nYour actions:\n${own.length ? own.join("\n") : "  (none)"}` +
+    `\nOther parties:\n${t.others.map((o) => `  ${short(g, o.partyId)}: ${o.actions.join("; ")}`).join("\n") || "  (none)"}` +
+    `\nFederal parliament and your party:\n${lines(t.home) || "  (quiet quarter)"}` +
+    (t.states.length ? `\nIn the states:\n${lines(t.states)}` : "") +
+    (t.abroad.length ? `\nAbroad:\n${lines(t.abroad)}` : "");
 }
 
-const isWorldEvent = (e: GameEvent) => e.kind === "foreignPolitics" || e.kind === "diplomacy" || e.kind === "agreementUpdate" || e.kind === "worldDevelopment";
-/** Routine talks, tariffs and renewals between other countries stay off the turn report (the world screens list them). */
-const notable = (e: GameEvent) =>
-  e.kind === "diplomacy" ? e.by === VERIDIA || e.target === VERIDIA || (e.move !== "talks" && e.move !== "tariff")
-    : e.kind === "agreementUpdate" ? e.status !== "renewed" || e.agreementId.includes(VERIDIA)
-      : true;
 
 export function renderOverview(g: GameState, before?: IndicatorSnapshot): string {
   const formations = jurisdictionIds(g).filter((j) => formationOf(g, j)).map((j) => renderFormation(g, j));

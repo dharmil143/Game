@@ -53,6 +53,17 @@ legislature where it holds seats. That depends on your position there:
   finances, organised interests (standing, money, endorsements, grievances) and
   history. Each action
   shows its expected cost and consequences first.
+- **Everything you can do this quarter** lists every open move by category and
+  says why each closed one is closed (the engine's own validation).
+- **Standing orders** (party menu, free): your routine campaigning (a share of
+  national cash each quarter, a reserve, chosen states or all, branch spending
+  before state elections) and question time run every quarter without using
+  action slots, until you change them.
+- **Objectives** depend on your party's size: major parties play for power,
+  minor national parties for a breakthrough and a place in government, regional
+  parties for their home state. Small parties grow on protest against unpopular
+  governments and when a crisis hits an issue they own.
+- Saves are compact JSON. A damaged or foreign save is refused with the reason.
 
 The main menu's **Economy, budgets, services and policies** item shows:
 

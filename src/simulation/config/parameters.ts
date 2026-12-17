@@ -107,6 +107,16 @@ export const PARAMS = {
     soundSpell: 8,
     stateGovernments: 3,
     regionalSeats: 5,
+    /**
+     * Minor national parties (under majorShare of the opening federal seats, or founded in play) play for a
+     * breakthrough rather than power: seats up by breakthroughGain on their opening total (at least minorSeats),
+     * portfolioQuarters in federal cabinet, a voteShare result.
+     */
+    majorShare: 0.15,
+    breakthroughGain: 0.5,
+    minorSeats: 10,
+    portfolioQuarters: 8,
+    voteShare: 0.1,
     ratings: ["Legend", "Statesman", "Reformer", "Contender", "Footnote"],
     ratingFloors: [90, 70, 50, 25],
   },
@@ -350,6 +360,16 @@ export const PARAMS = {
     supportReversion: 0.04,
     /** Log-odds per quarter from credibility: credibilityEffect × (credibility − 50) / 50. */
     credibilityEffect: 0.02,
+    /**
+     * Challengers (opinion/challengers.ts). Protest: log-odds per quarter for a party outside a government that is
+     * unpopular, protestEffect × max(0, protestApproval − approval)/protestApproval × distance from the government's
+     * lead party / 2, unless it was in that government within protestMemory quarters.
+     */
+    protestEffect: 0.08,
+    protestApproval: 60,
+    protestMemory: 16,
+    /** Issue ownership: log-odds per quarter, ownershipEffect × severity × attention/100, per running crisis in an area the party's factions own. */
+    ownershipEffect: 0.12,
     supportNoiseSd: 0.03,
     /** Election-day polling error, log-odds standard deviation. */
     electionNoiseSd: 0.04,
@@ -942,5 +962,15 @@ export const PARAMS = {
     /** Allowed range for budget ratios. */
     minRatio: 0.02,
     maxRatio: 0.45,
+  },
+  /** Standing orders (parties/standing.ts): routine campaigning and question time without action slots. */
+  standing: {
+    /** A new party's plan: share of national cash spent a quarter, and cash kept back, $. */
+    defaultShare: 0.2,
+    defaultReserve: 400_000,
+    maxShare: 0.5,
+    /** Branches campaign from their own funds in the quarters before their state's election, keeping this much, $. */
+    branchWindow: 4,
+    branchReserve: 50_000,
   },
 } as const;

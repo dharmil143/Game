@@ -1,5 +1,5 @@
 /** Objectives, legacy and the rivals' scoreboard. Read-outs only: the scores are derived in the engine (modules/goals/goals.ts). */
-import { campaignOver, legacyOf, partiesOf, turnToDate, PARAMS, type GameState, type PartyId } from "../src/simulation/index.js";
+import { campaignOver, isMinorParty, legacyOf, partiesOf, turnToDate, PARAMS, type GameState, type PartyId } from "../src/simulation/index.js";
 import { section, table } from "./render.js";
 
 const date = (g: GameState, turn: number) => turnToDate(turn, g.startYear).label;
@@ -15,8 +15,11 @@ export function renderObjectives(g: GameState, partyId: PartyId = g.playerPartyI
     o.description,
   ]);
   const left = l.quartersLeft > 0 ? `${l.quartersLeft} quarters left in the ${PARAMS.goals.campaignQuarters / 4}-year campaign` : "The campaign is over; play on if you like, but the record is written";
-  return section(`Objectives and legacy: ${g.parties[partyId]?.name ?? partyId}`) + "\n" +
-    `${left}. Score ${l.score}/100 · ${l.rating}\n\n` +
+  const party = g.parties[partyId];
+  const tier = !party ? "" : party.scope === "regional" ? "A regional party: you play for your home state and a federal voice. " :
+    isMinorParty(g, party) ? "A minor national party: you play for a breakthrough and a place in government, not the premiership. " : "A major national party: you play for power. ";
+  return section(`Objectives and legacy: ${party?.name ?? partyId}`) + "\n" +
+    `${tier}${left}. Score ${l.score}/100 · ${l.rating}\n\n` +
     table(["", "Objective", "Pts", "Achieved", "What it takes"], rows, [0, 1, 3, 4]) + "\n\n" +
     `Legacy (${l.legacyPoints.toFixed(1)}/${PARAMS.goals.legacy} pts): manifesto priorities with an act you sponsored still in force — ` +
     l.priorities.map((a) => `${l.delivered.includes(a) ? "✓" : "·"} ${a}`).join(", ");

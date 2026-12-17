@@ -2,6 +2,7 @@
  * Party construction. Scenario parties and player-created parties go through
  * the same `buildParty`, so a party founded by the player is an ordinary party.
  */
+import { defaultStandingOrders } from "./standing.js";
 import { z } from "zod";
 import { IdeologySchema, PolicyAreaSchema, type PartyConfig } from "../../config/schema.js";
 import { must, normalize, sortedKeys } from "../../core/math.js";
@@ -56,7 +57,7 @@ export function definitionFromConfig(c: PartyConfig): PartyDefinition {
 export const STARTING_CREDIBILITY = 55;
 
 /** Party-organisation fields every party starts with; officials are appointed once the world exists. */
-const NEW_ORGANISATION = () => ({ officials: {}, whipRegime: "normal" as const, contest: null, slates: {}, initiatives: [] });
+const NEW_ORGANISATION = () => ({ officials: {}, whipRegime: "normal" as const, contest: null, slates: {}, initiatives: [], standingOrders: defaultStandingOrders() });
 
 // --- Player-founded parties ---------------------------------------------------
 

@@ -29,7 +29,8 @@
  */
 import { foreignAffairsPerformance } from "../international/world.js";
 import { PARAMS } from "../../config/parameters.js";
-import { portfolioForArea } from "../../config/powers.js";
+import { canActOn, portfolioForArea } from "../../config/powers.js";
+import type { ScenarioConfig } from "../../config/schema.js";
 import { clamp, must } from "../../core/math.js";
 import type {
   State, Bill, GameState, JurisdictionId, PartyId, PolicyArea, Politician } from "../../model/types.js";
@@ -45,6 +46,7 @@ import {
   officialOpposition,
   nationalWeight,
   populationOf,
+  prioritiesIn,
   statesIn,
 } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
@@ -120,6 +122,24 @@ function askedLastQuarter(game: GameState, partyId: PartyId, j: JurisdictionId, 
 export function expectedQuestions(game: GameState, j: JurisdictionId): number {
   const n = game.history.at(-1)?.actions.filter((o) => o.status === "applied" && o.action.type === "askQuestion" && o.action.jurisdictionId === j).length ?? 0;
   return Math.max(1, n);
+}
+
+/**
+ * The line of questioning that hurts the government most in a legislature: the government's priorities, the
+ * party's own and the big services, by questionImpact against the expected crowd. Used by NPCs, standing orders
+ * and the CLI alike.
+ */
+export function bestQuestionArea(game: GameState, config: ScenarioConfig, partyId: PartyId, j: JurisdictionId): { area: PolicyArea; impact: number } | null {
+  const gov = governmentOf(game, j);
+  const lvl = levelOf(j);
+  const areas = [...new Set([...(gov?.agreement.priorities ?? []), ...prioritiesIn(game, partyId, j), "healthcare", "education", "economicDevelopment"] as PolicyArea[])]
+    .filter((a) => canActOn(lvl, a));
+  let best: { area: PolicyArea; impact: number } | null = null;
+  for (const area of areas) {
+    const impact = questionImpact(game, game, config.groups, partyId, j, area, expectedQuestions(game, j));
+    if (!best || impact > best.impact) best = { area, impact };
+  }
+  return best;
 }
 
 /** `asked` is the number of questions in the legislature that quarter (the engine's count; NPCs and the CLI pass `expectedQuestions`). */

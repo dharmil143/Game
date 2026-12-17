@@ -91,6 +91,10 @@ export function applyAction(ctx: TurnContext, action: Action): void {
     case "setDiscipline":
       must(next.parties, action.partyId).whipRegime = action.regime;
       return;
+    case "setStandingOrders":
+      // In force from the next quarter: this quarter's standing actions were drawn from the snapshot.
+      must(next.parties, action.partyId).standingOrders = structuredClone(action.orders);
+      return;
     case "reposition":
     case "emphasise": {
       const party = must(next.parties, action.partyId);

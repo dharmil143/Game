@@ -32,7 +32,8 @@ export type PositionMove =
 /** Applied positioning actions of a party, most recent first, with the quarter they took effect. */
 function movesOf(game: GameState, partyId: PartyId): Array<{ turn: number; move: PositionMove }> {
   const out: Array<{ turn: number; move: PositionMove }> = [];
-  for (const r of [...game.history].reverse()) {
+  for (let i = game.history.length - 1; i >= 0; i--) {
+    const r = game.history[i]!;
     for (const o of r.actions) {
       if (o.status !== "applied" || o.action.partyId !== partyId) continue;
       if (o.action.type === "reposition") out.push({ turn: r.turn, move: { kind: "reposition", axis: o.action.axis, direction: o.action.direction } });

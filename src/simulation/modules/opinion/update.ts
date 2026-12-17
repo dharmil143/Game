@@ -25,6 +25,7 @@
  *                                              party's position and manifesto: opinion/appeal.ts)
  *   + credibilityEffect × (credibility − 50) / 50   (last quarter's credibility)
  *   + endorseEffect × base share of each interest endorsing it before an election (interests/interests.ts)
+ *   + protest against unpopular governments it is not part of, and ownership of issues in the news (opinion/challengers.ts)
  *   + parliamentary effects (how it voted on bills, effective scrutiny)
  *   + ε
  * Losses by governing parties flow to everyone else through renormalisation.
@@ -63,6 +64,7 @@ import { appealShift } from "./appeal.js";
 import { PORTFOLIO_AREAS } from "../../config/powers.js";
 import { areaPerformance } from "../parliament/opposition.js";
 import { endorsementShift } from "../interests/interests.js";
+import { challengerShift } from "./challengers.js";
 import { crisisGroupResponses } from "../events/crises.js";
 import type { TurnContext } from "../../turn/context.js";
 
@@ -198,6 +200,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
 
   const shift = appealShift(ctx.prev as GameState, ctx.config.groups, state.id);
   const endorsed = endorsementShift(ctx.prev as GameState, state.id);
+  const challengers = challengerShift(ctx.prev as GameState, state.id);
   const deltas: Record<PartyId, number> = {};
   for (const p of sortedKeys(before.support)) {
     const current = must(before.support, p);
@@ -212,6 +215,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
       O.supportReversion * (Math.log(baseline) + (shift[p] ?? 0) - Math.log(current)) +
       O.credibilityEffect * ((must(ctx.prev.parties, p).credibility - 50) / 50) +
       (endorsed[p] ?? 0) +
+      (challengers[p] ?? 0) +
       (parliamentary[p] ?? 0) +
       ctx.rng("support", state.id, p).normal(0, O.supportNoiseSd);
   }

@@ -54,6 +54,7 @@ src/simulation/
   modules/
     world/         initializeWorld
     parties/       party construction, founding a party, finances/members/factions, credibility and relation drift, state branches (branches.ts),
+                   standing orders: routine campaigning and question time (standing.ts),
                    internal politics: factions.ts, leadership.ts, candidates.ts, finance.ts, organizing.ts, internal.ts (phases)
     politicians/   seeded generation and recruits, careers (roles, progression, retirement, vacancies)
     elections/     D'Hondt, election engine, applying results, scheduling
@@ -71,7 +72,7 @@ src/simulation/
                    (programmes.ts), relations and challenges (relations.ts), NPC rules
     demographics/  population and the changing electorate (update.ts), the inequality index (inequality.ts)
     goals/         objectives, legacy and the campaign score (Phase 5; derived, read by nothing in the engine)
-    opinion/       demographic group responses (groups.ts), approval and vote intention
+    opinion/       demographic group responses (groups.ts), approval and vote intention, protest and issue ownership (challengers.ts)
     services/      public services: capacity, quality, satisfaction
     events/        emergent events and crises: triggers, lifecycle and responses (crises.ts),
                    emergency grants, news and media (derived), NPC crisis decisions
@@ -81,12 +82,14 @@ src/simulation/
                    (diplomacy.ts), Veridia's validation and NPC foreign policy (actions.ts), the phase
     interests/     organised interests (Phase 4): stakes and lobbying (stakes.ts); standing, money,
                    endorsements, grievance and courting, and the phase (interests.ts)
-    actions/       action schema, validation, application
+    actions/       action schema, validation, application, and the catalogue of everything a party can do (catalogue.ts)
     npc/           NPC decision-making (decide.ts, party.ts) and each party's derived temperament (strategy.ts)
   turn/          turn context and pipeline (PHASES)
-  persistence/   serialise / deserialise with checks
+  persistence/   serialise / deserialise; the structure a save must have (shape.ts) and typed SaveErrors
   selectors.ts   derived values
   invariants.ts  consistency checks (used by tests, load, CLI)
+src/presentation/  plain-language read-outs for any front end, outside the engine (which never imports it):
+                   formatting (format.ts), one line per action and event (describe.ts), the turn summary (summary.ts)
 ```
 
 ## Turn pipeline (`turn/processTurn.ts`)
@@ -685,6 +688,48 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   opposition. **Duplication (D6).** The Milestone 1 coalition scorer is gone (`ideologyDistance` lives in `core/ideology.ts`), and the
   foreign relations target is `foreignRelationsBase` at its source.
 - No schema change: pollsters are scenario data and everything else is derived.
+
+## Before the web front end
+
+- **Action catalogue (`actions/catalogue.ts`, `availableActions(game, partyId, {available?})`).** Lists every action a party could
+  take this quarter as complete `Action` drafts, grouped and categorised, with each draft's cost and jurisdiction and its
+  `problem`: the reason `validateActions` gives when it is submitted alone, or null. The catalogue only proposes and the
+  validator decides, so a front end never builds actions or rules of its own. Numeric fields carry a default and a range
+  (`amounts`), fixed alternatives are `choices`, and terms, budget packages and shadow cabinets carry the engine's own
+  suggestion (`bestProposal`/`draftTerms`, `choosePackage`) marked `editable`. Options that fit alone may still clash (slots, money,
+  one question per quarter), so the whole queue is validated before submission. A test checks that every action the NPC playbook
+  takes over 24 quarters on two seeds appears in the catalogue for that party and jurisdiction. The CLI's "Everything you can do
+  this quarter" lists it by category, with the reason each closed move is closed. About 600 options and 16 ms per party.
+- **History and saves (D1).** Turn records never change once written, so `cloneGame` (turn/context.ts) freezes each record once
+  and shares it between the caller's game, the frozen snapshot and the next state; only the rest of the state is copied (twice) a
+  quarter. Readers of recent history walk back from the end and stop (`campaignSpent`, `movesOf`, fundraising and courting
+  windows). Saves are compact JSON (`serializeGame(game, { pretty: true })` indents). Thirty years in, a quarter takes 70–100 ms
+  (it was about 120) outside coalition talks, and a save is about 4.5–5 MB (it was 8). Nothing was dropped from the record: careers and
+  news still read the full history.
+- **Standing orders (A4, parties/standing.ts, schema 13).** Campaigning and question time were half of all actions, re-entered
+  every quarter. Each party now has `standingOrders` (a campaign plan: share of cash, reserve, states or all, branches before
+  their elections; question time on or off), set with the free `setStandingOrders` and in force from the next quarter. The turn
+  turns them into ordinary campaign and question actions marked `standing` (validated, spent and recorded like any other, using
+  no slots; submitted actions cannot carry the flag). NPCs keep their plan in line with their temperament and no longer spend
+  slots on either; hand-made campaigns and questions still work, and a hand-made question replaces the standing one there.
+- **Small national parties (opinion/challengers.ts, goals/goals.ts).** Money drove the small parties down: campaigns compound
+  the big parties' cash. Two money-free paths now act through log-odds: protest against unpopular governments (larger for
+  parties ideologically far from the government, none for parties that governed there in the last four years) and ownership of
+  issues in the news (a running crisis in an area the party's factions own). NRP now ends a 25-year autopilot run at 7–11%
+  (it fell to 5–7%). Objectives scale with size: national parties under 15% of the opening federal seats (and founded parties)
+  play for a breakthrough, a place in government, cabinet time, a policy win, a state foothold and double digits rather than
+  the premiership, and every party's legacy counts acts passed while it sat in that government. NPC minor parties now score
+  10–70 (they scored 0–24, NRP always 0).
+- **Presentation (src/presentation).** `describeAction`, `describeEvent`, the formatters and a structured `turnSummary` (own actions
+  with outcomes, other parties, events at home, in the states and abroad) moved out of the CLI so a web UI can show the same
+  text. The CLI re-exports them. A test keeps both src/simulation and src/presentation free of frameworks, fs, console, process,
+  Date.now and Math.random, and the engine free of presentation imports.
+- **Loading saves (D2, persistence/save.ts, shape.ts).** `deserializeGame` checks JSON, schema version, scenario, structure (a loose
+  Zod shape of the collections and fields the engine relies on, with field paths), the player's party, then the invariants, and
+  throws a `SaveError` with a `code` (notJson, version, scenario, structure, inconsistent) and the problems found. A damaged
+  file no longer crashes inside the invariants; the CLI reports the error and exits.
+- **NPC renegotiation (D7).** A lead party only puts revised coalition terms forward when `validateActions` accepts them (partners
+  short of politicians for their portfolios, agreements it did not form). Four 30-year runs now have no rejected NPC actions.
 
 ## Key decisions (and alternatives considered)
 

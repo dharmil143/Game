@@ -33,6 +33,7 @@ import { positionProblem } from "../parties/positioning.js";
 import { packageProblem, repealProblem } from "../parliament/statute.js";
 import { selectionProblem, slateOutcome } from "../parties/candidates.js";
 import { campaignRoom } from "../parties/finance.js";
+import { standingOrdersProblem } from "../parties/standing.js";
 import { appointProblem, organizeCost, organizeProblem } from "../parties/organizing.js";
 import { must } from "../../core/math.js";
 import {
@@ -102,6 +103,7 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "negotiateFaction":
     case "courtInterest":
     case "setDiscipline":
+    case "setStandingOrders":
     case "reposition":
     case "emphasise":
     case "appointOfficial":
@@ -137,11 +139,12 @@ function spend(budget: PartyBudget, stateId: string | null, amount: number): Che
 
 type Check = string | null;
 
-const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement"]);
+const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement", "setStandingOrders"]);
 
 /** Action slots an action uses: 0 for answers and whips, bigMoveCost for big moves, otherwise 1. */
 export function actionCost(a: Action): number {
   if (FREE_ACTIONS.has(a.type)) return 0;
+  if ((a.type === "campaign" || a.type === "askQuestion") && a.standing) return 0;
   const big = (a.type === "tableMotion" && a.kind === "noConfidence") || a.type === "introduceRepeal" || a.type === "proposeAgreement" ||
     a.type === "challengeFederal" || a.type === "challengeLeader";
   return big ? PARAMS.actions.bigMoveCost : 1;
@@ -390,6 +393,8 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       return positionProblem(game, a.partyId, { kind: "reposition", axis: a.axis, direction: a.direction }) ?? once(budget, "position", "changing the party's positioning");
     case "emphasise":
       return positionProblem(game, a.partyId, { kind: "emphasise", area: a.area }) ?? once(budget, "position", "changing the party's positioning");
+    case "setStandingOrders":
+      return standingOrdersProblem(game, a.partyId, a.orders) ?? once(budget, "standing", "changing standing orders");
     case "setDiscipline":
       return (party.whipRegime === a.regime ? `the whip is already ${a.regime}` : null) ?? once(budget, "discipline", "changing discipline");
     case "appointOfficial":

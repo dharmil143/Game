@@ -29,6 +29,7 @@
  *
  * `processTurn` is pure: it never mutates its input and returns a new state.
  */
+import { standingActions, withoutStandingFlag } from "../modules/parties/standing.js";
 import { getScenario } from "../config/index.js";
 import { turnToDate } from "../core/calendar.js";
 import { streamFor } from "../core/rng.js";
@@ -125,7 +126,8 @@ export function processTurn(prev: GameState, playerActions: readonly Action[] = 
   const ctx = createTurnContext(prev, getScenario(prev.scenarioId), humanParties(prev, autopilot));
 
   const { own, rejected } = checkPlayerOwnership(ctx.prev, playerActions);
-  const submitted = [...own, ...npcActions(ctx.prev, autopilot)];
+  const chosen = [...own.map(withoutStandingFlag), ...npcActions(ctx.prev, autopilot)];
+  const submitted = [...chosen, ...standingActions(ctx.prev, ctx.config, chosen)];
   const outcomes: ActionOutcome[] = [...rejected, ...validateActions(ctx.prev, submitted)];
   for (const o of outcomes) {
     if (o.status !== "applied") continue;

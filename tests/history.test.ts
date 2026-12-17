@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { processTurn, processTurns } from "../src/simulation/index.js";
+import { deserializeGame, processTurn, processTurns, serializeGame } from "../src/simulation/index.js";
 import { canonical, newGame } from "./helpers.js";
 
 describe("history", () => {
@@ -15,6 +15,27 @@ describe("history", () => {
     const earlier = canonical(mid.history);
     const later = processTurns(mid, 4, () => [], { autopilot: true });
     expect(canonical(later.history.slice(0, 5))).toBe(earlier);
+  });
+
+  it("shares past records between quarters instead of copying them, and leaves the caller's game alone", () => {
+    const mid = processTurns(newGame(), 3, () => [], { autopilot: true });
+    const before = canonical(mid);
+    const next = processTurn(mid, [], { autopilot: true }).state;
+    expect(canonical(mid)).toBe(before);
+    expect(next.history).not.toBe(mid.history);
+    for (let i = 0; i < mid.history.length; i++) {
+      expect(next.history[i]).toBe(mid.history[i]);
+      expect(Object.isFrozen(next.history[i])).toBe(true);
+    }
+    expect(next.parties).not.toBe(mid.parties);
+  });
+
+  it("saves compact JSON by default, and both forms load the same game", () => {
+    const game = processTurns(newGame(), 3, () => [], { autopilot: true });
+    const compact = serializeGame(game);
+    const pretty = serializeGame(game, { pretty: true });
+    expect(compact.length).toBeLessThan(pretty.length * 0.7);
+    expect(canonical(deserializeGame(compact))).toBe(canonical(deserializeGame(pretty)));
   });
 
   it("logs every action with its outcome", () => {
