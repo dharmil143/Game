@@ -2,7 +2,8 @@
  * Quarterly budgets, after GDP is updated. Each government's accounts come from
  * fiscal.ts (outlays budgeted on last quarter's snapshot, revenue on this
  * quarter's economy); debt accumulates the deficits. The average rate paid on
- * federal debt drifts towards the market rate; states pay a premium over it.
+ * federal debt drifts towards the market rate (faster when markets are nervous); states pay a premium over it.
+ * Bond markets then judge the quarter (markets.ts).
  * Equalisation transfers and targeted grants (emergency assistance, programme
  * grants) are paid by the federation and received by the states, each recorded once.
  */
@@ -13,13 +14,15 @@ import { nationalGdp, statesOf } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 import { transferShares } from "../federal-state/transfers.js";
 import { federalAccounts, stateAccounts } from "./fiscal.js";
-import { federalMarketRate, stateInterestRate } from "./update.js";
+import { stateInterestRate } from "./update.js";
+import { federalMarketRate, rolloverRate, updateMarkets } from "./markets.js";
 
 export function updatePublicFinances(ctx: TurnContext): void {
   const { prev, next } = ctx;
   const fed = next.federal.budget;
+  const confidence = prev.economy.marketConfidence;
   fed.effectiveInterestRate +=
-    PARAMS.economy.debtRateAdjustment * (federalMarketRate(next.economy.policyRate, fed.debt / nationalGdp(next)) - fed.effectiveInterestRate);
+    rolloverRate(confidence) * (federalMarketRate(next.economy.policyRate, fed.debt / nationalGdp(next), confidence) - fed.effectiveInterestRate);
 
   fed.accounts = federalAccounts(prev, next);
   fed.debt += fed.accounts.deficit;
@@ -35,4 +38,5 @@ export function updatePublicFinances(ctx: TurnContext): void {
     state.budget.accounts = accounts;
     state.budget.debt += accounts.deficit;
   }
+  updateMarkets(ctx);
 }

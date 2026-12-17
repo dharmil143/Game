@@ -11,6 +11,7 @@ import { getScenario } from "./config/index.js";
 import { aidPaid, duesPaid } from "./modules/international/world.js";
 import { eventDefinition } from "./config/events.js";
 import { INTERESTS } from "./config/interests.js";
+import { CREDIT_RATINGS } from "./modules/economy/markets.js";
 import { canFund, canLevy } from "./config/powers.js";
 import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureOf, partiesOf, statesOf } from "./selectors.js";
 
@@ -315,6 +316,12 @@ function checkWorld(game: GameState, out: string[]): void {
   }
 }
 
+function checkMarkets(game: GameState, out: string[]): void {
+  const c = game.economy.marketConfidence;
+  if (!Number.isFinite(c) || c < 0 || c > 100) out.push(`market confidence out of range (${c})`);
+  if (!(CREDIT_RATINGS as readonly string[]).includes(game.economy.creditRating)) out.push(`unknown credit rating ${game.economy.creditRating}`);
+}
+
 function checkInterests(game: GameState, out: string[]): void {
   for (const def of INTERESTS) {
     const record = game.interests[def.id];
@@ -347,6 +354,7 @@ export function checkInvariants(game: GameState): string[] {
   checkPartyOrganisation(game, out);
   checkWorld(game, out);
   checkInterests(game, out);
+  checkMarkets(game, out);
   game.history.forEach((h, i) => {
     if (h.turn !== i) out.push(`history entry ${i} is for turn ${h.turn}`);
   });

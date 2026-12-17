@@ -39,6 +39,7 @@ export type Metric =
   | "unemploymentRise4" // national unemployment now minus a year ago, pp
   | "growth2" // mean national growth over the last two quarters, %
   | "debt" // federal debt, % of GDP
+  | "marketStress" // 50 − bond-market confidence (economy/markets.ts)
   | "financialStress" // policy rate above 6 + debt above 90 % (per 10pp) + contraction
   | "worldGrowth" // growth of foreign demand, %
   | "energyStress" // national energy sector contraction, pp
@@ -110,6 +111,8 @@ export interface EventDefinition {
   department: DepartmentId | null;
   /** Responses that make sense, with how well each fits (0..1). */
   responses: Partial<Record<ResponseId, number>>;
+  /** A national emergency that dominates the news: considered first, and may exceed the crisis caps by one. */
+  major?: boolean;
   /** Plain-language political implications and resolution condition (shown to players). */
   implications: string;
   resolution: string;
@@ -129,6 +132,16 @@ export const EVENT_DEFINITIONS: readonly EventDefinition[] = [
     responses: { emergencyFunding: 0.7, publicAssistance: 0.6, regulation: 0.1 },
     implications: "Voters judge the government on whether it acts to protect jobs. Doing nothing is punished; stimulus costs money.",
     resolution: "Growth returns.",
+  },
+  {
+    id: "debt-crisis", category: "economic", title: "Sovereign debt crisis", scope: "national", area: "nationalTaxation",
+    description: "Investors dump federal bonds. Borrowing costs soar and the country's credit is in question.",
+    trigger: t("marketStress", 10, 25, [0.4, 0.9]), severity: { base: 0.4, perPressure: 0.4 }, escalation: 0.1, decay: 0.05,
+    cooldown: 12, maxQuarters: 12, newsworthiness: 1.3, blame: 0.8, major: true,
+    impacts: { targets: { investment: -1.0, consumption: -0.4 } }, department: null,
+    responses: { emergencyLegislation: 0.6, regulation: 0.2 },
+    implications: "Everyone blames the government. Markets want a credible plan to cut the deficit; spending more makes it worse.",
+    resolution: "Market confidence recovers above 55.",
   },
   {
     id: "inflation-spike", category: "economic", title: "Inflation spike", scope: "national", area: "welfare",

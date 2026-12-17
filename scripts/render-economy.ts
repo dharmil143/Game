@@ -1,6 +1,7 @@
 /** Plain-text views of the economy, budgets, public services and policies. Read-outs only: no simulation logic. */
 import {
   budgetOf,
+  confidenceTarget,
   consolidatedSpending,
   demandOf,
   departmentsFor,
@@ -9,6 +10,10 @@ import {
   fiscalImpact,
   getScenario,
   gdpOf,
+  federalMarketRate,
+  inequalityIndex,
+  netMigration,
+  primaryDeficitToGdp,
   levelOf,
   nationalDemand,
   nationalGdp,
@@ -85,7 +90,16 @@ export function renderNationalEconomy(g: GameState): string {
     ["Central bank rate / real rate", `${pct(g.economy.policyRate, 2)} / ${pct(g.economy.policyRate - g.economy.inflation, 2)}`],
     ["World demand growth", pct(g.economy.worldGrowth, 2)],
     ["Federal debt / GDP", pct(federalDebtToGdp(g) * 100)],
+    ["Primary deficit / GDP (before interest)", pct(primaryDeficitToGdp(g) * 100, 2)],
   ];
+  const t = confidenceTarget(g);
+  const spread = federalMarketRate(g.economy.policyRate, federalDebtToGdp(g), g.economy.marketConfidence) - g.economy.policyRate;
+  const drag = (v: number) => (v > 0.05 ? `−${v.toFixed(1)}` : "—");
+  const markets = [
+    `Bond markets: confidence ${g.economy.marketConfidence.toFixed(0)}/100 (heading for ${t.target.toFixed(0)}) · credit rating ${g.economy.creditRating} · federal borrowing at ${pct(g.economy.policyRate + spread, 2)} (spread ${signed(spread, 2)}pp)`,
+    `  What weighs on it: debt ${drag(t.debt)} · deficit ${drag(t.deficit)} · inflation ${drag(t.inflation)} · recession ${drag(t.recession)} · caretaker ${drag(t.caretaker)}${t.consolidation > 0.05 ? ` · credit for cutting the deficit +${t.consolidation.toFixed(1)}` : ""}`,
+    g.economy.marketConfidence < 50 ? "  ⚠ Markets are nervous: below 50 the rate on new debt climbs steeply and a sovereign debt crisis can break out." : "",
+  ].filter(Boolean).join("\n");
   const sectors = SECTORS.map((k) => {
     const out = nationalSectorGdp(g, k);
     const employed = statesOf(g).reduce((s, st) => s + st.economy.sectors[k].employment * employedOf(st), 0);
@@ -93,8 +107,26 @@ export function renderNationalEconomy(g: GameState): string {
     return [k, money(out), pct((out / y) * 100), `${(employed / 1e6).toFixed(2)}M`, `$${Math.round(out / employed).toLocaleString("en-US")}`, pct(growth)];
   });
   return section("National economy: GDP by expenditure") + "\n" + table(["Component", "Annual", "Share"], rows) +
-    "\n\n" + table(["Indicator", "Value"], macro) +
+    "\n\n" + table(["Indicator", "Value"], macro) + "\n\n" + markets + "\n\n" + renderElectorate(g) +
     "\n\n" + table(["Sector", "Output", "Share", "Workers", "Output/worker", "Growth"], sectors);
+}
+
+/** The changing electorate: who lives in Veridia now against the opening, immigration and inequality. */
+export function renderElectorate(g: GameState): string {
+  const config = getScenario(g.scenarioId);
+  const weights = (pick: (s: State) => Record<string, number>) => {
+    const pop = statesOf(g).reduce((a, s) => a + s.economy.population, 0);
+    const out: Record<string, number> = {};
+    for (const s of statesOf(g)) for (const [k, v] of Object.entries(pick(s))) out[k] = (out[k] ?? 0) + (v * s.economy.population) / pop;
+    return out;
+  };
+  const now = weights((s) => s.demographics);
+  const opening = weights((s) => config.states.find((c) => c.id === s.id)?.demographics ?? {});
+  const rows = Object.keys(now).sort().map((k) => [k, pct((opening[k] ?? 0) * 100), pct((now[k] ?? 0) * 100), `${signed(((now[k] ?? 0) - (opening[k] ?? 0)) * 100, 1)}pp`]);
+  const first = g.history[0]?.indicators.inequality;
+  const ineq = inequalityIndex(g, config);
+  return `The electorate · net immigration ${pct(netMigration(g, g.turn), 2)} of the population a year · inequality index ${ineq.toFixed(1)}${first !== undefined ? ` (opening ${first.toFixed(1)})` : ""}\n` +
+    table(["Group", "Opening", "Now", "Change"], rows);
 }
 
 /** One state's economy: demand, sectors, budget headline and services. */

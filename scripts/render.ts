@@ -437,6 +437,7 @@ export function describeEvent(g: GameState, e: GameEvent): string {
       return `🗳  ${person(g, e.winnerId)} ${verdict} of the ${short(g, e.partyId)} (${shares})`;
     }
     case "leaderResigned": return `🚪 ${person(g, e.politicianId)} stands down as ${short(g, e.partyId)} leader (${e.reason}); ${person(g, e.interimId)} leads in the interim`;
+    case "creditRating": return `${e.detail.includes("upgraded") ? "📈" : "📉"} ${e.detail} (market confidence ${Math.round(e.confidence)})`;
     case "interest": return `${e.move === "endorsed" ? "📣" : "🤝"} ${e.detail}`;
     case "factionDeal": return `🤝 ${short(g, e.partyId)} and the ${g.parties[e.partyId]?.factions.find((f) => f.id === e.factionId)?.name ?? e.factionId}: ${e.detail}`;
     case "candidatesSelected": {

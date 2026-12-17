@@ -623,6 +623,10 @@ export interface NationalEconomy {
   priceLevel: number;
   /** Growth of foreign demand for Veridian exports, annualised %. */
   worldGrowth: number;
+  /** Bond-market confidence in the federation, 0..100 (economy/markets.ts). Sets the panic premium and the credit rating. */
+  marketConfidence: number;
+  /** The agencies' rating (economy/markets.ts `nextRating`): follows confidence with a margin, so it is kept. */
+  creditRating: string;
 }
 
 /** Budget flows of the last quarter, $ per quarter. */
@@ -966,6 +970,8 @@ export type GameEvent =
   | { kind: "stateElectionVerdict"; turn: number; stateId: StateId; partyId: PartyId; swing: number; detail: string }
   | { kind: "foreignPolitics"; turn: number; countryId: CountryId; change: ForeignChange; groupId: string; leader: string; detail: string; shares?: Record<string, number> }
   | { kind: "diplomacy"; turn: number; by: CountryId; target: CountryId; move: DiplomaticMove; detail: string }
+  /** Rating agencies changed Veridia's credit rating (economy/markets.ts). */
+  | { kind: "creditRating"; turn: number; from: string; to: string; confidence: number; detail: string }
   | { kind: "agreementUpdate"; turn: number; agreementId: string; status: AgreementChange; detail: string }
   | { kind: "ratificationVote"; turn: number; agreementId: string; result: VoteResult }
   | { kind: "worldDevelopment"; turn: number; change: WorldChange; countryIds: CountryId[]; refId: string; detail: string };
@@ -981,6 +987,12 @@ export interface IndicatorSnapshot {
   debtToGdp: number;
   /** Federal deficit of the quarter, annualised, fraction of GDP. */
   deficitToGdp: number;
+  /** The same before interest (economy/markets.ts). */
+  primaryDeficitToGdp: number;
+  /** Bond-market confidence, 0..100. */
+  marketConfidence: number;
+  /** Inequality index, 0..100 (demographics/inequality.ts). */
+  inequality: number;
   policyRate: number;
   federalApproval: number;
   nationalSupport: Record<PartyId, number>;
@@ -1019,7 +1031,7 @@ export interface InterestState {
   standing: Record<PartyId, number>;
 }
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;

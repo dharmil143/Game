@@ -65,10 +65,12 @@ src/simulation/
                    motions (confidence, opposition, inquiries), opposition scrutiny
     policies/      enacted policies: stages, phase-in, budget changes, expiry
     economy/       demand-side macro model and sectors (update.ts), tax bases,
-                   outlays and accounts (fiscal.ts), the finances phase (finances.ts)
+                   outlays and accounts (fiscal.ts), the finances phase (finances.ts),
+                   bond markets, confidence and the credit rating (markets.ts)
     federal-state/ equalisation, targeted grants (grants.ts), joint programmes
                    (programmes.ts), relations and challenges (relations.ts), NPC rules
-    demographics/  population
+    demographics/  population and the changing electorate (update.ts), the inequality index (inequality.ts)
+    goals/         objectives, legacy and the campaign score (Phase 5; derived, read by nothing in the engine)
     opinion/       demographic group responses (groups.ts), approval and vote intention
     services/      public services: capacity, quality, satisfaction
     events/        emergent events and crises: triggers, lifecycle and responses (crises.ts),
@@ -113,7 +115,7 @@ src/simulation/
    10. `interests`: organised interests judge the quarter's votes, sponsored bills, trade deals and sanctions;
        standings move towards their targets; factions tied to an interest share its verdict; endorsements are announced.
    11. `policyEffects`: enacted policies whose implementation quarter has come.
-   12. `economy`, `publicFinances`, `demographics`, `publicServices`.
+   12. `economy`, `publicFinances` (ending with the bond markets: confidence and rating), `demographics`, `publicServices`.
    13. `events`: new events emerge from this quarter's conditions.
    14. `partyPolitics`: leaders' visits land, politicians retire, leadership contests
        are decided (opened last quarter), resignations and challenges take effect,
@@ -628,6 +630,34 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   NPCs alike; an NPC courts the interest whose outcome is worth most if it is worth at least `npcCourtMin`.
 - **Schema 11** adds `GameState.interests`, `PartyLedger.interestDonations`, the `courtInterest` action and the `interest` event.
 
+## The long game: markets, the electorate and legacy (Phase 5)
+
+- **Bond markets (`economy/markets.ts`, stored `NationalEconomy.marketConfidence` and `creditRating`).** Confidence (0..100) moves
+  `c' = c + adjustment·(target − c) − political shocks + noise`, where
+  `target = base − debtWeight·max(0, debt/GDP − debtFree)·100 − deficitWeight·max(0, primary deficit/GDP − deficitFree)·100
+  − inflationWeight·max(0, π − inflationFree) − recessionWeight·max(0, −growth) − caretaker + consolidation credit`.
+  The deficit is judged before interest, and cutting it over a year earns credit (capped), so a government that consolidates is
+  rewarded before the debt falls. Shocks: a federal government falling on confidence, a defeated federal budget, a snap election.
+  Below `calm` the federal market rate gains a panic premium `panic·((calm − c)/calm)²`, passed to private rates at `spreadPassThrough`,
+  and the rate on rolled-over debt climbs below 50. The rating is read off `ratingFloors` with `ratingMargin` hysteresis, so it does not
+  flip-flop; every change is a `creditRating` event.
+- **Debt crisis.** The `debt-crisis` event is triggered by `marketStress = 50 − c`. It is `major`: major events are considered first
+  and may exceed the crisis caps by one, so a debt crisis is never crowded out. It resolves when confidence recovers to `calm − 5`.
+  NPC governments halve their deficit limit while markets are nervous (`npcNervous`) and scale emergency consolidation with the overshoot.
+- **The changing electorate (`demographics/update.ts`).** Each state's group mix drifts towards
+  `opening × exp(trend·years) × Π(linked sector shares / opening)^elasticity`, so retirees and professionals grow, farmers shrink and
+  groups follow the sectors that employ them. Net immigration (base plus the Skilled Migration and Border Security Acts) changes
+  population and brings in `migrantMix`. Parties whose voters grow gain through the appeal model.
+- **Inequality (`demographics/inequality.ts`, derived and recorded in `IndicatorSnapshot.inequality`).** Moves with unemployment,
+  welfare spending and the tax mix; groups that care about welfare lose satisfaction as it rises (`inequalityEffect`).
+- **Objectives and legacy (`goals/goals.ts`, derived).** A campaign lasts `campaignQuarters` (25 years; play may go on). National
+  parties are scored on being largest, taking power, a full term, a flagship act on their first priority, steering through a recession,
+  sound finances and state power; regional parties on their home state, kingmaking and a federal voice. Legacy adds up to `legacy`
+  points for the share of manifesto priorities with a live act the party sponsored. Every party is scored the same way (the CLI
+  shows the rivals' scoreboard), and nothing in the engine or the NPCs reads the score.
+- **Schema 12** adds `NationalEconomy.marketConfidence/creditRating`, the `creditRating` event and the
+  `primaryDeficitToGdp`/`marketConfidence`/`inequality` indicators. `checkInvariants` checks confidence and the rating.
+
 ## Key decisions (and alternatives considered)
 
 1. **Electoral system: proportional representation, D'Hondt.**
@@ -716,8 +746,8 @@ Each module's header comment gives its equations, and every coefficient is in
 
 ## Not simulated (by design, for now)
 
-Individual citizens (demographic groups are used instead), changes in group
-composition, financial markets and bond yields beyond a debt premium, exchange
+Individual citizens (demographic groups are used instead), financial markets beyond
+federal bond confidence, state bond markets, exchange
 rates and capital flows, military operations and alliances beyond relations, foreign domestic detail beyond
 political groups, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies, party splits and mergers,
 courts, the upper house, and AI-generated text. No LLM is involved

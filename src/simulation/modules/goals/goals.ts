@@ -1,0 +1,198 @@
+/**
+ * Objectives and legacy: what a party is playing for over a campaign of
+ * `PARAMS.goals.campaignQuarters` quarters. Everything here is derived from the record
+ * (elections, governments, acts, crises, indicators); nothing is stored, and nothing in
+ * the engine or the NPCs reads it. It scores play; it does not steer it.
+ *
+ * A national party's objectives:
+ *   largest party     win the most federal seats at an election
+ *   take power        lead a federal government formed during the campaign
+ *   full term         lead the federal government for fullTerm quarters in all
+ *   flagship          enact a federal act it sponsored in its first manifesto priority
+ *   recession         be in the federal government when a recession starts and still be when it ends
+ *   sound finances    lead the federal government for soundSpell quarters in a row and leave debt lower than it found it
+ *   state power       lead stateGovernments state governments at once, each formed during the campaign
+ * A regional party's: largest in its home assembly, lead its home state, a full term there,
+ * join the federal government (partner or support), win regionalSeats federal seats, a flagship act at home.
+ * Legacy: legacy points × the share of the manifesto's priorities with a live act the party sponsored.
+ * Score = achieved objectives' points + legacy, out of 100.
+ */
+import { PARAMS } from "../../config/parameters.js";
+import { must, sum } from "../../core/math.js";
+import { FEDERAL, type GameState, type JurisdictionId, type Party, type PartyId } from "../../model/types.js";
+import { prioritiesIn, statesOf } from "../../selectors.js";
+import { isLive } from "../policies/effects.js";
+
+const G = PARAMS.goals;
+const RECESSIONS = ["recession", "global-recession"];
+
+export interface Objective {
+  id: string;
+  title: string;
+  description: string;
+  points: number;
+  /** Quarter it was first achieved, or null. */
+  achievedTurn: number | null;
+  /** Progress towards it, for display (e.g. "9/16 quarters"). */
+  progress: string;
+}
+
+export interface Legacy {
+  objectives: Objective[];
+  /** Manifesto priorities with a live act the party sponsored, and the points they earn. */
+  delivered: string[];
+  priorities: string[];
+  legacyPoints: number;
+  score: number;
+  rating: string;
+  quartersLeft: number;
+}
+
+/** Quarters a party led a jurisdiction's government, from the record (each quarter it was the active lead). */
+function ledQuarters(game: GameState, partyId: PartyId, j: JurisdictionId, formedInPlay = false): Array<[number, number]> {
+  return game.governmentHistory
+    .filter((g) => g.jurisdictionId === j && g.leadPartyId === partyId && (!formedInPlay || g.formedTurn > 0))
+    .map((g) => [Math.max(1, g.formedTurn), g.endedTurn ?? game.turn + 1] as [number, number])
+    .filter(([a, b]) => b > a);
+}
+
+const total = (spans: ReadonlyArray<[number, number]>) => sum(spans.map(([a, b]) => b - a));
+
+/** The quarter a running total of led quarters reaches n, or null. */
+function reachedAfter(spans: ReadonlyArray<[number, number]>, n: number): number | null {
+  let acc = 0;
+  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) {
+    if (acc + (b - a) >= n) return a + (n - acc) - 1;
+    acc += b - a;
+  }
+  return null;
+}
+
+function inGovernmentAt(game: GameState, partyId: PartyId, j: JurisdictionId, turn: number): boolean {
+  return game.governmentHistory.some((g) => g.jurisdictionId === j && g.partyIds.includes(partyId) && g.formedTurn <= turn && (g.endedTurn ?? Infinity) > turn);
+}
+
+function largestAt(game: GameState, partyId: PartyId, j: JurisdictionId): number | null {
+  for (const e of game.elections) {
+    if (e.jurisdictionId !== j || e.turn === 0) continue;
+    const mine = e.seats[partyId] ?? 0;
+    if (mine > 0 && Object.entries(e.seats).every(([p, s]) => p === partyId || s < mine)) return e.turn;
+  }
+  return null;
+}
+
+function tookPower(game: GameState, partyId: PartyId, j: JurisdictionId): number | null {
+  const g = game.governmentHistory.filter((x) => x.jurisdictionId === j && x.leadPartyId === partyId && x.formedTurn > 0).sort((a, b) => a.formedTurn - b.formedTurn)[0];
+  return g?.formedTurn ?? null;
+}
+
+/** A sponsored act in the given area enacted during the campaign in the jurisdiction: its enactment quarter. */
+function flagship(game: GameState, partyId: PartyId, j: JurisdictionId, area: string | undefined): number | null {
+  if (!area) return null;
+  const acts = game.policies.filter((p) => p.jurisdictionId === j && p.area === area && p.enactedTurn > 0 && game.bills[p.billId]?.sponsorPartyId === partyId && game.bills[p.billId]?.kind !== "budget");
+  return acts.length ? Math.min(...acts.map((p) => p.enactedTurn)) : null;
+}
+
+function survivedRecession(game: GameState, partyId: PartyId): number | null {
+  for (const c of game.crises) {
+    if (!RECESSIONS.includes(c.definitionId) || c.resolvedTurn === null) continue;
+    if (inGovernmentAt(game, partyId, FEDERAL, c.startTurn) && inGovernmentAt(game, partyId, FEDERAL, c.resolvedTurn)) return c.resolvedTurn;
+  }
+  return null;
+}
+
+function debtAt(game: GameState, turn: number): number {
+  return game.history[Math.min(turn, game.history.length - 1)]?.indicators.debtToGdp ?? 0;
+}
+
+function soundFinances(game: GameState, partyId: PartyId): number | null {
+  for (const [a, b] of ledQuarters(game, partyId, FEDERAL)) {
+    if (b - a < G.soundSpell) continue;
+    const end = Math.min(b, game.turn);
+    if (debtAt(game, end) < debtAt(game, Math.max(0, a - 1))) return end;
+  }
+  return null;
+}
+
+/** Most state governments the party led at once, and the first quarter it led `n`. */
+function statePower(game: GameState, partyId: PartyId, n: number): { most: number; turn: number | null } {
+  const spans = statesOf(game).flatMap((s) => ledQuarters(game, partyId, s.id, true));
+  let most = 0;
+  let turn: number | null = null;
+  for (let t = 1; t <= game.turn; t++) {
+    const k = spans.filter(([a, b]) => a <= t && t < b).length;
+    most = Math.max(most, k);
+    if (turn === null && k >= n) turn = t;
+  }
+  return { most, turn };
+}
+
+function joinedFederal(game: GameState, partyId: PartyId): number | null {
+  const g = game.governmentHistory.filter((x) => x.jurisdictionId === FEDERAL && x.formedTurn > 0 && (x.partyIds.includes(partyId) || x.supportPartyIds.includes(partyId))).sort((a, b) => a.formedTurn - b.formedTurn)[0];
+  return g?.formedTurn ?? null;
+}
+
+function federalSeats(game: GameState, partyId: PartyId, n: number): number | null {
+  return game.elections.find((e) => e.jurisdictionId === FEDERAL && e.turn > 0 && (e.seats[partyId] ?? 0) >= n)?.turn ?? null;
+}
+
+const objective = (id: string, title: string, description: string, points: number, achievedTurn: number | null, progress = ""): Objective =>
+  ({ id, title, description, points, achievedTurn, progress });
+
+export function objectivesOf(game: GameState, party: Party): Objective[] {
+  const P = G.points;
+  if (party.scope === "regional" && party.homeStateId) {
+    const home = party.homeStateId;
+    const spans = ledQuarters(game, party.id, home);
+    const name = must(game.states, home).name;
+    return [
+      objective("home-largest", `Largest in ${name}`, `Win the most seats in the ${name} assembly at an election.`, P.largest, largestAt(game, party.id, home)),
+      objective("home-government", `Govern ${name}`, `Lead a ${name} government formed during the campaign.`, P.power, tookPower(game, party.id, home)),
+      objective("home-term", `A full term in ${name}`, `Lead the ${name} government for ${G.fullTerm} quarters in all.`, P.term, reachedAfter(spans, G.fullTerm), `${total(spans)}/${G.fullTerm} quarters`),
+      objective("kingmaker", "Kingmaker", "Join a federal government, as a partner or a support party.", P.term, joinedFederal(game, party.id)),
+      objective("federal-seats", "A federal voice", `Win ${G.regionalSeats} federal seats at an election.`, P.recession, federalSeats(game, party.id, G.regionalSeats),
+        `${party.contestsFederalElections ? game.federal.parliament.seats[party.id] ?? 0 : 0}/${G.regionalSeats} seats now`),
+      objective("flagship", "Flagship reform", `Enact an act you sponsored on your first priority in ${name} (${prioritiesIn(game, party.id, home)[0] ?? "none"}).`, P.flagship,
+        flagship(game, party.id, home, prioritiesIn(game, party.id, home)[0])),
+    ];
+  }
+  const spans = ledQuarters(game, party.id, FEDERAL);
+  const states = statePower(game, party.id, G.stateGovernments);
+  return [
+    objective("largest", "Largest party", "Win the most federal seats at an election.", P.largest, largestAt(game, party.id, FEDERAL)),
+    objective("power", "Take power", "Lead a federal government formed during the campaign.", P.power, tookPower(game, party.id, FEDERAL)),
+    objective("term", "A full term", `Lead the federal government for ${G.fullTerm} quarters in all.`, P.term, reachedAfter(spans, G.fullTerm), `${total(spans)}/${G.fullTerm} quarters`),
+    objective("flagship", "Flagship reform", `Enact a federal act you sponsored on your first priority (${party.manifesto.priorities[0] ?? "none"}).`, P.flagship,
+      flagship(game, party.id, FEDERAL, party.manifesto.priorities[0])),
+    objective("recession", "Steady hands", "Be in the federal government when a recession (domestic or global) starts, and still be there when it ends.", P.recession, survivedRecession(game, party.id)),
+    objective("finances", "Sound finances", `Lead the federal government for ${G.soundSpell} quarters in a row and leave debt lower than you found it.`, P.finances, soundFinances(game, party.id)),
+    objective("states", "State power", `Lead ${G.stateGovernments} state governments at once, each formed during the campaign.`, P.states, states.turn, `best ${states.most}/${G.stateGovernments}`),
+  ];
+}
+
+/** Manifesto priorities with a live act the party sponsored, in any legislature. */
+function deliveredPriorities(game: GameState, party: Party): string[] {
+  const live = game.policies.filter((p) => isLive(p, game.turn) && game.bills[p.billId]?.sponsorPartyId === party.id && game.bills[p.billId]?.kind !== "budget");
+  return party.manifesto.priorities.filter((a) => live.some((p) => p.area === a));
+}
+
+export function ratingFor(score: number): string {
+  const i = G.ratingFloors.findIndex((floor) => score >= floor);
+  return G.ratings[i === -1 ? G.ratings.length - 1 : i]!;
+}
+
+/** A party's objectives, legacy and score now. */
+export function legacyOf(game: GameState, partyId: PartyId): Legacy {
+  const party = must(game.parties, partyId);
+  const objectives = objectivesOf(game, party);
+  const delivered = deliveredPriorities(game, party);
+  const priorities = [...party.manifesto.priorities];
+  const legacyPoints = priorities.length ? G.legacy * delivered.length / priorities.length : 0;
+  const score = Math.round(sum(objectives.map((o) => (o.achievedTurn !== null ? o.points : 0))) + legacyPoints);
+  return { objectives, delivered, priorities, legacyPoints, score, rating: ratingFor(score), quartersLeft: Math.max(0, G.campaignQuarters - game.turn) };
+}
+
+/** Whether the campaign has run its course (play may continue). */
+export function campaignOver(game: GameState): boolean {
+  return game.turn >= G.campaignQuarters;
+}

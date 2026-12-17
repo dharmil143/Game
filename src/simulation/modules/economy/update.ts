@@ -6,7 +6,7 @@
  *   target = r* + π + 0.5(π − π*) + 0.5(u* − u);   i' = ρ·i + (1 − ρ)·target
  * World demand:  w = trade-weighted growth of foreign demand, set by the world phase (international/economy.ts)
  *
- * Per state, with real rate gap ρ = (i' − π) − r*, output gap gap = Y/Y* − 1,
+ * Per state, with real rate gap ρ = (i' − π) − r* + spreadPassThrough·panic premium (economy/markets.ts), output gap gap = Y/Y* − 1,
  * and impulses from enacted policies (policies/effects.ts) and running crises (events/crises.ts):
  *
  * Potential (supply side):
@@ -51,17 +51,13 @@ import { policyImpulse, type PolicyImpulse } from "../policies/effects.js";
 import { crisisImpulse, withCrises } from "../events/crises.js";
 import { fiscalChange, governmentPurchases, plannedGdp, plannedNationalGdp } from "./fiscal.js";
 import { importAccessGrowth, worldImpulse, worldInflation } from "../international/economy.js";
+import { panicPremium } from "./markets.js";
 
 const E = PARAMS.economy;
 const D = PARAMS.demand;
 
 export function targetPolicyRate(inflation: number, unemployment: number): number {
   return Math.max(0, E.neutralRealRate + inflation + 0.5 * (inflation - E.inflationTarget) + 0.5 * (E.nairu - unemployment));
-}
-
-/** Market rate at which new federal debt is financed, including a risk premium. */
-export function federalMarketRate(policyRate: number, debtToGdp: number): number {
-  return policyRate + Math.max(0, debtToGdp - 0.6) * 10 * E.riskPremiumPer10pp;
 }
 
 export function stateInterestRate(federalEffectiveRate: number): number {
@@ -236,7 +232,9 @@ export function updateEconomy(ctx: TurnContext): void {
   next.economy.policyRate =
     E.rateSmoothing * prev.economy.policyRate + (1 - E.rateSmoothing) * targetPolicyRate(prev.economy.inflation, uPrev);
   // Foreign demand growth (economy.worldGrowth) was set by the world phase (international/economy.ts).
-  const rateGap = next.economy.policyRate - prev.economy.inflation - E.neutralRealRate;
+  // Private borrowers pay part of the bond market's panic premium (economy/markets.ts).
+  const rateGap = next.economy.policyRate - prev.economy.inflation - E.neutralRealRate +
+    PARAMS.markets.spreadPassThrough * panicPremium(prev.economy.marketConfidence);
 
   const weights = gdpWeights(prev);
   const meanStructural = meanStructuralGrowth(prev, config);

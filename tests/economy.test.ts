@@ -187,6 +187,7 @@ describe("demographic responses", () => {
     growth: 2.5, unemploymentChange: 0, inflation: 0, householdTax: 0, corporateTax: 0, welfare: 0, investmentGap: 0,
     satisfactionChange: { health: 0, education: 0, infrastructure: 0, safety: 0, housing: 0, environment: 0 },
     sectorGap: { agriculture: 0, manufacturing: 0, technology: 0, construction: 0, services: 0, energy: 0 },
+    inequalityChange: 0,
   };
   const response = (id: string, c: Partial<Conditions>) => groupResponse(group(id), { ...neutral, ...c }) - groupResponse(group(id), neutral);
 
