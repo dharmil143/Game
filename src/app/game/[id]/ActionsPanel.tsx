@@ -15,7 +15,7 @@ import { useQueue } from "./QueueContext";
 type Value = string | number | boolean | null;
 
 /** A copy of the action with one (possibly nested, "a.b") field set. */
-function withField(action: Action, field: string, value: Value): Action {
+export function withField(action: Action, field: string, value: Value): Action {
   const copy = structuredClone(action) as unknown as Record<string, unknown>;
   const path = field.split(".");
   let target = copy;
@@ -24,13 +24,21 @@ function withField(action: Action, field: string, value: Value): Action {
   return copy as unknown as Action;
 }
 
-function fieldOf(action: Action, field: string): Value {
+export function fieldOf(action: Action, field: string): Value {
   let v: unknown = action;
   for (const key of field.split(".")) v = (v as Record<string, unknown> | undefined)?.[key];
   return v as Value;
 }
 
-const unitText = (unit: string, v: number) => (unit === "$" ? `$${Math.round(v).toLocaleString("en-US")}` : unit === "share" ? `${Math.round(v * 100)}%` : `${v} ${unit}`);
+/** Where each composed part can be edited in full. */
+const EDITORS: Record<string, string> = {
+  terms: "Rework them at the coalition table.",
+  package: "Adjust the totals and focus here, or use the package editor on the Budgets screen.",
+  appointments: "Pick each spokesperson on the Opposition screen.",
+  orders: "This screen submits them as drafted.",
+};
+
+export const unitText = (unit: string, v: number) => (unit === "$" ? `$${Math.round(v).toLocaleString("en-US")}` : unit === "share" ? `${Math.round(v * 100)}%` : `${v} ${unit}`);
 
 export function ActionsPanel({ gameId, categories, initialCategory = null }: { gameId: string; categories: CategoryView[]; initialCategory?: string | null }) {
   const [category, setCategory] = useState(categories.find((c) => c.category === initialCategory)?.category ?? categories[0]?.category ?? null);
@@ -199,7 +207,7 @@ function GroupRow({ gameId, options, onQueue }: { gameId: string; options: Optio
             <span>{option.cost === 0 ? "Uses no action slot" : `Uses ${option.cost} action slot${option.cost > 1 ? "s" : ""}`}</span>
             <span>{option.timing}</span>
           </div>
-          {option.editable && <p className="note">The engine drafts the {option.editable}; this screen submits them as drafted (editing them here is not built yet).</p>}
+          {option.editable && EDITORS[option.editable] && <p className="note">The engine drafts the {option.editable}. {EDITORS[option.editable]}</p>}
         </div>
         <div className="form-row" style={{ flexWrap: "nowrap" }}>
           <button type="button" className="secondary small" onClick={() => { setEditing((e) => !e); if (!prediction) predict(); }}>
@@ -240,7 +248,7 @@ function GroupRow({ gameId, options, onQueue }: { gameId: string; options: Optio
   );
 }
 
-function Prediction({ result, busy }: { result: PredictionResult | null; busy: boolean }) {
+export function Prediction({ result, busy }: { result: PredictionResult | null; busy: boolean }) {
   if (busy) return <p className="muted small">Asking the engine…</p>;
   if (!result) return null;
   if (result.error || !result.prediction) return <p className="error small">{result.error}</p>;

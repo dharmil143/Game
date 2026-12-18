@@ -45,7 +45,11 @@ import { draftProgramme, programmeStance } from "../federal-state/programmes.js"
 import { challengeImpact } from "../federal-state/relations.js";
 import { actImpact, actOf, agreementVerdicts, ratificationVote, draftAgreement } from "../international/diplomacy.js";
 import { courtOutcome } from "../interests/interests.js";
-import { campaignShift, priorityApproval } from "../opinion/update.js";
+import { campaignFit, campaignReach, campaignShift, priorityApproval } from "../opinion/update.js";
+import { expansionProspect, nationalStrain } from "../parties/expansion.js";
+import { withdrawalCost } from "../parliament/withdrawal.js";
+import { droppedCost } from "../government/reshuffle.js";
+import { findDemand } from "../coalition/demands.js";
 import { amendedBill, amendmentStance, createBill, createBudgetBill, createRepealBill, responsibleMinister } from "../parliament/bills.js";
 import { billVote } from "../parliament/legislation.js";
 import { motionId, motionVote } from "../parliament/motions.js";
@@ -87,14 +91,17 @@ export type EffectMeasure =
   | "relations" // relations with a country (target: country id)
   | "trust" // trust with a country (target: country id)
   | "talks" // progress of talks with a country
-  | "dispute"; // how much a running dispute with a country eases
+  | "dispute" // how much a running dispute with a country eases
+  | "members" // party members gained (target: state id)
+  | "partnerMood" // a coalition partner's satisfaction, points (target: party id)
+  | "fit"; // how well a campaign's message fits the state (1 = a general campaign; reach scales by it)
 
 export interface PredictedEffect {
   measure: EffectMeasure;
   /** Whose: a state, jurisdiction, faction, interest, politician or country id; null for the acting party itself. */
   target: string | null;
   value: number;
-  unit: "log-odds" | "points" | "$" | "$ a year" | "pp of GDP" | "share" | "index";
+  unit: "log-odds" | "points" | "$" | "$ a year" | "pp of GDP" | "share" | "index" | "count";
   /** "now": this quarter; "next": next quarter; "perQuarter": each quarter while it lasts; "eventual": once voters catch up. */
   when: "now" | "next" | "perQuarter" | "eventual";
 }
@@ -362,8 +369,13 @@ function predictParts(game: GameState, a: Action): Parts {
       // On top of the standing plan in that state this quarter: the marginal effect of the extra dollars.
       const plan = party.standingOrders.campaign;
       const standing = plan ? plannedCampaigns(game, party, plan, [a]).filter((x) => x.type === "campaign" && x.stateId === a.stateId).reduce((s, x) => s + (x.type === "campaign" ? x.amount : 0), 0) : 0;
-      const gain = campaignShift(game, a.partyId, a.stateId, standing + a.amount) - campaignShift(game, a.partyId, a.stateId, standing);
-      return { ...NONE, certainty: "estimate", effects: [effect("cash", null, -a.amount, "$", "now"), effect("support", a.stateId, gain, "log-odds", "now")] };
+      const fit = campaignFit(game, groups, a.partyId, a.stateId, a.focus).fit;
+      const reach = campaignReach(game, groups, a.partyId, a.stateId, a.amount, a.focus);
+      const gain = campaignShift(game, a.partyId, a.stateId, standing + reach) - campaignShift(game, a.partyId, a.stateId, standing);
+      return {
+        ...NONE, certainty: "estimate",
+        effects: [effect("cash", null, -a.amount, "$", "now"), effect("support", a.stateId, gain, "log-odds", "now"), ...(a.focus?.area || a.focus?.groupId ? [effect("fit", a.stateId, fit, "index", "now")] : [])],
+      };
     }
     case "setStandingOrders": {
       // In force from next quarter; predicted on this quarter's state.
@@ -434,6 +446,34 @@ function predictParts(game: GameState, a: Action): Parts {
     }
     case "appointOfficial":
       return NONE;
+    case "establishBranch": {
+      const p = expansionProspect(game, a.partyId, a.stateId);
+      return {
+        ...NONE, certainty: "estimate",
+        effects: [effect("cash", null, -p.cost, "$", "now"), effect("support", a.stateId, p.openingShare, "share", "now"), effect("members", a.stateId, p.members, "count", "now")],
+      };
+    }
+    case "goNational":
+      return { ...NONE, certainty: "exact", effects: [effect("credibility", null, PARAMS.expansion.credibilityGain, "points", "now"), ...moods(nationalStrain(party), "now")] };
+    case "withdrawBill":
+      return { ...NONE, certainty: "exact", effects: [effect("credibility", null, -withdrawalCost(game, a.billId), "points", "now")] };
+    case "appointMinister": {
+      const post = governmentOf(game, a.jurisdictionId)?.cabinet.find((c) => c.portfolio === a.portfolio);
+      const dropped = post?.politicianId;
+      const keepsPost = governmentOf(game, a.jurisdictionId)?.cabinet.some((c) => c.politicianId === dropped && c.portfolio !== a.portfolio) ?? false;
+      if (!dropped || keepsPost) return { ...NONE, certainty: "exact" };
+      const cost = droppedCost(game, dropped);
+      const faction = game.politicians[dropped]?.factionId;
+      return {
+        ...NONE, certainty: "exact",
+        effects: [...(cost.credibility ? [effect("credibility", null, -cost.credibility, "points", "now")] : []), ...(faction && cost.faction ? [effect("factionMood", faction, -cost.faction, "points", "now")] : [])],
+      };
+    }
+    case "answerDemand": {
+      const d = findDemand(game, a.jurisdictionId, a.demandId);
+      if (!d) return NONE;
+      return { ...NONE, certainty: "exact", effects: [effect("partnerMood", d.partyId, a.accept ? PARAMS.demands.acceptedBoost : -PARAMS.demands.refusedCost, "points", "next")] };
+    }
   }
 }
 

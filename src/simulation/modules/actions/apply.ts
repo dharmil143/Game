@@ -15,6 +15,10 @@ import { applySelection, slateOutcome } from "../parties/candidates.js";
 import { organizeCost } from "../parties/organizing.js";
 import { droppedBy, emphasisedPriorities, factionReaction, flipCost, movedIdeology, type PositionMove } from "../parties/positioning.js";
 import { clamp } from "../../core/math.js";
+import { campaignReach } from "../opinion/update.js";
+import { appointMinister } from "../government/reshuffle.js";
+import { withdrawBill } from "../parliament/withdrawal.js";
+import { branchCost } from "../parties/expansion.js";
 
 /**
  * Apply validated actions to `next`. Effects are computed from the previous
@@ -45,6 +49,8 @@ export function applyAction(ctx: TurnContext, action: Action): void {
       ledgerOf(ctx, action.partyId).campaigns += action.amount;
       const byParty = (ctx.effects.campaignSpend[action.stateId] ??= {});
       byParty[action.partyId] = (byParty[action.partyId] ?? 0) + action.amount;
+      const reach = (ctx.effects.campaignReach[action.stateId] ??= {});
+      reach[action.partyId] = (reach[action.partyId] ?? 0) + campaignReach(prev as GameState, ctx.config.groups, action.partyId, action.stateId, action.amount, action.focus);
       return;
     }
     case "fundraise": {
@@ -144,6 +150,19 @@ export function applyAction(ctx: TurnContext, action: Action): void {
       must(next.parties, action.partyId).shadowCabinets[action.jurisdictionId] =
         action.appointments ?? defaultShadowCabinet(next, action.partyId, action.jurisdictionId);
       return;
+    case "appointMinister":
+      appointMinister(ctx, action.partyId, action.jurisdictionId, action.portfolio, action.politicianId);
+      return;
+    case "withdrawBill":
+      withdrawBill(ctx, action.partyId, action.billId);
+      return;
+    case "establishBranch": {
+      // Paid now from national funds; the branch opens in the expansion phase (parties/expansion.ts).
+      const cost = branchCost(prev as GameState, action.stateId);
+      spendInState(must(next.parties, action.partyId), null, cost);
+      ledgerOf(ctx, action.partyId).organising += cost;
+      return;
+    }
     // Formation, coalition changes, legislation, motions and scrutiny are
     // processed by the parliament phases, which read ctx.accepted.
     default:

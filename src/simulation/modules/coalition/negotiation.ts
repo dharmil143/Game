@@ -50,12 +50,8 @@ import { allowedPriorities, ministerPool, MAX_PRIORITIES, portfolioCount, prefer
 
 const N = PARAMS.negotiation;
 
-export type Demand =
-  | { kind: "headOfGovernment" }
-  | { kind: "portfolio" }
-  | { kind: "priority"; area: PolicyArea }
-  | { kind: "budget"; spendingChange: number; taxChange: number }
-  | { kind: "concession"; area: PolicyArea };
+export type { Demand } from "../../model/types.js";
+import type { Demand } from "../../model/types.js";
 
 export interface Assessment {
   partyId: PartyId;

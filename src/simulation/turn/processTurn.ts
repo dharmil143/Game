@@ -6,7 +6,7 @@
  *  3. Generate NPC government decisions         } snapshot only
  *     All actions are validated together and the immediate ones applied.
  *  4. Parliament: government formation; coalition renegotiations and
- *     withdrawals; motions (confidence, no confidence, opposition, inquiries);
+ *     withdrawals and answers to partners' demands (raised after satisfaction, coalition/demands.ts); motions (confidence, no confidence, opposition, inquiries);
  *     bills (debate, amendments, votes); new business; scrutiny.
  *  5. Enacted policies reaching implementation make their budget changes;
  *     running policies feed the economy and services (policies/effects.ts).
@@ -25,6 +25,7 @@
  *     Organised interests then judge the quarter's votes, deals and sanctions (modules/interests/).
  * 10. Hold scheduled (or snap) elections; formation opens for the next quarter.
  *     A state election's swing has national consequences (elections/consequences.ts).
+ *     Branches opened this quarter open, and parties that turned national do so (parties/expansion.ts).
  * 11. Record history.
  *
  * `processTurn` is pure: it never mutates (or freezes) its input and returns a new state. The new state shares the
@@ -60,6 +61,8 @@ import { triggerEvents } from "../modules/events/triggers.js";
 import { processProgrammes } from "../modules/federal-state/programmes.js";
 import { processChallenges, updateRelations } from "../modules/federal-state/relations.js";
 import { processPartyPolitics, recordCareers } from "../modules/parties/internal.js";
+import { processDemandAnswers, processPartnerDemands } from "../modules/coalition/demands.js";
+import { processExpansion } from "../modules/parties/expansion.js";
 import { processWorld } from "../modules/international/phase.js";
 import { updateInterests } from "../modules/interests/interests.js";
 import { indicatorSnapshot, partiesOf } from "../selectors.js";
@@ -73,7 +76,7 @@ export interface Phase {
 /** Simulation phases after actions are applied, in order. New systems slot in here. */
 export const PHASES: readonly Phase[] = [
   { name: "formation", run: processFormation },
-  { name: "coalitionChanges", run: processCoalitionChanges },
+  { name: "coalitionChanges", run: (ctx) => { processDemandAnswers(ctx); processCoalitionChanges(ctx); } },
   { name: "motions", run: processMotions },
   { name: "legislation", run: processBills },
   { name: "newBusiness", run: (ctx) => { introduceBills(ctx); tableMotions(ctx); } },
@@ -92,8 +95,9 @@ export const PHASES: readonly Phase[] = [
   { name: "approval", run: updateApproval },
   { name: "voteIntention", run: updateSupport },
   { name: "partyOrganizations", run: updatePartyOrganizations },
-  { name: "coalitionSatisfaction", run: updateSatisfaction },
+  { name: "coalitionSatisfaction", run: (ctx) => { updateSatisfaction(ctx); processPartnerDemands(ctx); } },
   { name: "elections", run: runScheduledElections },
+  { name: "expansion", run: processExpansion },
   { name: "careers", run: recordCareers },
 ];
 

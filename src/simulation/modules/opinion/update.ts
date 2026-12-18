@@ -48,7 +48,8 @@
 import { PARAMS } from "../../config/parameters.js";
 import type { DemographicGroup } from "../../config/schema.js";
 import { clamp, must, normalize, shiftShares, sortedKeys, sum } from "../../core/math.js";
-import type { GameState, Government, PartyId, PolicyArea, State } from "../../model/types.js";
+import type { CampaignFocus, GameState, Government, PartyId, PolicyArea, State } from "../../model/types.js";
+import { ideologyDistance } from "../../core/ideology.js";
 import { organizationFactor } from "../parties/branches.js";
 import { partyUnity } from "../parties/factions.js";
 
@@ -62,7 +63,7 @@ export function messageFactor(game: GameState, partyId: string): number {
 }
 import { areaSalience, nationalDemographics, populationWeights, statesOf } from "../../selectors.js";
 import { stateGroupResponses } from "./groups.js";
-import { appealShift } from "./appeal.js";
+import { appealShift, brandOf, issuesIn } from "./appeal.js";
 import { PORTFOLIO_AREAS } from "../../config/powers.js";
 import { areaPerformance } from "../parliament/opposition.js";
 import { endorsementShift } from "../interests/interests.js";
@@ -217,7 +218,7 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
   const before = must(ctx.prev.states, state.id);
   const fedChange = ctx.next.federal.approval - ctx.prev.federal.approval;
   const stateChange = state.approval - before.approval;
-  const spend = ctx.effects.campaignSpend[state.id] ?? {};
+  const spend = ctx.effects.campaignReach[state.id] ?? {};
   const parliamentary = ctx.effects.supportDelta[state.id] ?? {};
 
   const shift = appealShift(ctx.prev as GameState, ctx.config.groups, state.id);
@@ -257,4 +258,56 @@ function updateStateSupport(ctx: TurnContext, state: State): void {
 
 export function updateSupport(ctx: TurnContext): void {
   for (const state of statesOf(ctx.next)) updateStateSupport(ctx, state);
+}
+
+export interface CampaignFitParts {
+  fit: number;
+  /** Area fit and group fit before clamping (1 when not focused). */
+  area: number;
+  group: number;
+}
+
+/**
+ * How well a campaign's message fits a state's voters (PARAMS.campaignFocus). A general campaign fits 1.
+ *   area fit  = 1 + area × (relative salience × belief − 1)
+ *               relative salience: the area's weight in the state's groups' priorities × the number of areas they
+ *               name (1 = an average issue); belief: 1 for the party's brand, borrowedIssue for its manifesto or
+ *               state priorities, unbelieved otherwise
+ *   group fit = 1 + group × (group's share of residents × number of groups − 1) × closeness
+ *               closeness = max(0, 1 − distance(group, party's perceived position) / 2)
+ *   fit       = clamp(area fit × group fit, min, max)
+ * A campaign's reach is dollars × fit² (campaignShift grows with the square root of dollars, so its effect scales by fit).
+ */
+export function campaignFit(game: GameState, groups: readonly DemographicGroup[], partyId: PartyId, stateId: string, focus: CampaignFocus | undefined): CampaignFitParts {
+  if (!focus || (!focus.area && !focus.groupId)) return { fit: 1, area: 1, group: 1 };
+  const F = PARAMS.campaignFocus;
+  const party = must(game.parties, partyId);
+  const demo = must(game.states, stateId).demographics;
+  let area = 1;
+  if (focus.area) {
+    const weights: Partial<Record<PolicyArea, number>> = {};
+    for (const g of groups) {
+      const total = sum(Object.values(g.priorities).map((w) => w ?? 0));
+      if (total <= 0) continue;
+      for (const a of Object.keys(g.priorities).sort() as PolicyArea[]) weights[a] = (weights[a] ?? 0) + (demo[g.id] ?? 0) * (g.priorities[a] ?? 0) / total;
+    }
+    const named = Object.keys(weights).length;
+    const relative = named > 0 ? (weights[focus.area] ?? 0) * named : 0;
+    const belief = brandOf(party).includes(focus.area) ? 1 : issuesIn(game, partyId, stateId).includes(focus.area) ? PARAMS.appeal.borrowedIssue : F.unbelieved;
+    area = 1 + F.area * (relative * belief - 1);
+  }
+  let group = 1;
+  if (focus.groupId) {
+    const g = groups.find((x) => x.id === focus.groupId);
+    if (g) {
+      const closeness = Math.max(0, 1 - ideologyDistance(g.ideology, party.perceived) / 2);
+      group = 1 + F.group * ((demo[g.id] ?? 0) * groups.length - 1) * closeness;
+    }
+  }
+  return { fit: clamp(area * group, F.min, F.max), area, group };
+}
+
+/** Effective campaign dollars (dollars × fit²). */
+export function campaignReach(game: GameState, groups: readonly DemographicGroup[], partyId: PartyId, stateId: string, dollars: number, focus: CampaignFocus | undefined): number {
+  return dollars * campaignFit(game, groups, partyId, stateId, focus).fit ** 2;
 }

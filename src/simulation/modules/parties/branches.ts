@@ -29,7 +29,7 @@ import { canActOn } from "../../config/powers.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
 import { POLICY_AREAS, type GameState, type Initiative, type Party, type PartyBranch, type PartyId, type PolicyArea, type StateId } from "../../model/types.js";
-import { areaSalience, contestsState, statesOf } from "../../selectors.js";
+import { areaSalience, foundingState, statesOf } from "../../selectors.js";
 import { addSupport, type TurnContext } from "../../turn/context.js";
 import { ledgerOf } from "./finance.js";
 import { leadershipApproval, partyUnity } from "./factions.js";
@@ -55,7 +55,7 @@ export function volunteers(branch: PartyBranch): number {
   return branch.members * (0.5 + branch.memberSatisfaction / 100);
 }
 
-function organizationTarget(game: GameState, branch: PartyBranch, stateId: StateId): number {
+export function organizationTarget(game: GameState, branch: PartyBranch, stateId: StateId): number {
   const population = must(game.states, stateId).economy.population;
   return S.organizationBase + S.organizationRange * Math.tanh(volunteers(branch) / (population * S.organizationMemberScale));
 }
@@ -66,7 +66,7 @@ function organizationTarget(game: GameState, branch: PartyBranch, stateId: State
  */
 export function initialBranches(game: GameState, config: ScenarioConfig, party: Party, members: number): Record<StateId, PartyBranch> {
   const out: Record<StateId, PartyBranch> = {};
-  const contested = statesOf(game).filter((s) => contestsState(party, s.id));
+  const contested = statesOf(game).filter((s) => foundingState(party, s.id));
   const weight = (s: (typeof contested)[number]) => (s.support[party.id] ?? 0) * s.economy.population;
   const total = contested.reduce((a, s) => a + weight(s), 0);
   for (const s of contested) {

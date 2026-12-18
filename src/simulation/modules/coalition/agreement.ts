@@ -49,7 +49,9 @@ export function ministerPool(game: GameState, partyId: PartyId, jurisdictionId: 
     cache = new Map();
     poolCache.set(game.politicians, cache);
   }
-  const key = `${partyId}|${jurisdictionId}`;
+  // Officials are part of the key: appointing one changes the pool without replacing the politicians record.
+  const officials = Object.values(game.parties[partyId]?.officials ?? {}).filter(Boolean).sort().join(",");
+  const key = `${partyId}|${jurisdictionId}|${officials}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const pool = computePool(game, partyId, jurisdictionId);
@@ -58,10 +60,12 @@ export function ministerPool(game: GameState, partyId: PartyId, jurisdictionId: 
 }
 
 function computePool(game: GameState, partyId: PartyId, jurisdictionId: JurisdictionId): Politician[] {
+  // Party officials (chair, treasurer, ...) cannot also be ministers (invariants: roles).
+  const officials = new Set(Object.values(game.parties[partyId]?.officials ?? {}).filter((id): id is string => !!id));
   return sortedKeys(game.politicians)
     .map((id) => must(game.politicians, id))
     .filter((p) =>
-      p.partyId === partyId && p.retiredTurn === null &&
+      p.partyId === partyId && p.retiredTurn === null && !officials.has(p.id) &&
       (jurisdictionId === FEDERAL ? p.level === "federal" : p.level === "state" && p.homeStateId === jurisdictionId),
     )
     .sort((a, b) => standing(b) - standing(a) || (a.id < b.id ? -1 : 1));

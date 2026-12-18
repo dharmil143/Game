@@ -973,4 +973,97 @@ export const PARAMS = {
     branchWindow: 4,
     branchReserve: 50_000,
   },
+  /** Opening branches in new states and turning national (parties/expansion.ts). */
+  expansion: {
+    /** Cost of opening a branch: base + per resident, $. */
+    branchBaseCost: 150_000,
+    branchCostPerResident: 0.05,
+    /** Prospect weights (sum 1): appeal of the party's positions there, a neighbouring branch, voters like those it already has, discontent with the state government. */
+    appealWeight: 0.4,
+    neighbourWeight: 0.25,
+    similarityWeight: 0.2,
+    discontentWeight: 0.15,
+    /** Demographic similarity (cosine) below this counts for nothing, at 1 for everything. */
+    similarityFloor: 0.85,
+    /** State approval at which discontent is nil, and the range over which it reaches 1. */
+    discontentFrom: 55,
+    discontentRange: 30,
+    /** Opening vote intention: minShare + shareRange × prospect. */
+    minShare: 0.004,
+    shareRange: 0.026,
+    /** Founding members: cadre × (0.5 + prospect). */
+    cadre: 800,
+    /** Politicians recruited for a new branch (two at least: a leader and a deputy). */
+    recruits: 5,
+    /** Politicians recruited into federal politics when a regional party turns national. */
+    federalRecruits: 6,
+    /** Turning national needs branches in this many states and seats somewhere outside the home state, or federal seats. */
+    nationalBranches: 3,
+    /** Regionalist factions lose this much satisfaction when the party turns national; every other faction gains half. */
+    nationalStrain: 15,
+    credibilityGain: 3,
+    /** NPC expansion: the best prospect must reach this, with cash to spare (multiples of the cost) and a home branch this organised. */
+    npcMinProspect: 0.6,
+    npcCashMultiple: 3,
+    npcMinOrganisation: 55,
+    npcChance: 0.12,
+    /** NPC regional parties go national once this share of their voters lives outside the home state. */
+    npcNationalOutside: 0.45,
+    /** Spread of the opening share around the prospect's (log scale). */
+    openingSd: 0.35,
+  },
+  /**
+   * Founding a party (parties/createParty.ts foundingStart): multipliers on NEW_PARTY's members, money and opening vote,
+   * and the credibility it starts with. Grassroots: many members, little money. Professional: money and a tight
+   * organisation, few members. Publicity: a bigger launch and name recognition, but thinner foundations and doubts.
+   */
+  founding: {
+    balanced: { members: 1, cash: 1, support: 1, credibility: 50 },
+    grassroots: { members: 1.8, cash: 0.6, support: 0.9, credibility: 52 },
+    professional: { members: 0.7, cash: 1.5, support: 0.9, credibility: 50 },
+    publicity: { members: 0.8, cash: 0.8, support: 1.5, credibility: 45 },
+  },
+  /** Campaign focus (opinion/update.ts campaignFit): how much a message's fit multiplies a campaign's reach. */
+  campaignFocus: {
+    /** Area fit: 1 + area × (relative salience × belief − 1). */
+    area: 0.5,
+    /** Belief: the party's brand 1, its manifesto or state priorities borrowedIssue, anything else this. */
+    unbelieved: 0.3,
+    /** Group fit: 1 + group × (share × groups − 1) × closeness, closeness 1 − distance / 2. */
+    group: 0.35,
+    min: 0.5,
+    max: 1.6,
+  },
+  /** Ministerial appointments (government/reshuffle.ts). */
+  reshuffle: {
+    /** Satisfaction of the dropped minister's faction, per 10 points of their influence. */
+    droppedFaction: 4,
+    /** Credibility cost of dropping a minister, per 10 points of their popularity above 50. */
+    popularCost: 0.6,
+    /** A politician must have been in a post this many quarters before being moved again without comment. */
+    settleQuarters: 2,
+  },
+  /** Bills withdrawn by their sponsor (parliament/bills.ts). */
+  withdrawal: {
+    /** Credibility a sponsor loses: a government climbdown costs more than a private member's. */
+    governmentCredibility: 1.5,
+    privateCredibility: 0.5,
+  },
+  /** Partners' demands outside renegotiation (coalition/demands.ts). */
+  demands: {
+    /** Below this satisfaction a partner may raise a demand, with chance chance × (threshold − satisfaction) / threshold a quarter. */
+    threshold: 50,
+    chance: 0.5,
+    /** Quarters the lead party has to answer. */
+    answerQuarters: 2,
+    /** Quarters after an answer before the same partner raises another. */
+    cooldown: 4,
+    /** Partner satisfaction when a demand is met, refused or ignored. */
+    acceptedBoost: 12,
+    refusedCost: 8,
+    lapsedCost: 10,
+  },
 } as const;
+
+export const FOUNDING_STRATEGIES = ["balanced", "grassroots", "professional", "publicity"] as const;
+export type FoundingStrategy = (typeof FOUNDING_STRATEGIES)[number];

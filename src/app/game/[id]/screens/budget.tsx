@@ -3,12 +3,13 @@ import { jurisdictionIds, type JurisdictionId } from "../../../../simulation/ind
 import { budgetView, indicatorChanges, indicatorHistory, money, place, policyRows, statusLabel, type PolicyRow } from "../../../../presentation/index";
 import { LineChart } from "../Chart";
 import { Badge, Delta, FinTable, Ledger, Panel, ScreenHead, share } from "../ui";
-import type { ScreenProps } from "./common";
+import { PackageEditor } from "../Pickers";
+import { optionsOf, type MoveScreenProps } from "./common";
 
 const signedMoney = (v: number) => (v >= 0 ? money(v) : `−${money(-v)}`);
 
 /** A government's budget: taxes, departments, the quarter's accounts, debt and the laws that cost money. */
-export function Budget({ game, gameId, place: requested }: ScreenProps & { place?: string }) {
+export function Budget({ game, gameId, options, place: requested }: MoveScreenProps & { place?: string }) {
   const ids = jurisdictionIds(game);
   const j: JurisdictionId = ids.includes(requested as JurisdictionId) ? (requested as JurisdictionId) : "federal";
   const b = budgetView(game, j);
@@ -18,6 +19,7 @@ export function Budget({ game, gameId, place: requested }: ScreenProps & { place
   const spendingTotal = b.departments.reduce((s, d) => s + d.annual, 0);
   const role = statusLabel(game, game.playerPartyId, j);
   const policies = policyRows(game, j).filter((p) => p.stage !== "expired" && p.stage !== "repealed");
+  const pkg = optionsOf(options, "setBudgetPackage", (a) => a.jurisdictionId === j)[0];
 
   const accounts = federal
     ? [
@@ -46,6 +48,12 @@ export function Budget({ game, gameId, place: requested }: ScreenProps & { place
       <nav className="picker" aria-label="Choose a government">
         {ids.map((id) => <Link key={id} href={`/game/${gameId}?view=budget&place=${id}`} aria-current={id === j ? "page" : undefined}>{place(game, id)}</Link>)}
       </nav>
+
+      {pkg && (
+        <Panel title="Next year's budget" yours lede={`The annual budget bill is due. Set how far total spending and revenue move (percentage points of GDP) and which department, if any, gets the extra money or is spared cuts. Today the deficit is ${share(q.deficitToGdp, 2)} of GDP and debt ${share(b.debtToGdp)}. Estimate shows the change to the yearly balance and how parliament is expected to vote: a defeated budget is a test of confidence.`}>
+          <PackageEditor gameId={gameId} option={pkg} />
+        </Panel>
+      )}
 
       <div className="cols">
         <Panel title="At a glance" lede={`Against ${federal ? "national" : `${b.place}'s`} GDP of ${money(b.gdp)} a year.`}>

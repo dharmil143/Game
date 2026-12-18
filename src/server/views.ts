@@ -60,7 +60,7 @@ export function catalogueView(game: GameState): CategoryView[] {
     problem: o.problem === null ? null : readableReason(game, o.problem),
     action: o.action,
     amounts: o.amounts.map((r) => ({ ...r, label: fieldLabel(r.field), minText: amountText(r.unit, r.min), maxText: amountText(r.unit, r.max) })),
-    choices: o.choices.map((c) => ({ field: c.field, label: fieldLabel(c.field), options: c.values.map((v) => ({ value: v, text: choiceText(c.field, v) })) })),
+    choices: o.choices.map((c) => ({ field: c.field, label: fieldLabel(c.field), options: c.values.map((v) => ({ value: v, text: choiceText(c.field, v, game) })) })),
     editable: o.editable,
     };
   });

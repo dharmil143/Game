@@ -10,7 +10,8 @@
  */
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { advanceGame, createGame, deleteGame, loadGame } from "../server/games.js";
+import { advanceGame, createFoundedGame, createGame, deleteGame, loadGame } from "../server/games.js";
+import { foundingPreview, type FoundingPreview } from "../presentation/index.js";
 import { checkQueue, predictFor, type PredictionResult, type QueueCheck } from "../server/queue.js";
 import { negotiate, type NegotiationResult } from "../server/negotiation.js";
 
@@ -20,6 +21,23 @@ export type { NegotiationResult } from "../server/negotiation.js";
 export async function newGameAction(form: FormData): Promise<void> {
   const id = await createGame(String(form.get("seed") ?? ""), String(form.get("party") ?? ""));
   redirect(`/game/${id}`);
+}
+
+/** Found a new party and start a game as it. The details arrive as JSON from the founding form. */
+export async function foundPartyAction(form: FormData): Promise<void> {
+  let input: unknown = null;
+  try {
+    input = JSON.parse(String(form.get("party") ?? "null"));
+  } catch {
+    throw new Error("The new party's details could not be read.");
+  }
+  const id = await createFoundedGame(String(form.get("seed") ?? ""), input);
+  redirect(`/game/${id}`);
+}
+
+/** What a party founded with these details would start with (the engine founds it in a preview world). */
+export async function previewFoundingAction(input: unknown): Promise<FoundingPreview> {
+  return foundingPreview(input);
 }
 
 export async function deleteGameAction(form: FormData): Promise<void> {

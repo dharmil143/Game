@@ -11,10 +11,12 @@ import {
   type AmountRange,
   type GameState,
   type PartyId,
+  type PolicyArea,
   type PredictedEffect,
 } from "../simulation/index.js";
 import { money, nation, pct, person, place, short, signed } from "./format.js";
-import { capital, readableReason } from "./labels.js";
+import { areaLabel, capital, readableReason } from "./labels.js";
+import { groupLabel } from "./moves.js";
 
 export const CATEGORY_LABELS: Record<ActionCategory, string> = {
   formation: "Forming a government", government: "Running the government", budget: "The budget", legislation: "Bills, amendments and repeals",
@@ -31,6 +33,7 @@ const FIELD_LABELS: Record<string, string> = {
   amount: "Amount", change: "Change", grant: "Annual grant (% of state GDP)", spendingChange: "Spending change", taxChange: "Revenue change",
   "package.spendingChange": "Spending change", "package.taxChange": "Revenue change", "package.focus": "Department to focus on",
   accept: "Your answer", choice: "How your MPs vote", depth: "Tariff cut",
+  "focus.area": "Issue to campaign on", "focus.groupId": "Voters to aim at",
 };
 
 /** A readable label for a catalogue amount or choice field. */
@@ -53,9 +56,11 @@ const CHOICE_VALUES: Record<string, string> = {
 };
 
 /** A choice value in words: accept/decline, how to vote, a department; never a raw id. */
-export function choiceText(field: string, v: string | number | boolean | null): string {
+export function choiceText(field: string, v: string | number | boolean | null, g?: GameState): string {
   if (typeof v === "boolean") return field === "accept" ? (v ? "Accept" : "Decline") : v ? "Yes" : "No";
-  if (v === null) return field === "package.focus" ? "No particular department" : "None";
+  if (v === null) return field === "package.focus" ? "No particular department" : field === "focus.area" ? "No particular issue" : field === "focus.groupId" ? "All voters" : "None";
+  if (field === "focus.area" && typeof v === "string") return capital(areaLabel(v as PolicyArea));
+  if (field === "focus.groupId" && typeof v === "string") return g ? groupLabel(g, v) : capital(v);
   if (typeof v === "number") return field === "depth" ? `${Math.round(v * 100)}%` : String(v);
   return CHOICE_VALUES[v] ?? v;
 }
@@ -68,6 +73,7 @@ const MEASURE_LABELS: Record<PredictedEffect["measure"], string> = {
   discipline: "MPs following the whip", standing: "Standing with", donations: "Donations each quarter", endorsement: "Endorsement",
   candidateShare: "Leadership vote share", backing: "Party backing for a challenge", quality: "Candidate quality", relations: "Relations",
   trust: "Trust", talks: "Progress of talks", dispute: "Easing of the dispute",
+  members: "New members", partnerMood: "Partner's satisfaction", fit: "How well the message fits",
 };
 
 const WHEN_LABELS: Record<PredictedEffect["when"], string> = {
@@ -79,7 +85,7 @@ function targetName(g: GameState, e: PredictedEffect): string | null {
   const id = e.target;
   if (id === null) return null;
   switch (e.measure) {
-    case "support": case "lean": case "approval": case "spending": case "budgetBalance": case "endorsement": case "quality":
+    case "support": case "lean": case "approval": case "spending": case "budgetBalance": case "endorsement": case "quality": case "members": case "fit":
       return place(g, id);
     case "factionMood":
       for (const p of Object.values(g.parties)) {
@@ -126,8 +132,9 @@ function valueText(g: GameState, e: PredictedEffect, partyId: PartyId | null): s
     case "$": return `${e.value >= 0 ? "+" : ""}${money(e.value)}`;
     case "$ a year": return `${e.value >= 0 ? "+" : ""}${money(e.value)} a year`;
     case "pp of GDP": return `${signed(e.value, 2)} percentage points of GDP`;
-    case "share": return pct(e.value * 100, 0);
-    case "index": return signed(e.value, 2);
+    case "share": return pct(e.value * 100, e.measure === "support" ? 1 : 0);
+    case "index": return e.measure === "fit" ? `×${e.value.toFixed(2)}` : signed(e.value, 2);
+    case "count": return `${e.value >= 0 ? "+" : ""}${Math.round(e.value).toLocaleString("en-US")}`;
   }
 }
 

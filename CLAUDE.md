@@ -22,5 +22,6 @@
 - Web: `src/app` and `src/server` run the engine server-side; the browser gets view data and presentation text, never a `GameState`. Words and view rows belong in `src/presentation`, shared with the CLI. Server actions treat their input as untrusted (parse with `ActionSchema`). Build and dev use `--webpack` (see ARCHITECTURE "Web front end").
 - Never show another party's private valuation: negotiation views use `readAssessment` (the viewer's reading), never `assessTerms` or `counterProposal`; partner satisfaction is a mood word. Web moves go through the shared queue (`QueueContext`) as catalogue options.
 - Player-facing words come from `src/presentation` with `READABLE` names; never show an engine id. Keep `RAW` output (the CLI's) byte-identical unless the CLI should change. Moves are titled by `describeMove`.
+- A party stands where it has a branch (`contestsState`); never test `scope`/`homeStateId` for that. Saves are migrated step by step in `persistence/migrate.ts`: bump `SCHEMA_VERSION` with a migration, never refuse a recent save.
 - Before finishing: `npm run typecheck && npm test` (and `npm run build` after web changes). `checkInvariants` must stay empty.
 - See `docs/ARCHITECTURE.md` for the pipeline, equations and decisions.

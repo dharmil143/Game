@@ -35,6 +35,12 @@ function replaces(a: Action, b: Action): boolean {
     case "proposeGovernment": case "renegotiate": return a.terms.jurisdictionId === (b as typeof a).terms.jurisdictionId;
     case "respondToOffer": return a.agreementId === (b as typeof a).agreementId;
     case "appointShadowCabinet": return a.jurisdictionId === (b as typeof a).jurisdictionId;
+    case "appointMinister": return a.jurisdictionId === (b as typeof a).jurisdictionId && a.portfolio === (b as typeof a).portfolio;
+    case "answerDemand": return a.demandId === (b as typeof a).demandId;
+    case "setBudgetPackage": return a.jurisdictionId === (b as typeof a).jurisdictionId;
+    // One branch a quarter, and one campaign per state (a new plan replaces the old).
+    case "establishBranch": return true;
+    case "campaign": return a.stateId === (b as typeof a).stateId && !a.standing && !(b as typeof a).standing;
     default: return same(a, b);
   }
 }

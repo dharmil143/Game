@@ -207,10 +207,12 @@ export function setStateLeader(game: GameState, party: Party, stateId: StateId, 
 }
 
 /** Fill cabinet posts left without a holder from the party's pool. */
-function refillCabinet(game: GameState, j: JurisdictionId, partyId: PartyId): void {
+export function refillCabinet(game: GameState, j: JurisdictionId, partyId: PartyId): void {
   const gov = governmentOf(game, j);
   if (!gov) return;
   const held = new Set(gov.cabinet.map((c) => c.politicianId));
+  // Party officials cannot also be ministers.
+  for (const id of Object.values(game.parties[partyId]?.officials ?? {})) if (id) held.add(id);
   const pool = poolOf(game, partyId, j).filter((p) => !held.has(p.id)).sort((a, b) => b.competence + b.charisma - (a.competence + a.charisma) || (a.id < b.id ? -1 : 1));
   const portfolios = portfoliosFor(j === FEDERAL ? "federal" : "state");
   for (const portfolio of portfolios) {
@@ -377,7 +379,7 @@ export function updateCareers(c: CareerContext, approval: Readonly<Record<PartyI
 
 // --- Leaving politics ------------------------------------------------------------
 
-function nextIndex(game: GameState, party: Party): number {
+export function nextIndex(game: GameState, party: Party): number {
   let max = -1;
   for (const id of Object.keys(game.politicians)) {
     if (!id.startsWith(`${party.id}-`)) continue;

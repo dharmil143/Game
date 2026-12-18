@@ -49,6 +49,8 @@ import {
 } from "../../model/types.js";
 import { formationOf, governmentOf, jurisdictionIds, legislatureOf, levelOf, statesOf } from "../../selectors.js";
 import { bestProposal } from "../coalition/formation.js";
+import { ministerPool } from "../coalition/agreement.js";
+import { expansionTargets } from "../parties/expansion.js";
 import { draftTerms } from "../coalition/agreement.js";
 import { unresolved } from "../events/triggers.js";
 import { PROGRAMME_AREAS } from "../federal-state/programmes.js";
@@ -190,6 +192,21 @@ function legislatureDrafts(game: GameState, party: Party, out: Draft[]): void {
       out.push({ category: "government", action: { type: "tableMotion", partyId: me, jurisdictionId: j, kind: "confidence", area: null } });
     }
     if ((governing || supporting) && !leads) out.push({ category: "government", action: { type: "withdrawFromGovernment", partyId: me, jurisdictionId: j } });
+    // Partners' demands outside renegotiation (coalition/demands.ts): the lead party answers.
+    if (leads) {
+      for (const d of gov.demands) {
+        out.push({ category: "government", group: `answerDemand:${j}`, action: { type: "answerDemand", partyId: me, jurisdictionId: j, demandId: d.id, accept: true }, choices: [{ field: "accept", values: [true, false] }] });
+      }
+    }
+    // Ministers for the posts the agreement gives the party (government/reshuffle.ts); the head's post is not reshuffled.
+    if (governing) {
+      const pool = ministerPool(game, me, j).filter((p) => p.id !== gov.headId);
+      for (const post of gov.cabinet.slice(1).filter((c) => gov.agreement.portfolios[c.portfolio] === me)) {
+        for (const p of pool.filter((x) => x.id !== post.politicianId).slice(0, 8)) {
+          out.push({ category: "government", group: `appointMinister:${j}:${post.portfolio}`, action: { type: "appointMinister", partyId: me, jurisdictionId: j, portfolio: post.portfolio, politicianId: p.id } });
+        }
+      }
+    }
 
     // Legislation: a governing lead party's bills, or an opposition party's private bills.
     if (leads || opposition) {
@@ -201,6 +218,7 @@ function legislatureDrafts(game: GameState, party: Party, out: Draft[]): void {
       for (const p of repealableActs(game, j)) out.push({ category: "legislation", group: `introduceRepeal:${j}`, action: { type: "introduceRepeal", partyId: me, jurisdictionId: j, policyId: p.billId } });
     }
     for (const b of Object.values(game.bills).filter((x) => x.jurisdictionId === j && x.status === "introduced" && x.kind !== "budget").sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      if (b.sponsorPartyId === me) out.push({ category: "legislation", group: `withdrawBill:${j}`, action: { type: "withdrawBill", partyId: me, billId: b.id } });
       for (const kind of ["scaleDown", "expand", "delay"] as const) {
         out.push({ category: "legislation", group: `proposeAmendment:${b.id}`, action: { type: "proposeAmendment", partyId: me, billId: b.id, kind } });
       }
@@ -301,13 +319,18 @@ function partyDrafts(game: GameState, party: Party, out: Draft[]): void {
   out.push({ category: "campaign", action: { type: "setStandingOrders", partyId: me, orders: structuredClone(party.standingOrders) }, editable: "orders" });
   for (const s of statesOf(game).filter((x) => party.branches[x.id])) {
     const r = money("amount", 1, Math.min(fundsInState(party, s.id), campaignRoom(game, me, s.id)), 10_000);
-    out.push({ category: "campaign", group: "campaign", action: { type: "campaign", partyId: me, stateId: s.id, amount: pick(r, Math.floor(0.3 * party.cash)) }, amounts: [r] });
+    // A general campaign by default; a message (an issue, a voter group) changes how far the money goes (opinion/update.ts campaignFit).
+    out.push({ category: "campaign", group: "campaign", action: { type: "campaign", partyId: me, stateId: s.id, amount: pick(r, Math.floor(0.3 * party.cash)), focus: { area: null, groupId: null } }, amounts: [r],
+      choices: [{ field: "focus.area", values: [null, ...POLICY_AREAS] }, { field: "focus.groupId", values: [null, ...groups.map((g) => g.id)] }] });
     const funds = money("amount", 10_000, fundsInState(party, s.id), 10_000);
     for (const kind of INITIATIVE_KINDS) {
       out.push({ category: "campaign", group: `organize:${s.id}`, action: { type: "organize", partyId: me, stateId: s.id, kind, amount: kind === "visit" ? PARAMS.internal.visitCost : pick(funds, 250_000) },
         amounts: kind === "visit" ? [] : [funds] });
     }
   }
+  // Expansion (parties/expansion.ts): a branch in a state the party does not contest; going national once it has the reach.
+  for (const t of expansionTargets(game, me)) out.push({ category: "party", group: "establishBranch", action: { type: "establishBranch", partyId: me, stateId: t.stateId } });
+  if (party.scope === "regional") out.push({ category: "party", action: { type: "goNational", partyId: me } });
   for (const move of candidateMoves(game, groups, me)) {
     out.push({ category: "campaign", group: "positioning", action: move.kind === "reposition"
       ? { type: "reposition", partyId: me, axis: move.axis, direction: move.direction }

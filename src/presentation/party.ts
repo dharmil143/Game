@@ -230,7 +230,7 @@ const LEDGER_SPENDING: Array<[keyof PartyLedger, string]> = [
   ["administration", "Running costs"], ["seatCosts", "Office and seat costs"], ["campaigns", "Campaigns"], ["organising", "Organising"],
 ];
 
-const PARTY_EVENTS = new Set(["leaderChanged", "leadershipChallenge", "leadershipElection", "leaderResigned", "factionDeal", "candidatesSelected", "rebellion", "politicianRetired", "positioning", "interest"]);
+const PARTY_EVENTS = new Set(["leaderChanged", "leadershipChallenge", "leadershipElection", "leaderResigned", "factionDeal", "candidatesSelected", "rebellion", "politicianRetired", "positioning", "interest", "branchEstablished", "wentNational"]);
 
 export function partyView(g: GameState, partyId: PartyId = g.playerPartyId): PartyView {
   const party = g.parties[partyId]!;

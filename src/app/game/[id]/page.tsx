@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SaveError, type GameState } from "../../../simulation/index";
-import { coalitionPlaces, crisesView, date, formationView, goalsView, orderPaper, playerView } from "../../../presentation/index";
+import { coalitionPlaces, coalitionView, crisesView, date, formationView, goalsView, orderPaper, playerView } from "../../../presentation/index";
 import { loadGame } from "../../../server/games";
 import { catalogueView } from "../../../server/views";
 import { ActionsPanel } from "./ActionsPanel";
@@ -17,6 +17,8 @@ import { Coalition } from "./screens/coalition";
 import { Government } from "./screens/government";
 import { Opposition } from "./screens/opposition";
 import { Party } from "./screens/party";
+import { Organisation } from "./screens/organisation";
+import { Elections } from "./screens/elections";
 import { Crises } from "./screens/crises";
 import { World } from "./screens/world";
 import { Legacy } from "./screens/legacy";
@@ -28,7 +30,8 @@ const GROUPS = [
   ["This quarter", [["overview", "Briefing"], ["actions", "Act"], ["quarter", "Last quarter"]]],
   ["Parliament", [["parliament", "Chamber and order paper"], ["bills", "Bills"], ["coalition", "Coalition"], ["government", "Government"], ["opposition", "Opposition"]]],
   ["Country", [["economy", "Economy"], ["budget", "Budgets"], ["states", "States"]]],
-  ["Politics", [["party", "Your party"], ["crises", "Crises and news"], ["world", "World"]]],
+  ["Your party", [["party", "Leadership and factions"], ["organisation", "Organisation"], ["elections", "Elections"]]],
+  ["Politics", [["crises", "Crises and news"], ["world", "World"]]],
   ["Record", [["legacy", "Objectives and legacy"]]],
 ] as const;
 type View = (typeof GROUPS)[number][1][number][0];
@@ -66,12 +69,13 @@ export default async function GamePage({ params, searchParams }: { params: Promi
   const options = categories.flatMap((c) => c.options);
   // Rail counts: votes the player can whip on next quarter, and talks waiting on the player.
   const votes = orderPaper(game).filter((i) => i.playerVotes && i.expected).length;
-  const awaiting = coalitionPlaces(game).reduce((n, j) => n + (formationView(game, j)?.offers.filter((o) => o.awaitingYou).length ?? 0), 0);
+  const awaiting = coalitionPlaces(game).reduce((n, j) => n + (formationView(game, j)?.offers.filter((o) => o.awaitingYou).length ?? 0)
+    + (coalitionView(game, j)?.demands.filter((d) => d.awaitingYou).length ?? 0), 0);
   const talks = coalitionPlaces(game).some((j) => !!formationView(game, j));
   const counts: Record<string, { n: number; label: string; alert: boolean } | undefined> = {
     crises: crises.length ? { n: crises.length, label: `${crises.length} running`, alert: escalating } : undefined,
     parliament: votes ? { n: votes, label: `${votes} votes next quarter`, alert: false } : undefined,
-    coalition: awaiting ? { n: awaiting, label: `${awaiting} offers awaiting your answer`, alert: true } : talks ? { n: 1, label: "talks open", alert: false } : undefined,
+    coalition: awaiting ? { n: awaiting, label: `${awaiting} offers or demands awaiting your answer`, alert: true } : talks ? { n: 1, label: "talks open", alert: false } : undefined,
   };
 
   return (
@@ -113,7 +117,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
         {view === "overview" && <Briefing game={game} gameId={id} options={options} />}
         {view === "quarter" && <Quarter game={game} gameId={id} />}
         {view === "economy" && <Economy game={game} gameId={id} />}
-        {view === "budget" && <Budget game={game} gameId={id} place={search.place} />}
+        {view === "budget" && <Budget game={game} gameId={id} options={options} place={search.place} />}
         {view === "states" && <States game={game} gameId={id} place={search.place} />}
         {view === "parliament" && <Parliament game={game} gameId={id} options={options} place={search.place} />}
         {view === "bills" && <Bills game={game} gameId={id} options={options} place={search.place} filter={search.filter} bill={search.bill} />}
@@ -121,6 +125,8 @@ export default async function GamePage({ params, searchParams }: { params: Promi
         {view === "government" && <Government game={game} gameId={id} place={search.place} />}
         {view === "opposition" && <Opposition game={game} gameId={id} options={options} place={search.place} />}
         {view === "party" && <Party game={game} gameId={id} />}
+        {view === "organisation" && <Organisation game={game} gameId={id} options={options} />}
+        {view === "elections" && <Elections game={game} gameId={id} options={options} />}
         {view === "crises" && <Crises game={game} gameId={id} />}
         {view === "world" && <World game={game} gameId={id} country={search.country} />}
         {view === "legacy" && <Legacy game={game} gameId={id} />}

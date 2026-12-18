@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { chamberOrder, oppositionView, orderPaper } from "../../../../presentation/index";
+import { chamberOrder, oppositionView, orderPaper, shadowEditor } from "../../../../presentation/index";
+import { CriticismPanel, ShadowCabinetEditor } from "../Pickers";
 import { OptionMove } from "../Moves";
 import { Badge, Empty, Ledger, Panel, ScreenHead } from "../ui";
 import { optionsOf, type MoveScreenProps } from "./common";
@@ -76,7 +77,15 @@ export function Opposition({ game, gameId, options, place }: MoveScreenProps & {
             </table>
           </div>
         )}
-        {shadow.map((o) => <div key={o.key} style={{ marginTop: "0.75rem" }}><OptionMove option={o} /></div>)}
+        {shadow[0] && (shadow[0].problem ? <p className="note">Not open now: {shadow[0].problem}</p> : (
+          <details style={{ marginTop: "0.75rem" }}>
+            <summary><strong>Choose your shadow cabinet</strong> <span className="muted">(uses an action slot)</span></summary>
+            <div style={{ marginTop: "0.5rem" }}>
+              <ShadowCabinetEditor editor={shadowEditor(game, j)} jurisdictionId={j} partyId={game.playerPartyId} />
+              <div style={{ marginTop: "0.5rem" }}><OptionMove option={shadow[0]} label="Or let the engine pick the best available" /></div>
+            </div>
+          </details>
+        ))}
       </Panel>
 
       <Panel title="Scrutiny" lede="Each uses an action slot this quarter.">
@@ -88,7 +97,13 @@ export function Opposition({ game, gameId, options, place }: MoveScreenProps & {
               <div className="moves" style={{ marginTop: "0.5rem" }}>{questions.map((o) => <OptionMove key={o.key} option={o} compact />)}</div>
             </details>
           )}
-          {criticism.length > 0 && <p className="note">Paid criticism campaigns, which need an amount, are on the <Link href={`/game/${gameId}?view=actions&category=opposition`}>Act screen</Link>.</p>}
+          {criticism.length > 0 && (
+            <details>
+              <summary><strong>Pay for a criticism campaign</strong> <span className="muted">(party money; uses an action slot)</span></summary>
+              <p className="small" style={{ marginTop: "0.5rem" }}>Advertising against the government&apos;s record in one area. It lands hardest where the record really is poor; attacking a strong record wastes money and can make your party look opportunistic. The estimate shows the expected impact; the outcome is not certain.</p>
+              <CriticismPanel gameId={gameId} options={criticism} />
+            </details>
+          )}
         </div>
       </Panel>
 
