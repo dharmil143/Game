@@ -46,7 +46,10 @@ import { PARAMS } from "../../config/parameters.js";
 import { canFund, canActOn } from "../../config/powers.js";
 import type { ScenarioConfig } from "../../config/schema.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
-import type { Rng } from "../../core/rng.js";
+import { streamFor, type Rng } from "../../core/rng.js";
+import type { CabinetPost, Politician } from "../../model/types.js";
+import { ministerPool } from "../coalition/agreement.js";
+import { standing } from "../politicians/generate.js";
 import {
   FEDERAL,
   POLICY_AREAS,
@@ -96,6 +99,8 @@ import { intergovernmentalDecisions } from "../federal-state/npc.js";
 import { actionCost, actionJurisdiction, actionLimit, validateActions } from "../actions/validate.js";
 import { internalDecisions } from "./party.js";
 import { wouldMeet } from "../coalition/demands.js";
+import { assessMerger, mergerProblem } from "../parties/mergers.js";
+import { appointmentProblem } from "../government/reshuffle.js";
 import { lean, temperamentOf } from "./strategy.js";
 
 const ST = PARAMS.strategy;
@@ -463,6 +468,33 @@ function standingOrdersDecision(game: GameState, party: Party): Action[] {
   return [{ type: "setStandingOrders", partyId: party.id, orders: { campaign: { share, reserve, stateIds: null, branches: true }, questions: true } }];
 }
 
+/**
+ * A governing party replaces a clearly failing minister now and then: one in a post the agreement gives it whose
+ * performance is below `performanceBelow`, by the strongest member of its pool outside the cabinet, when that
+ * politician's standing beats the minister's by `margin`; with chance `chance` a quarter. The same appointMinister
+ * rules and costs as a player's reshuffle (government/reshuffle.ts).
+ */
+function reshuffleDecision(game: GameState, party: Party): Action | null {
+  const R = PARAMS.npcReshuffle;
+  if (streamFor(game.seed, game.turn + 1, "reshuffle", party.id).next() >= R.chance) return null;
+  for (const j of jurisdictionIds(game)) {
+    const gov = governmentOf(game, j);
+    if (!gov || gov.status !== "active" || !gov.partyIds.includes(party.id)) continue;
+    const inCabinet = new Set(gov.cabinet.map((c) => c.politicianId));
+    const failing = gov.cabinet.slice(1)
+      .filter((c) => gov.agreement.portfolios[c.portfolio] === party.id)
+      .map((c) => ({ c, m: game.politicians[c.politicianId] }))
+      .filter((x): x is { c: CabinetPost; m: Politician } => !!x.m && x.m.performance < R.performanceBelow)
+      .sort((a, b) => a.m.performance - b.m.performance || (a.c.portfolio < b.c.portfolio ? -1 : 1))[0];
+    if (!failing) continue;
+    const pick = ministerPool(game, party.id, j).find((p) => !inCabinet.has(p.id) && p.id !== gov.headId);
+    if (!pick || standing(pick) < standing(failing.m) + R.margin) continue;
+    if (appointmentProblem(game, party.id, j, failing.c.portfolio, pick.id)) continue;
+    return { type: "appointMinister", partyId: party.id, jurisdictionId: j, portfolio: failing.c.portfolio, politicianId: pick.id };
+  }
+  return null;
+}
+
 export function decideForParty(
   game: GameState,
   partyId: string,
@@ -474,6 +506,11 @@ export function decideForParty(
   const plan: Plan = { free: [], counted: [] };
   coalitionActions(game, party, humans, plan);
   formationActions(game, party, plan);
+  // Merger offers made to the party: answered by the same assessment the proposer read (parties/mergers.ts).
+  for (const offer of game.mergerOffers.filter((m) => m.toId === party.id && m.agreedTurn === null)) {
+    plan.free.push({ type: "answerMerger", partyId: party.id, offerId: offer.id, accept: !mergerProblem(game, offer.fromId, offer.toId, offer.id) && assessMerger(game, party.id, offer.fromId).accepts });
+  }
+  const reshuffle = reshuffleDecision(game, party);
   const internal = internalDecisions(game, party);
   const foreign = foreignDecisions(game, party.id);
   plan.free.push(...foreign.free, ...standingOrdersDecision(game, party));
@@ -482,6 +519,7 @@ export function decideForParty(
     ...foreign.counted,
     ...intergovernmentalDecisions(game, config, party),
     ...governmentActions(game, party, config),
+    ...(reshuffle ? [reshuffle] : []),
     ...internal.partyWide,
     ...oppositionActions(game, config, party),
     ...internal.local,

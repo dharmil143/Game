@@ -13,6 +13,9 @@ export { findDemand, termsWithDemand, answerProblem as demandAnswerProblem } fro
 export { campaignFit, campaignReach, type CampaignFitParts } from "./modules/opinion/update.js";
 export { groupAppeal, groupChoice } from "./modules/opinion/appeal.js";
 export { outsideShare } from "./modules/parties/expansion.js";
+export { breakawayName, breakawayProblem, leavers, lineDistance, splitRisk, splitShares } from "./modules/parties/splits.js";
+export { absorberOf, answerMergerProblem, assessMerger, findMergerOffer, mergerProblem, partyStrength } from "./modules/parties/mergers.js";
+export { formationUnderway, sideIn } from "./modules/parties/system.js";
 export { ActionSchema } from "./modules/actions/schema.js";
 export { validateActions, validateQueue } from "./modules/actions/validate.js";
 export { decideForParty } from "./modules/npc/decide.js";

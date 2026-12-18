@@ -24,7 +24,10 @@ export const money = (v: number): string =>
 
 export const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 
-export const short = (g: GameState, id: string) => g.parties[id]?.shortName ?? id;
+/** A party's short name; a party that merged away keeps its old name in past results. */
+export const short = (g: GameState, id: string) => g.parties[id]?.shortName ?? g.formerParties?.[id]?.shortName ?? id;
+/** A party's full name, current or former. */
+export const partyName = (g: GameState, id: string) => g.parties[id]?.name ?? g.formerParties?.[id]?.name ?? id;
 
 export const MOVE_LABELS: Record<CrisisMove, string> = {
   criticise: "criticised the government",

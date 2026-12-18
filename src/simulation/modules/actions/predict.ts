@@ -36,7 +36,7 @@ import {
   type PolicyEffects,
   type VoteResult,
 } from "../../model/types.js";
-import { demographicsOf, formationOf, governmentOf, jurisdictionIds, statesIn, statesOf } from "../../selectors.js";
+import { demographicsOf, formationOf, governmentOf, jurisdictionIds, nationalSupport, statesIn, statesOf } from "../../selectors.js";
 import { assessTerms, readAssessment } from "../coalition/negotiation.js";
 import { investitureVote } from "../coalition/formation.js";
 import { proportionalChanges, fiscalImpact } from "../economy/fiscal.js";
@@ -47,6 +47,8 @@ import { actImpact, actOf, agreementVerdicts, ratificationVote, draftAgreement }
 import { courtOutcome } from "../interests/interests.js";
 import { campaignFit, campaignReach, campaignShift, priorityApproval } from "../opinion/update.js";
 import { expansionProspect, nationalStrain } from "../parties/expansion.js";
+import { splitShares } from "../parties/splits.js";
+import { findMergerOffer } from "../parties/mergers.js";
 import { withdrawalCost } from "../parliament/withdrawal.js";
 import { droppedCost } from "../government/reshuffle.js";
 import { findDemand } from "../coalition/demands.js";
@@ -94,6 +96,7 @@ export type EffectMeasure =
   | "dispute" // how much a running dispute with a country eases
   | "members" // party members gained (target: state id)
   | "partnerMood" // a coalition partner's satisfaction, points (target: party id)
+  | "seats" // seats a party would hold, or lose to a breakaway (target: jurisdiction id)
   | "fit"; // how well a campaign's message fits the state (1 = a general campaign; reach scales by it)
 
 export interface PredictedEffect {
@@ -458,6 +461,37 @@ function predictParts(game: GameState, a: Action): Parts {
       return { ...NONE, certainty: "exact", effects: [effect("credibility", null, PARAMS.expansion.credibilityGain, "points", "now"), ...moods(nationalStrain(party), "now")] };
     case "withdrawBill":
       return { ...NONE, certainty: "exact", effects: [effect("credibility", null, -withdrawalCost(game, a.billId), "points", "now")] };
+    case "leadBreakaway": {
+      // What the new party starts with (parties/splits.ts splitShares): the founders run it from then on.
+      const f = party.factions.find((x) => x.id === a.factionId);
+      if (!f) return NONE;
+      const shares = splitShares(game, party, f);
+      const vote = (nationalSupport(game)[a.partyId] ?? 0) * f.strength * PARAMS.splits.voteShare;
+      return {
+        ...NONE, certainty: "estimate",
+        effects: [
+          ...sortedKeys(shares.seats).map((j) => effect("seats", j, must(shares.seats, j), "count", "now")),
+          effect("voteShare", null, vote * 100, "points", "now"),
+          effect("members", null, shares.members, "count", "now"),
+          effect("cash", null, shares.cash, "$", "now"),
+        ],
+      };
+    }
+    case "proposeMerger":
+    case "answerMerger": {
+      // The merged party, if the merger goes ahead (parties/mergers.ts): seats and vote added together.
+      const other = a.type === "proposeMerger" ? a.targetId : findMergerOffer(game, a.offerId)?.fromId;
+      if (!other || !game.parties[other] || (a.type === "answerMerger" && !a.accept)) return NONE;
+      const share = nationalSupport(game);
+      return {
+        ...NONE, certainty: a.type === "answerMerger" ? "exact" : "estimate",
+        effects: [
+          effect("seats", FEDERAL, (game.federal.parliament.seats[a.partyId] ?? 0) + (game.federal.parliament.seats[other] ?? 0), "count", "now"),
+          effect("voteShare", null, ((share[a.partyId] ?? 0) + (share[other] ?? 0)) * 100, "points", "now"),
+          effect("credibility", null, PARAMS.mergers.credibilityGain, "points", "now"),
+        ],
+      };
+    }
     case "appointMinister": {
       const post = governmentOf(game, a.jurisdictionId)?.cabinet.find((c) => c.portfolio === a.portfolio);
       const dropped = post?.politicianId;

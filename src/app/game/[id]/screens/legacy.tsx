@@ -1,6 +1,6 @@
-import { goalsView, recordView } from "../../../../presentation/index";
+import { goalsView, partyChanges, recordView } from "../../../../presentation/index";
 import { LineChart } from "../Chart";
-import { Badge, BarList, FinTable, Ledger, Panel, ScreenHead, share } from "../ui";
+import { Badge, BarList, FinTable, Ledger, Panel, ScreenHead, Timeline, share } from "../ui";
 import { supportSeries, type ScreenProps } from "./common";
 
 /** What you play for, how the score is worked out, how every party compares, and your record so far. */
@@ -11,6 +11,7 @@ export function Legacy({ game }: ScreenProps) {
   const available = g.objectives.reduce((s, o) => s + o.points, 0);
   const next = g.ratings.slice().reverse().find((x) => x.from > g.score);
   const mine = supportSeries(game).filter((s) => s.yours);
+  const changes = partyChanges(game);
 
   return (
     <div className="stack">
@@ -95,6 +96,13 @@ export function Legacy({ game }: ScreenProps) {
           <FinTable head={["When", "Where", "Vote", "Seats"]} rows={r.elections.map((e) => ({ label: e.date, cells: [e.place, share(e.votes), <>{e.seats}/{e.totalSeats}{e.largest && <> <Badge tone="brass">Largest</Badge></>}</>] }))} />
         </Panel>
       </div>
+
+      <Panel title="How the parties have changed" lede="Splits, breakaways and mergers since the start. They are rare: most campaigns end with the parties they began with.">
+        <Timeline
+          items={changes.map((c) => ({ date: c.date, text: <>{c.yours && <Badge tone="brass">Your party</Badge>} {c.text}.</> }))}
+          empty={<p className="muted small">The same parties as at the start: no splits or mergers yet.</p>}
+        />
+      </Panel>
 
       <Panel title="Laws you sponsored" lede="Acts your party put through, newest first.">
         {r.laws.length === 0 ? <p className="muted small">None yet. Introduce a bill under Act, then win the vote next quarter.</p> : (

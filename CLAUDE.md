@@ -4,7 +4,7 @@
 - Never use `Math.random`. Draw from `ctx.rng(...keys)` / `streamFor(seed, turn, ...keys)` with keys that identify the thing being randomised.
 - Iterate records with `sortedKeys` (or the `statesOf`/`partiesOf` selectors), never raw `Object.keys` order.
 - Phases read decisions from `ctx.prev` (frozen) and write to `ctx.next` only.
-- Don't add special cases for `playerPartyId`. The player's party follows NPC rules (a test enforces this). The one human difference (offers wait a quarter for an answer) keys off `ctx.humanPartyIds`, which is empty on autopilot.
+- Don't add special cases for `playerPartyId`. The player's party follows NPC rules (a test enforces this). The one human difference (offers wait a quarter for an answer) keys off `ctx.humanPartyIds`, which is empty on autopilot. `playerPartyId` itself only changes when the player's party merges away (they play on as the merged party) or the player leads a breakaway (they run the new party).
 - Coalition decisions go through `assessTerms`; votes go through `conductVote` with a stance function. NPCs and the CLI predict with the same functions; never add a parallel heuristic.
 - Parliamentary business is staged: bills introduced and motions tabled in quarter t are decided in t + 1; enacted bills act from their implementation quarter.
 - Coefficients go in `config/parameters.ts`, scenario data in `config/veridia.ts`, equations in module header comments.
@@ -23,5 +23,6 @@
 - Never show another party's private valuation: negotiation views use `readAssessment` (the viewer's reading), never `assessTerms` or `counterProposal`; partner satisfaction is a mood word. Web moves go through the shared queue (`QueueContext`) as catalogue options.
 - Player-facing words come from `src/presentation` with `READABLE` names; never show an engine id. Keep `RAW` output (the CLI's) byte-identical unless the CLI should change. Moves are titled by `describeMove`.
 - A party stands where it has a branch (`contestsState`); never test `scope`/`homeStateId` for that. Saves are migrated step by step in `persistence/migrate.ts`: bump `SCHEMA_VERSION` with a migration, never refuse a recent save.
+- Parties come and go (parties/splits.ts, parties/mergers.ts): never assume the set of parties is fixed. Look up a party that may have merged away with `short`/`partyName` (they fall back to `formerParties`), and colours with `partySlot`. A split or merger must leave `checkInvariants` empty (seat entries for every party, governments reclassified).
 - Before finishing: `npm run typecheck && npm test` (and `npm run build` after web changes). `checkInvariants` must stay empty.
 - See `docs/ARCHITECTURE.md` for the pipeline, equations and decisions.

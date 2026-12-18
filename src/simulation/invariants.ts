@@ -39,7 +39,8 @@ function checkGovernment(game: GameState, j: JurisdictionId, gov: Government | n
   if (gov.status === "caretaker" && !formation) out.push(`${j}: caretaker government without a formation process`);
   if (gov.status === "active" && formation) out.push(`${j}: active government during formation`);
   if (gov.status === "active") {
-    // Seats only change at elections, which turn every government into a caretaker.
+    // Seats change at elections (every government then becomes a caretaker) and through splits and mergers,
+    // after which the government is reclassified (parties/system.ts reclassifyGovernments).
     if (gov.kind === "majority" && confidenceSeats < leg.majority) out.push(`${j}: majority government commands only ${confidenceSeats} seats`);
     if (gov.kind === "minority" && confidenceSeats >= leg.majority) out.push(`${j}: minority government commands a majority`);
     if ([...gov.partyIds, ...gov.supportPartyIds].some((p) => (leg.seats[p] ?? 0) === 0)) out.push(`${j}: a governing or support party holds no seats`);

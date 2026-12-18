@@ -130,6 +130,8 @@ export interface Faction {
   strength: number;
   /** 0..100. Falls with defeats, ignored priorities, strict whipping and compromises; rises with success and concessions. */
   satisfaction: number;
+  /** Consecutive quarters spent below PARAMS.splits.unrestBelow satisfaction; a long run can end in a split (parties/splits.ts). */
+  unrest: number;
 }
 
 export interface Manifesto {
@@ -914,6 +916,12 @@ export type Action =
   | { type: "establishBranch"; partyId: PartyId; stateId: StateId }
   /** A regional party turns national: its leader moves to federal politics (parties/expansion.ts). */
   | { type: "goNational"; partyId: PartyId }
+  /** The party's leadership takes one of its factions out to found a new party, which the founder then runs (parties/splits.ts). */
+  | { type: "leadBreakaway"; partyId: PartyId; factionId: string; name: string; shortName: string }
+  /** Offer another party a merger; the larger absorbs the smaller (parties/mergers.ts). Answered next quarter. */
+  | { type: "proposeMerger"; partyId: PartyId; targetId: PartyId }
+  /** Accept or refuse a merger another party has offered. */
+  | { type: "answerMerger"; partyId: PartyId; offerId: string; accept: boolean }
   // --- Crises
   /** A government responds to a crisis it is responsible for (or the federation helps a state). */
   | { type: "respondToCrisis"; partyId: PartyId; crisisId: string; response: ResponseId }
@@ -999,6 +1007,12 @@ export type GameEvent =
   | { kind: "billWithdrawn"; turn: number; billId: string; partyId: PartyId }
   | { kind: "branchEstablished"; turn: number; partyId: PartyId; stateId: StateId; support: number; members: number }
   | { kind: "wentNational"; turn: number; partyId: PartyId; homeStateId: StateId }
+  /** A faction left `partyId` and founded `newPartyId`; `led` when the party's leadership took it out deliberately. */
+  | { kind: "partySplit"; turn: number; partyId: PartyId; newPartyId: PartyId; factionId: string; factionName: string; name: string; shortName: string; seats: number; support: number; led: boolean }
+  | { kind: "mergerProposed"; turn: number; partyId: PartyId; targetId: PartyId; offerId: string }
+  | { kind: "mergerAnswered"; turn: number; partyId: PartyId; fromId: PartyId; offerId: string; outcome: "accepted" | "refused" | "lapsed" | "fellThrough"; reason: string }
+  /** `absorbedId` joined `partyId` and no longer exists (its names are kept in `formerParties`). */
+  | { kind: "partiesMerged"; turn: number; partyId: PartyId; absorbedId: PartyId; absorbedName: string; absorbedShortName: string }
   | { kind: "snapElectionCalled"; turn: number; jurisdictionId: JurisdictionId; electionTurn: number }
   | { kind: "billIntroduced"; turn: number; billId: string }
   | { kind: "amendmentVote"; turn: number; billId: string; partyId: PartyId; amendment: AmendmentKind; result: VoteResult }
@@ -1104,7 +1118,7 @@ export interface InterestState {
   standing: Record<PartyId, number>;
 }
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;
@@ -1135,7 +1149,30 @@ export interface GameState {
   world: World;
   /** Organised interests and how each sees every party (config/interests.ts, modules/interests/). */
   interests: Record<string, InterestState>;
+  /** Parties that merged into another and no longer exist, kept so that past results can still name them. */
+  formerParties: Record<PartyId, FormerParty>;
+  /** Merger offers awaiting an answer (parties/mergers.ts). */
+  mergerOffers: MergerOffer[];
   history: TurnRecord[];
+}
+
+export interface FormerParty {
+  id: PartyId;
+  name: string;
+  shortName: string;
+  endedTurn: number;
+  mergedInto: PartyId;
+}
+
+export interface MergerOffer {
+  id: string;
+  fromId: PartyId;
+  toId: PartyId;
+  turn: number;
+  /** Last quarter the offer can be answered in; unanswered, it lapses. */
+  expiresTurn: number;
+  /** Quarter it was accepted, when it waits for coalition talks involving the parties to end; null until then. */
+  agreedTurn: number | null;
 }
 
 // --- International relations (Milestone 7) ------------------------------------------

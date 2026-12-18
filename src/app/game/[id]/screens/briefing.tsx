@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { coalitionPlaces, coalitionView, crisesView, electionsView, goalsView, money, organisationView, indicatorRows, orderPaper, parliamentAlerts, partyRows, partyView, pct, playerView, recentlyDecided, worldView } from "../../../../presentation/index";
+import { coalitionPlaces, coalitionView, crisesView, electionsView, goalsView, money, mergersView, organisationView, indicatorRows, orderPaper, parliamentAlerts, partyRows, partyView, pct, playerView, recentlyDecided, worldView } from "../../../../presentation/index";
 import { LineChart } from "../Chart";
 import { Badge, Empty, Ledger, Panel, PartyChip } from "../ui";
 import { BusinessRow } from "./parliament";
@@ -24,6 +24,7 @@ export function Briefing({ game, gameId, options }: MoveScreenProps) {
   const nextElection = elections.upcoming[0];
   const lastResult = elections.results[0];
   const prospect = org.prospects[0];
+  const mergerOffers = mergersView(game).incoming;
   const demands = coalitions.flatMap((c) => c.demands.filter((d) => d.awaitingYou).map((d) => ({ ...d, place: c.place, j: c.jurisdictionId })));
 
   const attention: Array<{ text: ReactNode; tone: "bad" | "warn" | "neutral" }> = [
@@ -34,6 +35,7 @@ export function Briefing({ game, gameId, options }: MoveScreenProps) {
     })),
     ...pending.map((a) => ({ tone: "warn" as const, text: <>{a.label}: {a.status.toLowerCase()}. <Link href={href("world")}>Review it</Link>.</> })),
     ...demands.map((d) => ({ tone: d.quartersLeft <= 1 ? ("bad" as const) : ("warn" as const), text: <>The {d.party} demands {d.what.charAt(0).toLowerCase() + d.what.slice(1)} ({d.place}). Unanswered, it lapses {d.quartersLeft <= 1 ? "this quarter" : `in ${d.quartersLeft} quarters`}. <Link href={href("coalition", `&place=${d.j}`)}>Answer it</Link>.</> })),
+    ...mergerOffers.map((x) => ({ tone: "warn" as const, text: <>{x.from} proposes a merger with your party ({x.absorber} would lead the merged party). Answer {x.expires}. <Link href={href("organisation")}>Answer it</Link>.</> })),
     ...selection.map((c) => ({ tone: "neutral" as const, text: <>Candidate selection is open for {c.place} ({c.quartersToElection === 1 ? "1 quarter" : `${c.quartersToElection} quarters`} to the election). <Link href={href("elections")}>Choose how to select</Link>.</> })),
     ...org.money.notes.map((t) => ({ tone: "neutral" as const, text: <>{t} <Link href={href("organisation")}>Organisation</Link>.</> })),
     ...party.troubles.map((t) => ({ tone: "warn" as const, text: <>{t} <Link href={href("party")}>Party details</Link>.</> })),

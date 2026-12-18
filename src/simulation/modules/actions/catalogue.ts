@@ -29,6 +29,7 @@ import { INTERESTS } from "../../config/interests.js";
 import { PARAMS } from "../../config/parameters.js";
 import { canActOn, canFund, departmentsFor, taxesFor } from "../../config/powers.js";
 import { getScenario } from "../../config/index.js";
+import { sortedKeys } from "../../core/math.js";
 import {
   AGREEMENT_KINDS,
   CRISIS_MOVES,
@@ -51,6 +52,8 @@ import { formationOf, governmentOf, jurisdictionIds, legislatureOf, levelOf, sta
 import { bestProposal } from "../coalition/formation.js";
 import { ministerPool } from "../coalition/agreement.js";
 import { expansionTargets } from "../parties/expansion.js";
+import { breakawayName } from "../parties/splits.js";
+import { mergerProblem } from "../parties/mergers.js";
 import { draftTerms } from "../coalition/agreement.js";
 import { unresolved } from "../events/triggers.js";
 import { PROGRAMME_AREAS } from "../federal-state/programmes.js";
@@ -333,6 +336,20 @@ function partyDrafts(game: GameState, party: Party, out: Draft[]): void {
   // Expansion (parties/expansion.ts): a branch in a state the party does not contest; going national once it has the reach.
   for (const t of expansionTargets(game, me)) out.push({ category: "party", group: "establishBranch", action: { type: "establishBranch", partyId: me, stateId: t.stateId } });
   if (party.scope === "regional") out.push({ category: "party", action: { type: "goNational", partyId: me } });
+  // The party system (parties/splits.ts, parties/mergers.ts): a breakaway the leadership leads, under a suggested name
+  // the player may change; a merger offer to any party the rule allows; answers to offers waiting for the party.
+  if (party.factions.length > 1) {
+    for (const f of party.factions) {
+      const names = breakawayName(game, getScenario(game.scenarioId), f);
+      out.push({ category: "party", group: "leadBreakaway", action: { type: "leadBreakaway", partyId: me, factionId: f.id, name: names.name, shortName: names.shortName } });
+    }
+  }
+  for (const other of sortedKeys(game.parties)) {
+    if (other !== me && !mergerProblem(game, me, other)) out.push({ category: "party", group: "proposeMerger", action: { type: "proposeMerger", partyId: me, targetId: other } });
+  }
+  for (const offer of game.mergerOffers.filter((m) => m.toId === me && m.agreedTurn === null)) {
+    out.push({ category: "party", group: `answerMerger:${offer.id}`, action: { type: "answerMerger", partyId: me, offerId: offer.id, accept: true }, choices: [{ field: "accept", values: [true, false] }] });
+  }
   for (const move of candidateMoves(game, groups, me)) {
     out.push({ category: "campaign", group: "positioning", action: move.kind === "reposition"
       ? { type: "reposition", partyId: me, axis: move.axis, direction: move.direction }

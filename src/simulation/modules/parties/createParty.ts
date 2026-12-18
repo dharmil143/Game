@@ -45,7 +45,7 @@ export function definitionFromConfig(c: PartyConfig): PartyDefinition {
     ideology: { ...c.ideology },
     perceived: { ...c.ideology },
     manifesto: { priorities: [...c.manifesto.priorities], fiscalStance: c.manifesto.fiscalStance },
-    factions: c.factions.map((f) => ({ ...f, ideology: { ...f.ideology }, priorities: [...f.priorities], satisfaction: 60 })),
+    factions: c.factions.map((f) => ({ ...f, ideology: { ...f.ideology }, priorities: [...f.priorities], satisfaction: 60, unrest: 0 })),
     cash: c.cash,
     credibility: STARTING_CREDIBILITY,
     discipline: c.discipline,
@@ -121,7 +121,7 @@ export function foundParty(game: GameState, input: NewPartyInput): Party {
       manifesto: { priorities: def.priorities, fiscalStance: def.fiscalStance },
       factions: [{
         id: `${def.id}-founders`, name: "Founders", type: def.scope === "regional" ? "regionalist" : "moderate",
-        ideology: def.ideology, priorities: def.priorities.slice(0, 3), strength: 1, satisfaction: 70,
+        ideology: def.ideology, priorities: def.priorities.slice(0, 3), strength: 1, satisfaction: 70, unrest: 0,
       }],
       cash: start.cash,
       credibility: start.credibility,

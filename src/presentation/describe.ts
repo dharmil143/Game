@@ -36,6 +36,12 @@ export function describeAction(g: GameState, a: ActionOutcome["action"], n: Name
     case "campaign": return `campaigned in ${n.state(g, a.stateId)} (${money(a.amount)})${a.focus && n !== RAW && focusText(g, a.focus) ? ` ${focusText(g, a.focus)}` : ""}${a.standing ? " under its standing plan" : ""}`;
     case "establishBranch": return `opened a branch in ${n.state(g, a.stateId)}`;
     case "goNational": return "set out to become a national party";
+    case "leadBreakaway": return `led a breakaway to found ${a.name} (${a.shortName})`;
+    case "proposeMerger": return `proposed a merger with ${short(g, a.targetId)}`;
+    case "answerMerger": {
+      const offer = g.mergerOffers.find((m) => m.id === a.offerId);
+      return `${a.accept ? "accepted" : "refused"} a merger offer${offer ? ` from ${short(g, offer.fromId)}` : ""}`;
+    }
     case "withdrawBill": return `withdrew ${g.bills[a.billId]?.title ?? a.billId}`;
     case "appointMinister": return `appointed ${person(g, a.politicianId)} ${a.portfolio} minister (${place(g, a.jurisdictionId)})`;
     case "answerDemand": return `${a.accept ? "met" : "refused"} a partner's demand (${place(g, a.jurisdictionId)})`;
@@ -153,6 +159,10 @@ function eventLine(g: GameState, e: GameEvent, n: Names): string {
     case "billWithdrawn": return `${n.icon("↩  ")}${short(g, e.partyId)} withdrew ${bill(e.billId)}`;
     case "branchEstablished": return `${n.icon("🏛  ")}${short(g, e.partyId)} opens a branch in ${place(g, e.stateId)} (${(e.support * 100).toFixed(1)}% to start, ${e.members.toLocaleString("en-US")} members)`;
     case "wentNational": return `${n.icon("🏛  ")}${short(g, e.partyId)} becomes a national party`;
+    case "partySplit": return `${n.icon("✂  ")}${e.led ? `${short(g, e.partyId)}'s leadership takes the ${e.factionName} out` : `The ${e.factionName} walk out of ${short(g, e.partyId)}`} and found ${e.name} (${e.shortName})${e.seats ? `, taking ${e.seats} federal seat${e.seats === 1 ? "" : "s"}` : ""}`;
+    case "mergerProposed": return `${n.icon("🤝 ")}${short(g, e.partyId)} proposes a merger to ${short(g, e.targetId)} (answer within two quarters)`;
+    case "mergerAnswered": return `${n.icon("🤝 ")}${short(g, e.partyId)} ${e.outcome === "accepted" ? "accepts" : e.outcome === "refused" ? "turns down" : e.outcome === "lapsed" ? "lets lapse" : "accepted, but could not complete,"} the merger offer from ${short(g, e.fromId)}${e.reason ? ` (${e.reason})` : ""}`;
+    case "partiesMerged": return `${n.icon("🤝 ")}${e.absorbedName} (${e.absorbedShortName}) merges into ${short(g, e.partyId)}`;
     case "careerChange": return `${person(g, e.politicianId)} (${short(g, e.partyId)}) ${e.started ? "becomes" : "leaves post as"} ${e.role}`;
     case "politicianRetired": return `${n.icon("👋 ")}${person(g, e.politicianId)} (${short(g, e.partyId)}) ${e.reason}; ${person(g, e.successorId)} comes in`;
     case "policyMilestone": return `${n.icon("⚙  ")}${e.summary} (${place(g, g.bills[e.billId]?.jurisdictionId ?? "federal")})`;

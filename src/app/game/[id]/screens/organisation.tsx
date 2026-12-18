@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { money, organisationView, partyView } from "../../../../presentation/index";
+import { mergersView, money, organisationView, partyView } from "../../../../presentation/index";
+import { AddMove } from "../QueueContext";
 import { OptionMove } from "../Moves";
 import { Badge, FinTable, Ledger, Meter, Panel, ScreenHead, share } from "../ui";
 import { optionsOf, type MoveScreenProps } from "./common";
@@ -12,6 +13,9 @@ export function Organisation({ game, gameId, options }: MoveScreenProps) {
   const latest = fin.quarters[0];
   const branchMoves = optionsOf(options, "establishBranch");
   const national = optionsOf(options, "goNational")[0];
+  const m = mergersView(game);
+  const mergerMoves = optionsOf(options, "proposeMerger");
+  const me = game.playerPartyId;
   const act = (c: string) => `/game/${gameId}?view=actions&category=${c}`;
 
   return (
@@ -82,6 +86,51 @@ export function Organisation({ game, gameId, options }: MoveScreenProps) {
           </div>
         )}
         <p className="note">One new branch a quarter, paid from national funds (branch funds stay with their branches). It uses a party action slot. A cost in red is more than the party holds nationally.</p>
+      </Panel>
+
+      {m.incoming.length > 0 && (
+        <Panel title="Merger offers waiting for you" yours lede="Accepting joins the two parties into one at the end of the quarter. The larger party (or the national one) keeps its name, leader and manifesto.">
+          {m.incoming.map((x) => (
+            <div key={x.offerId} className="option">
+              <p><strong>{x.from}</strong> proposes a merger. {x.absorber === game.parties[me]?.shortName ? "Your party would absorb theirs." : `${x.absorber} would absorb your party: you would give up your name and leader.`} Answer {x.expires}.</p>
+              {x.problem && <p className="note bad-text">It could not go ahead now: {x.problem}.</p>}
+              <div className="moves">
+                <AddMove action={{ type: "answerMerger", partyId: me, offerId: x.offerId, accept: true }} label="Accept the merger" queuedLabel="Acceptance queued" disabled={!!x.problem} />
+                <AddMove action={{ type: "answerMerger", partyId: me, offerId: x.offerId, accept: false }} label="Turn it down" queuedLabel="Refusal queued" secondary />
+              </div>
+            </div>
+          ))}
+        </Panel>
+      )}
+
+      <Panel
+        title="Merging with another party"
+        lede="Two parties can become one. They must not be on opposite sides of a government where both sit, and their views must not be too far apart. The other party answers within two quarters; how it decides is its own business. An agreed merger waits for any coalition talks involving the two to end."
+      >
+        {m.outgoing.length > 0 && <p className="note">Waiting for an answer: {m.outgoing.map((x) => `${x.to} (${x.expires})`).join(", ")}.</p>}
+        {m.agreed.length > 0 && <p className="note">Agreed, and waiting for coalition talks involving the parties to end: {m.agreed.map((x) => `${x.from} with ${x.to}`).join(", ")}.</p>}
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Party</th><th className="num">National vote</th><th className="num">Federal seats</th><th>Views</th><th>Relations</th><th>Who would lead</th><th></th></tr></thead>
+            <tbody>
+              {m.candidates.map((c) => {
+                const move = mergerMoves.find((x) => (x.action as { targetId: string }).targetId === c.partyId);
+                return (
+                  <tr key={c.partyId}>
+                    <td>{c.name} ({c.party})</td>
+                    <td className="num">{share(c.vote)}</td>
+                    <td className="num">{c.seats}</td>
+                    <td>{c.closeness}</td>
+                    <td>{c.relations}</td>
+                    <td className="small">{c.absorber === "you" ? "You absorb them" : "They absorb you"}</td>
+                    <td>{c.problem ? <span className="small muted">{c.problem}</span> : move && <OptionMove option={move} label="Propose" compact />}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="note">One merger offer a quarter; it uses a party action slot.</p>
       </Panel>
 
       {o.national && (

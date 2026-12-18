@@ -54,6 +54,7 @@ import {
 import { describeEvent } from "./describe.js";
 import { date, money, person, place, short } from "./format.js";
 import { APPROACH_LABELS, INITIATIVE_LABELS, POST_LABELS, READABLE, areaLabel, capital, templateTitle } from "./labels.js";
+import { walkoutView, type WalkoutView } from "./partySystem.js";
 
 const I = PARAMS.internal;
 
@@ -68,6 +69,8 @@ export interface FactionView {
   influence: number;
   mood: number;
   moodLabel: string;
+  /** How close the faction is to walking out (parties/splits.ts). */
+  walkout: WalkoutView;
   backsLeader: number;
   priorities: Array<{ area: string; inManifesto: boolean }>;
 }
@@ -219,6 +222,9 @@ function troubles(g: GameState, party: Party): string[] {
     if (party.whipRegime === "strict") reasons.push("the strict whip");
     out.push(`The ${f.name} are ${moodLabel(f.satisfaction)}${reasons.length ? `: ${reasons.join(", ")}` : ""}. Unhappy factions rebel in votes and turn on the leader.`);
   }
+  for (const f of party.factions) {
+    if (walkoutView(g, party, f).level === "danger") out.push(`The ${f.name} could walk out and found a party of their own at the end of any quarter. Meeting them halfway (a concession, a softer whip) ends the danger.`);
+  }
   if (unity < 50) out.push(`Unity is ${Math.round(unity)}: a divided party campaigns less effectively (campaigns work at ×${messageFactor(g, party.id).toFixed(2)}) and its governments lose approval.`);
   return out;
 }
@@ -230,7 +236,7 @@ const LEDGER_SPENDING: Array<[keyof PartyLedger, string]> = [
   ["administration", "Running costs"], ["seatCosts", "Office and seat costs"], ["campaigns", "Campaigns"], ["organising", "Organising"],
 ];
 
-const PARTY_EVENTS = new Set(["leaderChanged", "leadershipChallenge", "leadershipElection", "leaderResigned", "factionDeal", "candidatesSelected", "rebellion", "politicianRetired", "positioning", "interest", "branchEstablished", "wentNational"]);
+const PARTY_EVENTS = new Set(["leaderChanged", "leadershipChallenge", "leadershipElection", "leaderResigned", "factionDeal", "candidatesSelected", "rebellion", "politicianRetired", "positioning", "interest", "branchEstablished", "partySplit", "mergerProposed", "mergerAnswered", "partiesMerged", "wentNational"]);
 
 export function partyView(g: GameState, partyId: PartyId = g.playerPartyId): PartyView {
   const party = g.parties[partyId]!;
@@ -280,6 +286,7 @@ export function partyView(g: GameState, partyId: PartyId = g.playerPartyId): Par
     troubles: troubles(g, party),
     factions: party.factions.map((f) => ({
       id: f.id, name: f.name, type: capital(f.type), strength: f.strength, influence: influence[f.id] ?? 0, mood: f.satisfaction, moodLabel: moodLabel(f.satisfaction),
+      walkout: walkoutView(g, party, f),
       backsLeader: leaderSupport(g, party, f), priorities: f.priorities.map((a) => ({ area: capital(areaLabel(a)), inManifesto: party.manifesto.priorities.includes(a) })),
     })),
     contenders: contenders(g, party).slice(0, 6).map((p) => ({

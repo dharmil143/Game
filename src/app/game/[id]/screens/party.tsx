@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { money, partyView } from "../../../../presentation/index";
+import { breakawayView, money, partyView } from "../../../../presentation/index";
+import { BreakawayEditor } from "../Pickers";
 import { catalogueView } from "../../../../server/views";
 import { Badge, FinTable, Ledger, Meter, Panel, ScreenHead, Timeline, share } from "../ui";
 import type { ScreenProps } from "./common";
@@ -55,19 +56,28 @@ export function Party({ game, gameId }: ScreenProps) {
         </Panel>
       </div>
 
-      <Panel title="Factions" lede="Each faction weighs the leader by how far its priorities are honoured. Content above 65, uneasy from 45, restless from 30, rebellious below.">
+      <Panel title="Factions" lede="Each faction weighs the leader by how far its priorities are honoured. Content above 65, uneasy from 45, restless from 30, rebellious below. A faction kept very unhappy for a year can walk out and found a party of its own.">
         <FinTable
           head={["Faction", "Strength", "Influence", "Mood", "Backs the leader", "Its priorities"]}
           rows={p.factions.map((f) => ({
-            label: <>{f.name} <span className="muted small">{f.type}</span></>,
+            label: <>{f.name} <span className="muted small">{f.type}</span>{f.walkout.level !== "none" && <> <Badge tone={f.walkout.level === "danger" ? "bad" : "warn"}>{f.walkout.level === "danger" ? "Could walk out" : "Restless"}</Badge></>}</>,
+            note: f.walkout.text,
             cells: [
               share(f.strength, 0), share(f.influence, 0),
               <Badge key="m" tone={f.mood >= 65 ? "good" : f.mood >= 45 ? "neutral" : f.mood >= 30 ? "warn" : "bad"}>{f.moodLabel} ({Math.round(f.mood)})</Badge>,
               <Meter key="b" value={f.backsLeader} />,
-              <span key="p" className="small">{f.priorities.map((x) => `${x.area}${x.inManifesto ? "" : " (not in manifesto)"}`).join(", ")}</span>,
+              // Plain text, so the table treats it as words: left-aligned and wrapping.
+              f.priorities.map((x) => `${x.area}${x.inManifesto ? "" : " (not in manifesto)"}`).join(", "),
             ],
           }))}
         />
+      </Panel>
+
+      <Panel title="Lead a breakaway" lede="Found a new party mid-game by leading one of your factions out of this one. The new party starts small, with the faction's views, part of its seats and voters, and you in charge.">
+        <details className="figures">
+          <summary>Plan a breakaway</summary>
+          <BreakawayEditor gameId={gameId} partyId={game.playerPartyId} {...breakawayView(game)} />
+        </details>
       </Panel>
 
       <div className="cols">

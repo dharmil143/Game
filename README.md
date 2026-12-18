@@ -72,10 +72,11 @@ your moves.
 - **Opposition:** your shadow cabinet against the ministers (pick each spokesperson), where the government is
   failing, your strongest line of questioning, partners' moods, questions, scrutiny, paid criticism campaigns
   with an estimate, and motions (including no confidence).
-- **Leadership and factions:** leadership and the threat of a challenge, factions, organised interests,
-  politicians, the party moves open to you and the party's history.
-- **Organisation:** branches, money and where it goes, where the party could open its next branch (and why), and
-  the road to becoming a national party.
+- **Leadership and factions:** leadership and the threat of a challenge, factions (and whether any could walk
+  out), organised interests, politicians, the party moves open to you and the party's history. You can also lead
+  a breakaway: take one of your factions out, found a new party mid-game and run it from then on.
+- **Organisation:** branches, money and where it goes, where the party could open its next branch (and why), the
+  road to becoming a national party, and mergers: offers to answer and parties you could propose one to.
 - **Elections:** coming elections, strengths and weaknesses, risks and openings, voter groups, a campaign
   planner (an issue and a voter group per state, with the engine's estimate), candidate selection, and results
   against the last election and the polls, district by district.
@@ -84,7 +85,8 @@ your moves.
 - **World:** relations, trade by partner, agreements, organisations, disputes and conflicts, and
   each country's politics and economy.
 - **Objectives and legacy:** how the score works, the objectives, your manifesto in law, the
-  scoreboard and your record (time in each role, governments, elections and laws).
+  scoreboard, your record (time in each role, governments, elections and laws) and how the parties have changed
+  (splits, breakaways and mergers, which are rare).
 
 Games are saved after every quarter in `saves/web/` (set `VERIDIA_SAVE_DIR` to put them elsewhere).
 The web interface is for local play: there are no accounts yet, so don't host it for others.
