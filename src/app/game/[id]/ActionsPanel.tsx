@@ -5,11 +5,12 @@
  * queue them. The queue is checked as a whole by the engine's validator after every change, and the quarter is
  * played on the server.
  */
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Action } from "../../../simulation/model/types";
 import type { CategoryView, OptionView } from "../../../server/views";
-import { checkQueueAction, endQuarterAction, predictActionAction, type PredictionResult, type QueueCheck } from "../../actions";
+import { endQuarterAction, predictActionAction, type PredictionResult } from "../../actions";
+import { useQueue } from "./QueueContext";
 
 type Value = string | number | boolean | null;
 
@@ -31,57 +32,16 @@ function fieldOf(action: Action, field: string): Value {
 
 const unitText = (unit: string, v: number) => (unit === "$" ? `$${Math.round(v).toLocaleString("en-US")}` : unit === "share" ? `${Math.round(v * 100)}%` : `${v} ${unit}`);
 
-export function ActionsPanel({ gameId, turn, categories, initialCategory = null }: { gameId: string; turn: number; categories: CategoryView[]; initialCategory?: string | null }) {
-  const router = useRouter();
-  const storageKey = `veridia:${gameId}:${turn}`;
+export function ActionsPanel({ gameId, categories, initialCategory = null }: { gameId: string; categories: CategoryView[]; initialCategory?: string | null }) {
   const [category, setCategory] = useState(categories.find((c) => c.category === initialCategory)?.category ?? categories[0]?.category ?? null);
-  const [queue, setQueue] = useState<Action[]>([]);
-  const [check, setCheck] = useState<QueueCheck | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [ending, startEnding] = useTransition();
-
-  // The queue survives a reload within the same quarter.
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) setQueue(JSON.parse(saved) as Action[]);
-    } catch {
-      /* an unreadable queue is simply dropped */
-    }
-  }, [storageKey]);
-
-  useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(queue));
-    let live = true;
-    if (queue.length === 0) setCheck(null);
-    else void checkQueueAction(gameId, queue).then((c) => live && setCheck(c));
-    return () => {
-      live = false;
-    };
-  }, [queue, gameId, storageKey]);
-
+  const { add } = useQueue();
   const current = categories.find((c) => c.category === category);
-  const problems = check?.items.filter((i) => !i.ok).length ?? 0;
-
-  function endQuarter() {
-    setError(null);
-    startEnding(async () => {
-      const result = await endQuarterAction(gameId, turn, queue);
-      if (result.error) {
-        setError(result.error);
-        return;
-      }
-      localStorage.removeItem(storageKey);
-      router.push(`/game/${gameId}?view=quarter`);
-      router.refresh();
-    });
-  }
 
   return (
     <>
     <header className="screen-head">
       <h1>Choose this quarter&apos;s moves</h1>
-      <p>Every move here comes from the engine&apos;s list of what your party may do now. Queue moves, check what the engine expects, then end the quarter: all parties&apos; moves are decided together.</p>
+      <p>Every move here comes from the engine&apos;s list of what your party may do now. Moves you add on other screens (whips, amendments, coalition proposals, opposition business) land in the same queue. Check what the engine expects, then end the quarter: all parties&apos; moves are decided together.</p>
     </header>
     <div className="actions-layout">
       <nav className="cat-list" aria-label="Kinds of move">
@@ -97,46 +57,74 @@ export function ActionsPanel({ gameId, turn, categories, initialCategory = null 
       </nav>
 
       <section className="card">
-        {current ? <CategoryOptions key={current.category} gameId={gameId} view={current} onQueue={(a) => setQueue((q) => [...q, a])} /> : <p className="muted">Nothing you can do this quarter.</p>}
+        {current ? <CategoryOptions key={current.category} gameId={gameId} view={current} onQueue={add} /> : <p className="muted">Nothing you can do this quarter.</p>}
       </section>
 
-      <aside className="card sticky">
-        <h2>This quarter&apos;s moves</h2>
-        {queue.length === 0 ? (
-          <p className="muted small">Nothing queued yet. Even with no moves, your standing orders (routine campaigning and question time) run.</p>
-        ) : (
-          <ul className="plain small">
-            {queue.map((a, i) => {
-              const item = check?.items[i];
-              return (
-                <li key={i} className="option-head">
-                  <span>
-                    {item ? <span className={`badge ${item.ok ? "good" : "bad"}`}>{item.ok ? "Allowed" : "Will be rejected"}</span> : <span className="badge">Checking</span>}{" "}
-                    {item?.text ?? a.type}
-                    {item?.reason && <div className="error">Why: {item.reason}</div>}
-                  </span>
-                  <button type="button" className="secondary small" onClick={() => setQueue((q) => q.filter((_, j) => j !== i))} aria-label="Remove from the queue">Remove</button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {check && check.slots.length > 0 && (
-          <p className="small muted">Action slots used: {check.slots.map((s) => `${s.place} ${s.used} of ${s.limit}`).join(", ")}. Each legislature allows a fixed number of moves a quarter.</p>
-        )}
-        {check?.error && <p className="error small">{check.error}</p>}
-        {check?.blocked && <p className="error small">{check.blocked}</p>}
-        <div className="form-row" style={{ marginTop: "0.75rem" }}>
-          <button type="button" onClick={endQuarter} disabled={ending || check?.blocked != null}>
-            {ending ? "Playing the quarter…" : "End the quarter"}
-          </button>
-          {queue.length > 0 && <button type="button" className="secondary" onClick={() => setQueue([])} disabled={ending}>Clear</button>}
-        </div>
-        {problems > 0 && <p className="small muted">If you end the quarter now, the engine will reject {problems === 1 ? "the move" : `the ${problems} moves`} marked “Will be rejected”; the rest go ahead.</p>}
-        {error && <p className="error small">{error}</p>}
-      </aside>
+      <QueuePanel />
     </div>
     </>
+  );
+}
+
+/** The queue, the engine's verdict on it, and the button that plays the quarter. */
+export function QueuePanel() {
+  const router = useRouter();
+  const { gameId, turn, queue, check, checking, remove, clear } = useQueue();
+  const [error, setError] = useState<string | null>(null);
+  const [ending, startEnding] = useTransition();
+  const problems = check?.items.filter((i) => !i.ok).length ?? 0;
+
+  function endQuarter() {
+    if (ending) return;
+    setError(null);
+    startEnding(async () => {
+      const result = await endQuarterAction(gameId, turn, queue);
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      clear();
+      router.push(`/game/${gameId}?view=quarter`);
+      router.refresh();
+    });
+  }
+
+  return (
+    <aside className="card sticky queue-panel" aria-label="This quarter's moves">
+      <h2>This quarter&apos;s moves</h2>
+      {queue.length === 0 ? (
+        <p className="muted small">Nothing queued yet. Even with no moves, your standing orders (routine campaigning and question time) run.</p>
+      ) : (
+        <ul className="plain small">
+          {queue.map((a, i) => {
+            const item = check?.items[i];
+            return (
+              <li key={i} className="option-head">
+                <span>
+                  {item ? <span className={`badge ${item.ok ? "good" : "bad"}`}>{item.ok ? "Allowed" : "Will be rejected"}</span> : <span className="badge">Checking</span>}{" "}
+                  {item?.text ?? "Checking this move…"}
+                  {item?.reason && <div className="error">Why: {item.reason}</div>}
+                </span>
+                <button type="button" className="secondary small" onClick={() => remove(i)} aria-label="Remove from the queue">Remove</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {check && check.slots.length > 0 && (
+        <p className="small muted">Action slots used: {check.slots.map((s) => `${s.place} ${s.used} of ${s.limit}`).join(", ")}. Each legislature allows a fixed number of moves a quarter.</p>
+      )}
+      {check?.error && <p className="error small">{check.error}</p>}
+      {check?.blocked && <p className="error small">{check.blocked}</p>}
+      <div className="form-row" style={{ marginTop: "0.75rem" }}>
+        <button type="button" onClick={endQuarter} disabled={ending || checking || check?.blocked != null}>
+          {ending ? "Playing the quarter…" : "End the quarter"}
+        </button>
+        {queue.length > 0 && <button type="button" className="secondary" onClick={clear} disabled={ending}>Clear</button>}
+      </div>
+      {problems > 0 && <p className="small muted">If you end the quarter now, the engine will reject {problems === 1 ? "the move" : `the ${problems} moves`} marked “Will be rejected”; the rest go ahead.</p>}
+      {error && <p className="error small">{error}</p>}
+    </aside>
   );
 }
 

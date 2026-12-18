@@ -12,8 +12,10 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { advanceGame, createGame, deleteGame, loadGame } from "../server/games.js";
 import { checkQueue, predictFor, type PredictionResult, type QueueCheck } from "../server/queue.js";
+import { negotiate, type NegotiationResult } from "../server/negotiation.js";
 
 export type { PredictionResult, QueueCheck, QueueItemCheck } from "../server/queue.js";
+export type { NegotiationResult } from "../server/negotiation.js";
 
 export async function newGameAction(form: FormData): Promise<void> {
   const id = await createGame(String(form.get("seed") ?? ""), String(form.get("party") ?? ""));
@@ -48,4 +50,11 @@ export async function endQuarterAction(id: string, turn: number, queue: unknown[
   }
   revalidatePath(`/game/${id}`);
   return { error: null };
+}
+
+/** Coalition talks: draft, read and adjust terms. Nothing is proposed until the player queues the proposal. */
+export async function negotiateAction(id: string, request: unknown): Promise<NegotiationResult> {
+  const game = await loadGame(id);
+  if (!game) return { terms: null, view: null, options: null, error: "This game no longer exists." };
+  return negotiate(game, request);
 }

@@ -1,16 +1,21 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SaveError, type GameState } from "../../../simulation/index";
-import { crisesView, date, goalsView, playerView } from "../../../presentation/index";
+import { coalitionPlaces, crisesView, date, formationView, goalsView, orderPaper, playerView } from "../../../presentation/index";
 import { loadGame } from "../../../server/games";
 import { catalogueView } from "../../../server/views";
 import { ActionsPanel } from "./ActionsPanel";
+import { QueueBadge, QueueProvider } from "./QueueContext";
 import { Briefing } from "./screens/briefing";
 import { Quarter } from "./screens/quarter";
 import { Economy } from "./screens/economy";
 import { Budget } from "./screens/budget";
 import { States } from "./screens/states";
-import { Legislatures } from "./screens/parliament";
+import { Parliament } from "./screens/parliament";
+import { Bills } from "./screens/bills";
+import { Coalition } from "./screens/coalition";
+import { Government } from "./screens/government";
+import { Opposition } from "./screens/opposition";
 import { Party } from "./screens/party";
 import { Crises } from "./screens/crises";
 import { World } from "./screens/world";
@@ -21,14 +26,15 @@ export const dynamic = "force-dynamic";
 /** The screens, grouped as the rail shows them. */
 const GROUPS = [
   ["This quarter", [["overview", "Briefing"], ["actions", "Act"], ["quarter", "Last quarter"]]],
-  ["Government", [["economy", "Economy"], ["budget", "Budgets"], ["states", "States"], ["parliament", "Legislatures"]]],
+  ["Parliament", [["parliament", "Chamber and order paper"], ["bills", "Bills"], ["coalition", "Coalition"], ["government", "Government"], ["opposition", "Opposition"]]],
+  ["Country", [["economy", "Economy"], ["budget", "Budgets"], ["states", "States"]]],
   ["Politics", [["party", "Your party"], ["crises", "Crises and news"], ["world", "World"]]],
   ["Record", [["legacy", "Objectives and legacy"]]],
 ] as const;
 type View = (typeof GROUPS)[number][1][number][0];
 const VIEWS: readonly string[] = GROUPS.flatMap(([, items]) => items.map(([v]) => v));
 
-type Search = { view?: string; category?: string; place?: string; country?: string };
+type Search = { view?: string; category?: string; place?: string; country?: string; bill?: string; filter?: string };
 
 export default async function GamePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Search> }) {
   const { id } = await params;
@@ -56,8 +62,20 @@ export default async function GamePage({ params, searchParams }: { params: Promi
   const federal = you.position.find((p) => p.jurisdictionId === "federal");
   const quarter = game.turn + 1;
   const href = (v: string, extra = "") => `/game/${id}?view=${v}${extra}`;
+  const categories = catalogueView(game);
+  const options = categories.flatMap((c) => c.options);
+  // Rail counts: votes the player can whip on next quarter, and talks waiting on the player.
+  const votes = orderPaper(game).filter((i) => i.playerVotes && i.expected).length;
+  const awaiting = coalitionPlaces(game).reduce((n, j) => n + (formationView(game, j)?.offers.filter((o) => o.awaitingYou).length ?? 0), 0);
+  const talks = coalitionPlaces(game).some((j) => !!formationView(game, j));
+  const counts: Record<string, { n: number; label: string; alert: boolean } | undefined> = {
+    crises: crises.length ? { n: crises.length, label: `${crises.length} running`, alert: escalating } : undefined,
+    parliament: votes ? { n: votes, label: `${votes} votes next quarter`, alert: false } : undefined,
+    coalition: awaiting ? { n: awaiting, label: `${awaiting} offers awaiting your answer`, alert: true } : talks ? { n: 1, label: "talks open", alert: false } : undefined,
+  };
 
   return (
+    <QueueProvider key={`${id}:${game.turn}`} gameId={id} turn={game.turn}>
     <div className="frame">
       <aside className="rail">
         <Link href={href("overview")} className="crest">
@@ -71,7 +89,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
               {items.map(([v, label]) => (
                 <Link key={v} href={href(v)} aria-current={v === view ? "page" : undefined}>
                   <span>{label}</span>
-                  {v === "crises" && crises.length > 0 && <span className={`count${escalating ? " alert" : ""}`} aria-label={`${crises.length} running`}>{crises.length}</span>}
+                  {counts[v] && <span className={`count${counts[v]!.alert ? " alert" : ""}`} aria-label={counts[v]!.label}>{v === "coalition" && !awaiting ? "•" : counts[v]!.n}</span>}
                 </Link>
               ))}
             </div>
@@ -89,23 +107,28 @@ export default async function GamePage({ params, searchParams }: { params: Promi
               You lead the <strong>{you.name}</strong>{federal && <>. Federal role: <strong>{federal.status}</strong></>}
             </span>
           </div>
-          {view !== "actions" && <Link className="button brass" href={href("actions")}>Choose this quarter&apos;s moves</Link>}
+          {view !== "actions" && <QueueBadge href={href("actions")} />}
         </header>
 
-        {view === "overview" && <Briefing game={game} gameId={id} />}
+        {view === "overview" && <Briefing game={game} gameId={id} options={options} />}
         {view === "quarter" && <Quarter game={game} gameId={id} />}
         {view === "economy" && <Economy game={game} gameId={id} />}
         {view === "budget" && <Budget game={game} gameId={id} place={search.place} />}
         {view === "states" && <States game={game} gameId={id} place={search.place} />}
-        {view === "parliament" && <Legislatures game={game} gameId={id} />}
+        {view === "parliament" && <Parliament game={game} gameId={id} options={options} place={search.place} />}
+        {view === "bills" && <Bills game={game} gameId={id} options={options} place={search.place} filter={search.filter} bill={search.bill} />}
+        {view === "coalition" && <Coalition game={game} gameId={id} options={options} place={search.place} />}
+        {view === "government" && <Government game={game} gameId={id} place={search.place} />}
+        {view === "opposition" && <Opposition game={game} gameId={id} options={options} place={search.place} />}
         {view === "party" && <Party game={game} gameId={id} />}
         {view === "crises" && <Crises game={game} gameId={id} />}
         {view === "world" && <World game={game} gameId={id} country={search.country} />}
         {view === "legacy" && <Legacy game={game} gameId={id} />}
         {view === "actions" && (
-          <ActionsPanel key={`${game.turn}:${search.category ?? ""}`} gameId={id} turn={game.turn} categories={catalogueView(game)} initialCategory={search.category ?? null} />
+          <ActionsPanel key={`${game.turn}:${search.category ?? ""}`} gameId={id} categories={categories} initialCategory={search.category ?? null} />
         )}
       </main>
     </div>
+    </QueueProvider>
   );
 }

@@ -19,7 +19,7 @@ import {
   type ActionOption,
   type GameState,
 } from "../src/simulation/index.js";
-import { CATEGORY_ORDER } from "../src/presentation/index.js";
+import { CATEGORY_ORDER, readableReason } from "../src/presentation/index.js";
 import { FileStore, StaleSaveError, type SaveMeta } from "../src/server/store.js";
 import { NOT_YOURS, checkQueue, predictFor } from "../src/server/queue.js";
 import { catalogueView } from "../src/server/views.js";
@@ -147,7 +147,7 @@ describe("queue check and predictions", () => {
     const submitted: unknown[] = [foreign, ...queue, spare[0]!, queue[0]!];
     const check = checkQueue(game, submitted);
     expect(check.items.map((i) => i.ok)).toEqual([false, true, true, true, true, false, false]);
-    expect(check.items[0]!.reason).toBe(NOT_YOURS);
+    expect(check.items[0]!.reason).toBe(readableReason(game, NOT_YOURS));
     expect(check.items[5]!.reason).toMatch(/action|slot|limit/i);
     expect(check.items.every((i) => i.reason !== "no verdict from the engine" && clean(i.text))).toBe(true);
     // Only accepted moves use slots: four of four, though six federal moves were queued.

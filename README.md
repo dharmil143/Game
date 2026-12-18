@@ -48,7 +48,28 @@ your moves.
 - **Budgets:** the federal budget and each state's: revenue by tax, spending by department, the
   quarter's accounts (transfers, aid abroad, interest, deficit), debt, and the acts that cost money.
 - **States:** each state's government, economy, services and finances, and who does what under the
-  constitution. **Legislatures:** seats, roles, governments and coalition talks.
+  constitution.
+- **Chamber and order paper:** each legislature as a strip of seats (government side first, the majority
+  marked), who governs and with whose confidence, the head of government, the Leader of the Opposition, and
+  the votes taken next quarter with the engine's forecast of each division. Whip your members For, Against or
+  Abstain right there.
+- **Bills:** every bill with its sponsor, area, stage and outcome, filtered by legislature and status. A bill's
+  page shows its stages as the engine runs them (introduced; debate, amendments and division the next quarter;
+  enacted; in force), what it changes and costs, the cases for and against, the forecast or actual division by
+  party, amendments (table one from the page), and how the act is being carried out. Introduce or repeal bills
+  from the same screen.
+- **Coalition:** the agreement you govern under (cabinet, posts, programme, budget commitment, concessions,
+  duration), each partner's mood and what losing it would mean, partners' votes against the government, and
+  walk-outs and renegotiations. During talks: answer offers and build your own proposal at the negotiating
+  table. Invite parties into cabinet or as support, choose the head of government, share out posts, set the
+  programme, budget and duration, and see how each party reads the terms (its signal, how clear it is, its
+  stated reasons and demands) and the forecast investiture vote. Concede a demand with one click; the proposal
+  is only made when you queue it. Lead parties renegotiate here too, and partners can walk out.
+- **Government:** each government's head, cabinet (performance, popularity, experience), posts against seats
+  for each party, programme, approval, pending bills and its acts.
+- **Opposition:** your shadow cabinet against the ministers, where the government is failing, your strongest
+  line of questioning, partners' moods, and questions, scrutiny, motions (including no confidence) and the
+  shadow cabinet as one-click moves.
 - **Your party:** leadership and the threat of a challenge, factions, money, candidate selection,
   branches, organised interests, politicians, the party moves open to you and the party's history.
 - **Crises and news:** each running crisis (who is responsible, what it hits, severity and attention
@@ -60,8 +81,13 @@ your moves.
 
 Games are saved after every quarter in `saves/web/` (set `VERIDIA_SAVE_DIR` to put them elsewhere).
 The web interface is for local play: there are no accounts yet, so don't host it for others.
-Not in the web interface yet: founding a new party, and editing coalition terms, budget packages,
-appointments and standing orders by hand (the web submits them as the engine drafts them).
+Moves chosen on any screen (a whip on the order paper, a question from the opposition bench, a coalition
+proposal) join one queue for the quarter; the button at the top shows how many are queued and whether the
+engine will reject any. Readings of other parties are your judgment, not certainties: the game never shows a
+party's private valuation of a deal.
+Not in the web interface yet: founding a new party, and editing budget packages, shadow-cabinet
+appointments and standing orders by hand (the web submits them as the engine drafts them). There are no
+individual ministerial appointments or reshuffles in the game: ministers follow the agreed split of posts.
 
 `--autopilot` lets the NPC logic play your party as well. Without it, your
 party takes no actions in `simulate`.

@@ -3,7 +3,7 @@
  * is serialisable (no GameState), so a server component can pass it to client components.
  */
 import { availableActions, type Action, type ActionCategory, type AmountRange, type GameState } from "../simulation/index.js";
-import { CATEGORY_LABELS, CATEGORY_ORDER, amountText, choiceText, describeMove, fieldLabel, place } from "../presentation/index.js";
+import { CATEGORY_LABELS, CATEGORY_ORDER, amountText, choiceText, describeMove, fieldLabel, place, readableReason } from "../presentation/index.js";
 
 export interface AmountView extends AmountRange {
   label: string;
@@ -57,7 +57,7 @@ export function catalogueView(game: GameState): CategoryView[] {
     explanation: move.explanation,
     timing: move.timing,
     cost: o.cost,
-    problem: o.problem,
+    problem: o.problem === null ? null : readableReason(game, o.problem),
     action: o.action,
     amounts: o.amounts.map((r) => ({ ...r, label: fieldLabel(r.field), minText: amountText(r.unit, r.min), maxText: amountText(r.unit, r.max) })),
     choices: o.choices.map((c) => ({ field: c.field, label: fieldLabel(c.field), options: c.values.map((v) => ({ value: v, text: choiceText(c.field, v) })) })),

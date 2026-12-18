@@ -766,7 +766,7 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
 ## Web front end (src/app, src/server)
 
 - **Layers.** `src/simulation` (engine) ← `src/presentation` (text and view rows, framework-free) ← `src/server`
-  (games and saves, Node only) ← `src/app` (Next.js pages, server actions and one client component). Nothing
+  (games and saves, Node only) ← `src/app` (Next.js pages, server actions and a few client components for charts, the queue and the negotiating table). Nothing
   below imports from above. The CLI's overview tables (`render.ts`) read the same rows as the web
   (`indicatorRows`, `partyRows`, `legislatureView`, `stateRows`, `playerView` in presentation/overview.ts), so
   the two cannot drift; the CLI's output was checked byte for byte against the previous code.
@@ -802,6 +802,36 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   webpack's `extensionAlias`.
 - **Queue in the browser.** The queued moves live in `localStorage` per game and turn, so a reload keeps them;
   playing the quarter clears them.
+
+### Parliament and coalitions (Phase 9)
+
+- **Views.** `presentation/parliament.ts`: `chamberView` (seat blocks by side, government, cabinet, official
+  opposition, formation), `billRows`/`billView` (stages from the bill's own `statusHistory` and the engine's
+  staging: introduced in t; debate, amendments and division in t + 1; enacted; in force by `policyStage`),
+  `orderPaper` (tabled motions, introduced bills, pending offers, the budget, elections), `divisionView`,
+  `oppositionView` (shadow cabinet, weaknesses from `areaPerformance`/`fiscalPerformance` in words, the
+  `bestQuestionArea` NPCs use), `parliamentAlerts` and `recentlyDecided`. `presentation/coalition.ts`:
+  `coalitionView` (terms, partner moods from the stability thresholds, seats without each partner,
+  disagreements derived from recorded divisions, the government's change log), `formationView`,
+  `negotiationView` and `tableOptions`. Forecasts call `billVote`, `motionVote` and `investitureVote` with the
+  arguments `predictAction` uses.
+- **What a player is told about other parties.** Only `readAssessment` (the viewer's noisy reading): a verdict,
+  how clear the signals are (from its `spread`), stated reasons (`readableReason`, with distances stripped) and
+  stated demands. Never `assessTerms`' value or reservation, never `counterProposal` (it reads the true
+  assessment), and partner satisfaction only as a mood word. `describePrediction` no longer prints a party's
+  valuation.
+- **Negotiation** (`src/server/negotiation.ts`, `negotiateAction`): `open` starts from the catalogue's own
+  proposal or the agreement in force, `draft` calls `draftTerms`, `assess` returns `negotiationView`, and
+  `concede` applies the party's stated demand with `applyDemand`. Terms from the browser must parse as a
+  `proposeGovernment`/`renegotiate` action in the player's name; `validateTerms` flags anything out of bounds,
+  and the proposal is made only by queueing the action, which the validator checks again at the turn.
+- **One queue.** `QueueContext.tsx` holds the quarter's queue (localStorage per game and turn) for every screen;
+  `AddMove`, `WhipChoice` and `AnswerMove` (Moves.tsx) queue catalogue options from where the player reads about
+  them. A later whip on the same vote, proposal for the same talks or answer to the same offer replaces the
+  earlier one. The page builds the catalogue once and passes options to the screens.
+- **Not in the engine** (so not in the web): individual ministerial appointments and reshuffles (cabinets follow
+  the agreed split of posts, `buildCabinet`), withdrawing a bill, partner demands outside renegotiation, and a
+  stored record of coalition disagreements (derived from divisions instead).
 
 ### Gameplay clarity (Phase 8)
 

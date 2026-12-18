@@ -165,3 +165,89 @@ export function Timeline({ items, empty }: { items: Array<{ date: string; text: 
 }
 
 export const share = (v: number, d = 1) => pct(v * 100, d);
+
+// --- Parliament ------------------------------------------------------------------------------------
+
+/** A party's colour swatch and short name. */
+export function PartyChip({ slot, name, you }: { slot: number; name: string; you?: boolean }) {
+  return (
+    <span className="chip">
+      <span className="sw" style={{ background: `var(--s${slot})` }} aria-hidden />
+      {name}{you && <span className="muted"> (you)</span>}
+    </span>
+  );
+}
+
+/**
+ * The chamber as a strip of seats, one block per seat in party colour, government side first, with the majority
+ * line in brass. Party names and seat counts sit under it, so colour is never the only key.
+ */
+export function SeatStrip({ blocks, total, majority, label }: { blocks: Array<{ partyId: string; shortName: string; seats: number; slot: number; side: string; isPlayer: boolean }>; total: number; majority: number; label: string }) {
+  const cells: Array<{ slot: number; key: string; side: string }> = [];
+  for (const b of blocks) for (let i = 0; i < b.seats; i++) cells.push({ slot: b.slot, key: `${b.partyId}-${i}`, side: b.side });
+  const government = blocks.filter((b) => b.side !== "opposition").reduce((s, b) => s + b.seats, 0);
+  return (
+    <figure className="seatstrip" style={{ margin: 0 }}>
+      <div className="strip" role="img" aria-label={`${label}: ${blocks.map((b) => `${b.shortName} ${b.seats}`).join(", ")}. ${majority} seats are a majority.`} style={{ gridTemplateColumns: `repeat(${total}, minmax(0, 1fr))` }}>
+        {cells.map((c) => <span key={c.key} className={c.side === "opposition" ? "opp" : undefined} style={{ background: `var(--s${c.slot})` }} />)}
+        <span className="majority-line" style={{ left: `${(majority / total) * 100}%` }} aria-hidden />
+        {government > 0 && <span className="gov-bracket" style={{ width: `${(government / total) * 100}%` }} aria-hidden />}
+      </div>
+      <figcaption className="strip-legend">
+        {blocks.map((b) => (
+          <span key={b.partyId} className={b.isPlayer ? "you" : undefined}>
+            <span className="sw" style={{ background: `var(--s${b.slot})` }} aria-hidden />{b.shortName} <strong>{b.seats}</strong>
+          </span>
+        ))}
+        <span className="muted">Majority {majority} of {total}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+/** A division: for, abstaining and against as one bar, with each party's whip listed under its side. */
+export function DivisionBar({ d, label, expected }: { d: { yes: number; no: number; abstain: number; passed: boolean; parties: Array<{ partyId: string; party: string; slot: number; whip: string; yes: number; no: number; abstain: number; rebels: number; isPlayer: boolean }> }; label?: string; expected?: boolean }) {
+  const total = Math.max(1, d.yes + d.no + d.abstain);
+  const side = (w: string) => d.parties.filter((p) => p.whip === w);
+  const names = (w: string) => side(w).map((p) => (
+    <span key={p.partyId} className={p.isPlayer ? "you" : undefined}>
+      <span className="sw" style={{ background: `var(--s${p.slot})` }} aria-hidden />{p.party}{p.rebels > 0 ? ` (${p.rebels} rebel${p.rebels > 1 ? "s" : ""})` : ""}
+    </span>
+  ));
+  return (
+    <div className="division">
+      <div className="division-head">
+        {label && <span className="small">{label}</span>}
+        <span className={`badge ${d.passed ? "good" : "bad"}`}>{expected ? (d.passed ? "Expected to pass" : "Expected to fail") : d.passed ? "Carried" : "Defeated"}</span>
+        <span className="small muted">{d.yes} for, {d.no} against{d.abstain ? `, ${d.abstain} abstaining` : ""}</span>
+      </div>
+      <div className="division-bar" aria-hidden>
+        <span className="yes" style={{ width: `${(d.yes / total) * 100}%` }} />
+        <span className="abs" style={{ width: `${(d.abstain / total) * 100}%` }} />
+        <span className="no" style={{ width: `${(d.no / total) * 100}%` }} />
+      </div>
+      <div className="division-sides small">
+        <div><strong>For</strong> {names("yes").length ? names("yes") : <span className="muted">none</span>}</div>
+        {side("abstain").length > 0 && <div><strong>Abstaining</strong> {names("abstain")}</div>}
+        <div><strong>Against</strong> {names("no").length ? names("no") : <span className="muted">none</span>}</div>
+      </div>
+    </div>
+  );
+}
+
+/** The legislative stages as the engine runs them, with the bill's own dates. */
+export function StageTrack({ stages }: { stages: Array<{ label: string; state: string; date: string | null; note: string | null }> }) {
+  return (
+    <ol className="stages">
+      {stages.map((s, i) => (
+        <li key={i} className={`stage ${s.state}`}>
+          <span className="dot" aria-hidden>{s.state === "done" ? "✓" : s.state === "failed" ? "✕" : ""}</span>
+          <span className="stage-label">{s.label}</span>
+          {s.date && <span className="stage-date">{s.date}</span>}
+          {s.note && <span className="stage-note">{s.note}</span>}
+          <span className="sr-only">{s.state === "done" ? "complete" : s.state === "failed" ? "failed" : s.state === "current" ? "under way" : "to come"}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}

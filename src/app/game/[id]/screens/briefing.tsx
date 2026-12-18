@@ -1,24 +1,27 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { jurisdictionIds } from "../../../../simulation/index";
-import { crisesView, goalsView, indicatorRows, legislatureView, partyRows, partyView, pct, playerView, worldView, place } from "../../../../presentation/index";
+import { coalitionPlaces, coalitionView, crisesView, goalsView, indicatorRows, orderPaper, parliamentAlerts, partyRows, partyView, pct, playerView, recentlyDecided, worldView } from "../../../../presentation/index";
 import { LineChart } from "../Chart";
-import { Badge, Empty, Ledger, Panel } from "../ui";
-import { supportSeries, type ScreenProps } from "./common";
+import { Badge, Empty, Ledger, Panel, PartyChip } from "../ui";
+import { BusinessRow } from "./parliament";
+import { supportSeries, type MoveScreenProps } from "./common";
 
 /** The start of every quarter: where you stand, what needs attention, and the state of the country. */
-export function Briefing({ game, gameId }: ScreenProps) {
+export function Briefing({ game, gameId, options }: MoveScreenProps) {
   const href = (v: string, extra = "") => `/game/${gameId}?view=${v}${extra}`;
   const you = playerView(game);
   const party = partyView(game);
   const goals = goalsView(game);
   const crises = crisesView(game).running;
   const pending = worldView(game).agreements.live.filter((a) => a.pending);
-  const talks = jurisdictionIds(game).filter((j) => legislatureView(game, j).formation);
+  const alerts = parliamentAlerts(game);
+  const votes = orderPaper(game).filter((i) => i.playerVotes && i.expected !== null);
+  const decided = recentlyDecided(game);
+  const coalitions = coalitionPlaces(game).map((j) => coalitionView(game, j)).filter((c) => c !== null);
   const selection = party.candidates.filter((c) => !c.chosen && c.opensIn === null && c.options.length > 0);
 
   const attention: Array<{ text: ReactNode; tone: "bad" | "warn" | "neutral" }> = [
-    ...talks.map((j) => ({ tone: "warn" as const, text: <>Coalition talks are open in {place(game, j)}. <Link href={href("actions", "&category=formation")}>Make or answer an offer</Link>.</> })),
+    ...alerts.map((a) => ({ tone: a.tone, text: <>{a.text} <Link href={href(a.view, `&place=${a.jurisdictionId}`)}>{a.view === "coalition" ? "Coalition" : a.view === "bills" ? "Bills" : "Parliament"}</Link>.</> })),
     ...crises.map((c) => ({
       tone: c.severity >= 0.6 || c.status === "escalating" ? ("bad" as const) : ("warn" as const),
       text: <><strong>{c.title}</strong> ({c.where}, {c.severityLabel.toLowerCase()}, {c.statusLabel.toLowerCase()}). {c.responsible} is responsible. <Link href={href("crises")}>See the crisis</Link>.</>,
@@ -64,10 +67,38 @@ export function Briefing({ game, gameId }: ScreenProps) {
       </div>
 
       <div className="cols">
+        <Panel title="Upcoming votes" aside={<Link href={href("parliament")}>Order paper</Link>} lede="Decided next quarter where your party sits. Forecasts are the engine's, with every party voting its own view.">
+          {votes.length === 0 ? <Empty title="No votes next quarter">Nothing is before a legislature where you sit. <Link href={href("bills", "#introduce")}>Introduce a bill</Link></Empty> : (
+            <ul className="plain business">{votes.slice(0, 4).map((i, k) => <BusinessRow key={k} item={i} options={options} gameId={gameId} showPlace />)}</ul>
+          )}
+          {votes.length > 4 && <p className="note"><Link href={href("parliament")}>{votes.length - 4} more on the order paper</Link></p>}
+        </Panel>
+        <div className="stack">
+          <Panel title="Your governments" aside={<Link href={href("coalition")}>Coalition</Link>}>
+            {coalitions.length === 0 ? <p className="muted">Your party is not in or supporting any government.</p> : (
+              <ul className="plain">
+                {coalitions.map((c) => (
+                  <li key={c.jurisdictionId}>
+                    <strong>{c.place}</strong>: {c.kind.toLowerCase()} led by the {c.lead}{c.playerRole !== "lead" && `, you as ${c.playerRole === "support" ? "a support party" : "a partner"}`}.
+                    {c.partners.filter((p) => !p.isPlayer).length > 0 && <span className="small"> {c.partners.filter((p) => !p.isPlayer).map((p) => <span key={p.partyId} style={{ marginRight: "0.6rem" }}><PartyChip slot={p.slot} name={p.party} /> <Badge tone={p.tone}>{p.mood}</Badge></span>)}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+          <Panel title="Decided last quarter" aside={<Link href={href("bills")}>All bills</Link>}>
+            {decided.length === 0 ? <p className="muted">No bill was decided last quarter.</p> : (
+              <ul className="plain small">{decided.slice(0, 6).map((b) => <li key={b.id}><Badge tone={b.status === "enacted" ? "good" : b.status === "rejected" ? "bad" : "warn"}>{b.statusLabel}</Badge> <Link href={href("bills", `&bill=${b.id}`)}>{b.title}</Link> <span className="muted">({b.place}, {b.sponsor})</span></li>)}</ul>
+            )}
+          </Panel>
+        </div>
+      </div>
+
+      <div className="cols">
         <Panel title="The country" aside={<Link href={href("economy")}>Full economy</Link>} lede="National figures this quarter, with last quarter's in grey.">
           <Ledger rows={indicatorRows(game).map((r) => ({ label: r.label, value: <>{r.before !== null && r.before !== r.value && <span className="was">{r.before} →</span>}{r.value}</> }))} />
         </Panel>
-        <Panel title="National vote intention" aside={<Link href={href("parliament")}>Legislatures</Link>}>
+        <Panel title="National vote intention" aside={<Link href={href("parliament")}>Parliament</Link>}>
           <LineChart title="Share of the national vote, by quarter" series={supportSeries(game)} unit="%" />
         </Panel>
       </div>
