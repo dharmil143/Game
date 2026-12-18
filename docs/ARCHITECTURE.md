@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 14. Saves from schema 13 on are migrated step by step (`persistence/migrate.ts`); older ones are refused.
+`SCHEMA_VERSION` is 14. Saves from schema 13 on are migrated step by step (`persistence/migrate.ts`); older ones are refused, as before (until schema 14 only the exact current version loaded, so no save that used to load is dropped).
 
 ## Layout
 

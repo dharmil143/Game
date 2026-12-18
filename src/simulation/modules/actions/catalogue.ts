@@ -202,6 +202,8 @@ function legislatureDrafts(game: GameState, party: Party, out: Draft[]): void {
     if (governing) {
       const pool = ministerPool(game, me, j).filter((p) => p.id !== gov.headId);
       for (const post of gov.cabinet.slice(1).filter((c) => gov.agreement.portfolios[c.portfolio] === me)) {
+        // The pool is sorted by standing (coalition/agreement.ts), so these are the eight strongest candidates;
+        // the validator accepts anyone in the pool, the cap only keeps the menu short.
         for (const p of pool.filter((x) => x.id !== post.politicianId).slice(0, 8)) {
           out.push({ category: "government", group: `appointMinister:${j}:${post.portfolio}`, action: { type: "appointMinister", partyId: me, jurisdictionId: j, portfolio: post.portfolio, politicianId: p.id } });
         }

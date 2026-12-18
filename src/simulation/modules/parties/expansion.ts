@@ -136,6 +136,8 @@ export function nationalProblem(game: GameState, partyId: PartyId): string | nul
   if (party.scope === "national") return `${party.shortName} is already a national party`;
   const branches = Object.keys(party.branches).length;
   if (branches < E.nationalBranches) return `a party needs branches in ${E.nationalBranches} states to go national (it has ${branches})`;
+  // Every assembly is checked, not only branch states: a party with no branch in a state never holds seats there.
+  // The branch count above only counts states, so key order does not matter.
   const outside = statesOf(game).some((s) => s.id !== party.homeStateId && (s.assembly.seats[partyId] ?? 0) > 0);
   if (!outside && (game.federal.parliament.seats[partyId] ?? 0) === 0) return "a party needs seats outside its home state, or in the federal parliament, to go national";
   return null;
@@ -198,7 +200,7 @@ function openBranch(ctx: TurnContext, partyId: PartyId, stateId: StateId): void 
   state.structuralSupport = withNewcomer(state.structuralSupport, partyId, share);
   state.federalLean = Object.fromEntries(sortedKeys({ ...state.federalLean, [partyId]: 0 }).map((x) => [x, state.federalLean[x] ?? 0]));
   state.assembly.seats = { ...state.assembly.seats, [partyId]: state.assembly.seats[partyId] ?? 0 };
-  state.policyAnchor = withNewcomer(state.policyAnchor, partyId, share);
+  // The newcomer's policy anchor comes from where the old parties stand now (opinion/appeal.ts), not from `share`.
   state.policyAnchor = anchorsWithNewParty(game, ctx.config.groups, stateId, partyId);
   const team = recruit(game, party, Math.max(2, E.recruits), "state", () => stateId, ctx.turn).sort((a, b) => standing(b) - standing(a) || (a.id < b.id ? -1 : 1));
   party.stateLeaderIds = { ...party.stateLeaderIds, [stateId]: team[0]!.id };

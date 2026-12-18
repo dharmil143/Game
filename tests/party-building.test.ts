@@ -17,6 +17,7 @@ import {
   foundingStart,
   getScenario,
   ministerPool,
+  npcActions,
   predictAction,
   processTurn,
   processTurns,
@@ -28,7 +29,7 @@ import {
   type PartnerDemand,
 } from "../src/simulation/index.js";
 import { demandOf } from "../src/simulation/modules/coalition/demands.js";
-import { breathe, newGame } from "./helpers.js";
+import { breathe, canonical, newGame } from "./helpers.js";
 
 const verdict = (g: GameState, a: Action) => validateActions(g, [a])[0]!;
 const play = (g: GameState, actions: Action[] = []) => processTurn(g, actions);
@@ -160,6 +161,22 @@ describe("regional expansion", () => {
     expect(events(next).some((e) => e.kind === "wentNational")).toBe(true);
     expect(checkInvariants(next)).toEqual([]);
   });
+
+  it("expands identically whether a human or the autopilot plays the NPC's choices", () => {
+    // Seed "alpha": the Coastland party opens branches in quarters 5 and 7, and no coalition offer reaches it before
+    // quarter 12 (answering offers in person is the one human difference, see rules.test.ts).
+    let manual = newGame("alpha", { kind: "existing", partyId: "cpa" });
+    let auto = manual;
+    let opened = 0;
+    for (let q = 0; q < 8; q++) {
+      const step = processTurn(manual, npcActions(manual, true).filter((a) => a.partyId === "cpa"));
+      manual = step.state;
+      auto = processTurn(auto, [], { autopilot: true }).state;
+      opened += step.record.events.filter((e) => e.kind === "branchEstablished").length;
+      expect(canonical(manual)).toBe(canonical(auto));
+    }
+    expect(opened).toBeGreaterThanOrEqual(2);
+  }, 120_000);
 
   it("keeps a long autopilot run consistent while parties expand", async () => {
     let g = newGame("p10-long");

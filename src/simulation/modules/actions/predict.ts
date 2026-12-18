@@ -448,6 +448,7 @@ function predictParts(game: GameState, a: Action): Parts {
       return NONE;
     case "establishBranch": {
       const p = expansionProspect(game, a.partyId, a.stateId);
+      // openingShare is the noise-free mean: the engine scales it by lognormal noise (parties/expansion.ts, openBranch).
       return {
         ...NONE, certainty: "estimate",
         effects: [effect("cash", null, -p.cost, "$", "now"), effect("support", a.stateId, p.openingShare, "share", "now"), effect("members", a.stateId, p.members, "count", "now")],
