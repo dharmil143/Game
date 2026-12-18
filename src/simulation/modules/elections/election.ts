@@ -51,13 +51,15 @@ export function runFederalElection(game: GameState, config: ScenarioConfig, nois
   const weights = populationWeights(game);
   const seats: Record<PartyId, number> = {};
   const votes: Record<PartyId, number> = {};
+  const byState: NonNullable<ElectionResult["byState"]> = {};
 
   for (const state of statesOf(game)) {
     const stateVotes = castVotes(federalSupportIn(game, state), `${FEDERAL}:${state.id}`, noise, candidates);
     const won = dhondt(stateVotes, must(districtSeats, state.id), config.country.federalThreshold);
     for (const p of sortedKeys(won)) seats[p] = (seats[p] ?? 0) + must(won, p);
     for (const p of sortedKeys(stateVotes)) votes[p] = (votes[p] ?? 0) + must(stateVotes, p) * must(weights, state.id);
+    byState[state.id] = { votes: normalize(stateVotes), seats: won };
   }
   const totalSeats = sum(Object.values(seats));
-  return { id: `${FEDERAL}-${game.turn}`, turn: game.turn, jurisdictionId: FEDERAL, votes: normalize(votes), seats, totalSeats };
+  return { id: `${FEDERAL}-${game.turn}`, turn: game.turn, jurisdictionId: FEDERAL, votes: normalize(votes), seats, totalSeats, byState };
 }

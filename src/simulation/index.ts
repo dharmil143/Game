@@ -4,7 +4,15 @@ export * from "./selectors.js";
 export { getScenario, PARAMS, POWERS, canActOn } from "./config/index.js";
 export type { ScenarioConfig } from "./config/index.js";
 export { initializeWorld, type InitOptions, type PlayerChoice } from "./modules/world/initialize.js";
-export { NewPartySchema, type NewPartyInput } from "./modules/parties/createParty.js";
+export { NewPartySchema, NEW_PARTY, foundingStart, type NewPartyInput } from "./modules/parties/createParty.js";
+export { FOUNDING_STRATEGIES, type FoundingStrategy } from "./config/parameters.js";
+export { expansionProspect, expansionTargets, expansionProblem, nationalProblem, nationalStrain, branchCost, type ExpansionProspect } from "./modules/parties/expansion.js";
+export { appointmentProblem, droppedCost } from "./modules/government/reshuffle.js";
+export { withdrawalProblem, withdrawalCost } from "./modules/parliament/withdrawal.js";
+export { findDemand, termsWithDemand, answerProblem as demandAnswerProblem } from "./modules/coalition/demands.js";
+export { campaignFit, campaignReach, type CampaignFitParts } from "./modules/opinion/update.js";
+export { groupAppeal, groupChoice } from "./modules/opinion/appeal.js";
+export { outsideShare } from "./modules/parties/expansion.js";
 export { ActionSchema } from "./modules/actions/schema.js";
 export { validateActions, validateQueue } from "./modules/actions/validate.js";
 export { decideForParty } from "./modules/npc/decide.js";
@@ -19,7 +27,7 @@ export { responsibleMinister, billStance, billMerit, createBill, createBudgetBil
 export { supplyStance } from "./modules/parliament/legislation.js";
 export { conductVote, rebelsIn } from "./modules/parliament/voting.js";
 export { noConfidenceStance } from "./modules/parliament/motions.js";
-export { areaPerformance, questionImpact, scrutinyImpact, deficitRatio, bestQuestionArea, expectedQuestions, fiscalPerformance } from "./modules/parliament/opposition.js";
+export { skill, spokesperson, areaPerformance, questionImpact, scrutinyImpact, deficitRatio, bestQuestionArea, expectedQuestions, fiscalPerformance } from "./modules/parliament/opposition.js";
 export { BILL_TEMPLATES, billTemplate, OPPOSING_ACTS, opposedTemplates } from "./config/bills.js";
 export { portfoliosFor, portfolioForArea, PORTFOLIO_AREAS, departmentsFor, taxesFor, canFund, canLevy } from "./config/powers.js";
 export {

@@ -58,6 +58,39 @@ export function brandOf(party: Party): PolicyArea[] {
   return [...new Set(party.factions.flatMap((f) => f.priorities))];
 }
 
+/** choice_gp: how one group splits its vote between the given parties on policy alone (softmax of u_gp). */
+export function groupChoice(group: DemographicGroup, positions: Readonly<Record<PartyId, Position>>): Record<PartyId, number> {
+  const ids = sortedKeys(positions);
+  const u = ids.map((p) => {
+    const pos = must(positions, p);
+    return -A.distanceWeight * ideologyDistance(group.ideology, pos.ideology) + A.issueWeight * issueMatch(group, pos);
+  });
+  const top = Math.max(...u);
+  const e = u.map((x) => Math.exp(x - top));
+  const z = sum(e);
+  return Object.fromEntries(ids.map((p, i) => [p, e[i]! / z]));
+}
+
+/**
+ * A party's policy appeal to each group nationally: choice_gp in each state it contests, weighted by the group's
+ * residents there (0 for a group living only where the party does not stand).
+ */
+export function groupAppeal(game: GameState, groups: readonly DemographicGroup[], partyId: PartyId): Record<string, number> {
+  const out: Record<string, number> = {};
+  const weights: Record<string, number> = {};
+  for (const s of statesOf(game)) {
+    if (s.support[partyId] === undefined) continue;
+    const positions = positionsIn(game, s.id);
+    for (const g of groups) {
+      const w = (s.demographics[g.id] ?? 0) * s.economy.population;
+      if (w <= 0) continue;
+      out[g.id] = (out[g.id] ?? 0) + w * (groupChoice(g, positions)[partyId] ?? 0);
+      weights[g.id] = (weights[g.id] ?? 0) + w;
+    }
+  }
+  return Object.fromEntries(groups.map((g) => [g.id, weights[g.id] ? out[g.id]! / weights[g.id]! : 0]));
+}
+
 /** policy_p for the given parties' positions among a state's demographic groups. */
 export function policyShares(
   demographics: Readonly<Record<string, number>>,
@@ -69,14 +102,8 @@ export function policyShares(
   for (const g of groups) {
     const weight = demographics[g.id] ?? 0;
     if (weight <= 0) continue;
-    const u = ids.map((p) => {
-      const pos = must(positions, p);
-      return -A.distanceWeight * ideologyDistance(g.ideology, pos.ideology) + A.issueWeight * issueMatch(g, pos);
-    });
-    const top = Math.max(...u);
-    const e = u.map((x) => Math.exp(x - top));
-    const z = sum(e);
-    ids.forEach((p, i) => { out[p] = must(out, p) + (weight * e[i]!) / z; });
+    const choice = groupChoice(g, positions);
+    for (const p of ids) out[p] = must(out, p) + weight * must(choice, p);
   }
   const total = sum(ids.map((p) => must(out, p)));
   return Object.fromEntries(ids.map((p) => [p, must(out, p) / (total || 1)]));

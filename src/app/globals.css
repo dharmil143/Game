@@ -346,3 +346,45 @@ details > .stack-sm { margin: 0.6rem 0 0.4rem; }
 .toggle .small { color: var(--muted); }
 .toggle[aria-pressed="true"] .small { color: inherit; }
 .reading .item-head .chip { margin-right: 0.6rem; font-weight: 650; }
+
+/* ---------- Founding a party: the draft on the left, its charter on the right ---------- */
+.founding-card { margin-top: 1.25rem; }
+.founding { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 1.5rem; align-items: start; margin-top: 0.75rem; }
+.founding fieldset { border: 0; border-top: 1px solid var(--rule); padding: 0.9rem 0 0.4rem; margin: 0; }
+.founding fieldset:first-child { border-top: 0; padding-top: 0; }
+.founding legend { font-family: var(--serif); font-weight: 600; font-size: 1.02rem; padding: 0; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem; }
+.founding .step { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 1.5px solid var(--chamber); font: 600 0.78rem var(--sans); color: var(--chamber); }
+.founding .grow { flex: 1 1 14rem; }
+.founding input:not([type]), .founding input[type="text"] { width: 100%; }
+.founding .slider { display: grid; gap: 0.15rem; font-size: 0.88rem; margin-bottom: 0.6rem; max-width: 34rem; }
+.founding .slider input { width: 100%; accent-color: var(--chamber); }
+.founding .slider .ends { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); }
+.founding .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.founding .chip { background: var(--sheet); color: var(--ink); border: 1px solid var(--rule); border-radius: 999px; padding: 0.25rem 0.7rem; font-size: 0.82rem; font-weight: 400; display: inline-flex; gap: 0.35rem; align-items: center; }
+.founding .chip.on { background: var(--chamber); color: var(--on-chamber); border-color: var(--chamber); }
+.founding .chip:disabled { opacity: 0.45; }
+.founding .chip .order { font-size: 0.7rem; background: var(--brass); color: var(--ink); border-radius: 50%; width: 1.1rem; height: 1.1rem; display: inline-grid; place-items: center; }
+.founding .choice-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.5rem; }
+.founding .choice-row label { display: grid; grid-template-columns: auto 1fr; column-gap: 0.4rem; align-items: baseline; border: 1px solid var(--rule); border-radius: 3px; padding: 0.55rem 0.65rem; background: var(--sheet); cursor: pointer; }
+.founding .choice-row label .small { grid-column: 2; color: var(--muted); }
+.founding .choice-row label.on { border-color: var(--chamber); box-shadow: inset 3px 0 0 var(--brass); }
+.founding .inline { display: inline-flex; gap: 0.5rem; align-items: center; margin-top: 0.6rem; font-size: 0.88rem; }
+.charter { position: sticky; top: 1rem; background: var(--sheet); border: 1px solid var(--rule); border-top: 4px solid var(--chamber); padding: 1rem 1.1rem 1.1rem; display: grid; gap: 0.4rem; }
+.charter-head { border-bottom: 1px double var(--brass); padding-bottom: 0.5rem; }
+.charter-kind { font-size: 0.75rem; color: var(--brass-ink); }
+.charter h3 { font-family: var(--serif); font-size: 1.25rem; margin: 0.1rem 0 0; }
+.charter h4 { font-size: 0.85rem; margin: 0.8rem 0 0.25rem; }
+.charter-figures { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1rem; margin: 0.4rem 0 0; }
+.charter-figures dt { font-size: 0.75rem; color: var(--muted); }
+.charter-figures dd { margin: 0; font-family: var(--serif); font-size: 1.15rem; }
+.charter .reach li { display: grid; grid-template-columns: 9rem 1fr 2.5rem; align-items: center; gap: 0.4rem; }
+.charter .reach .bar { height: 6px; background: var(--chamber); border-radius: 0 3px 3px 0; }
+.charter .stale { opacity: 0.6; transition: opacity 0.2s; }
+.charter button[type="submit"] { margin-top: 0.6rem; }
+.planner li { border-top: 1px solid var(--rule-soft); padding: 0.5rem 0; }
+.result + .result { border-top: 1px solid var(--rule-soft); margin-top: 0.75rem; padding-top: 0.25rem; }
+@media (max-width: 820px) {
+  .founding { grid-template-columns: 1fr; }
+  .charter { position: static; }
+}
+@media (prefers-reduced-motion: reduce) { .charter .stale { transition: none; } }

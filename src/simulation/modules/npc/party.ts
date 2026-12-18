@@ -34,6 +34,7 @@ import { contestShares, resignProblem } from "../parties/leadership.js";
 import { INTERESTS } from "../../config/interests.js";
 import { courtOutcome, courtProblem } from "../interests/interests.js";
 import { lean, temperamentOf } from "./strategy.js";
+import { expansionDecision, wantsNational } from "../parties/expansion.js";
 
 const I = PARAMS.internal;
 const ORGANISING_RESERVE = 1_600_000;
@@ -153,5 +154,8 @@ export function internalDecisions(game: GameState, party: Party): { partyWide: A
   const partyWide = [leadershipDecision(game, party) ?? factionDecision(game, party) ?? disciplineDecision(game, party) ?? positioningDecision(game, party)].filter((a): a is Action => a !== null);
   const organising = organisingDecision(game, party);
   const courting = courtingDecision(game, party);
+  const branch = expansionDecision(game, party.id);
+  if (branch) partyWide.push({ type: "establishBranch", partyId: party.id, stateId: branch });
+  if (wantsNational(game, party.id)) partyWide.push({ type: "goNational", partyId: party.id });
   return { partyWide, local: [...selectionDecisions(game, party), ...(organising ? [organising] : []), ...(courting ? [courting] : [])] };
 }

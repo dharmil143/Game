@@ -7,6 +7,7 @@ import { getScenario } from "../config/index.js";
 import { checkInvariants } from "../invariants.js";
 import { SCHEMA_VERSION, type GameState } from "../model/types.js";
 import { GameShape } from "./shape.js";
+import { migrateSave } from "./migrate.js";
 
 /** Compact JSON by default (about 45% smaller); `pretty` indents it for reading. Both load the same. */
 export function serializeGame(game: GameState, options: { pretty?: boolean } = {}): string {
@@ -35,7 +36,7 @@ const SAVE_MESSAGES: Record<SaveErrorCode, string> = {
 };
 
 /**
- * Load a save, checking in order: JSON, schema version, scenario, structure (persistence/shape.ts), then the
+ * Load a save, checking in order: JSON, schema version (upgrading older saves, persistence/migrate.ts), scenario, structure (persistence/shape.ts), then the
  * invariants. Throws a SaveError naming the first check that failed.
  */
 export function deserializeGame(json: string): GameState {
@@ -46,8 +47,10 @@ export function deserializeGame(json: string): GameState {
     throw new SaveError("notJson", [e instanceof Error ? e.message : String(e)]);
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new SaveError("structure", ["the file does not hold a game object"]);
-  const version = (data as { schemaVersion?: unknown }).schemaVersion;
-  if (version !== SCHEMA_VERSION) throw new SaveError("version", [`found ${String(version)}, expected ${SCHEMA_VERSION}`]);
+  // Older saves are upgraded first (persistence/migrate.ts), then checked like any other.
+  const migrated = migrateSave(data as Record<string, unknown>);
+  if ("error" in migrated) throw new SaveError("version", [migrated.error]);
+  if ((data as { schemaVersion?: unknown }).schemaVersion !== SCHEMA_VERSION) throw new SaveError("version", [`expected ${SCHEMA_VERSION}`]);
   try {
     getScenario(String((data as { scenarioId?: unknown }).scenarioId));
   } catch (e) {

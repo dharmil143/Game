@@ -207,8 +207,10 @@ export interface CoalitionView {
   }>;
   /** Divisions in the last two years where a partner voted against the government. */
   disagreements: Array<{ date: string; party: string; title: string; how: string }>;
-  /** Changes recorded in the government's life: walk-outs, renegotiations. */
+  /** Changes recorded in the government's life: walk-outs, renegotiations, partners' demands and their answers. */
   changes: Array<{ date: string; text: string }>;
+  /** Demands partners have raised outside renegotiation, awaiting the lead party's answer. */
+  demands: Array<{ id: string; party: string; what: string; made: string; quartersLeft: number; awaitingYou: boolean }>;
 }
 
 export function coalitionView(g: GameState, j: JurisdictionId): CoalitionView | null {
@@ -252,6 +254,10 @@ export function coalitionView(g: GameState, j: JurisdictionId): CoalitionView | 
     }),
     disagreements: disagreements.slice(0, 12),
     changes: (record?.changes ?? []).slice().reverse().map((c) => ({ date: date(g, c.turn), text: readableReason(g, c.description) })),
+    demands: gov.demands.map((d) => ({
+      id: d.id, party: short(g, d.partyId), what: demandText(g, d.demand), made: date(g, d.madeTurn),
+      quartersLeft: Math.max(0, d.expiresTurn - g.turn), awaitingYou: lead === me,
+    })),
   };
 }
 

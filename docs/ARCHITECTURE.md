@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 11. Saves from earlier milestones are refused, not migrated.
+`SCHEMA_VERSION` is 14. Saves from schema 13 on are migrated step by step (`persistence/migrate.ts`); older ones are refused, as before (until schema 14 only the exact current version loaded, so no save that used to load is dropped).
 
 ## Layout
 
@@ -829,9 +829,69 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   `AddMove`, `WhipChoice` and `AnswerMove` (Moves.tsx) queue catalogue options from where the player reads about
   them. A later whip on the same vote, proposal for the same talks or answer to the same offer replaces the
   earlier one. The page builds the catalogue once and passes options to the screens.
-- **Not in the engine** (so not in the web): individual ministerial appointments and reshuffles (cabinets follow
-  the agreed split of posts, `buildCabinet`), withdrawing a bill, partner demands outside renegotiation, and a
-  stored record of coalition disagreements (derived from divisions instead).
+- **Added in Phase 10** (see below): reshuffles, bill withdrawal and partner demands outside renegotiation. The
+  coalition's record (`GovernmentRecord.changes`) now also notes demands and answers; disagreements in divisions
+  are still derived, not stored.
+
+## Party building, expansion and electoral strategy (Phase 10)
+
+- **Branches decide where a party stands.** `contestsState(party, s)` is `party.branches[s] !== undefined`; the old
+  scope rule survives only as `foundingState` for set-up. Nothing is permanently regional or national: `scope`
+  and `homeStateId` describe where a party started and change when it turns national.
+- **Expansion** (`parties/expansion.ts`, action `establishBranch`, phase `expansion` after elections). The prospect
+  of a state, 0..1, is `0.4·appeal + 0.25·neighbour + 0.2·similarity + 0.15·discontent` (weights in
+  `PARAMS.expansion`): appeal is the party's policy share there (`policyShares` with its position and the state's
+  priorities) against its mean share where it stands; neighbour is the best organisation of a branch in a
+  bordering state (`StateConfig.neighbours`, symmetric); similarity is the cosine of demographic mixes against
+  its branches above 0.85, rescaled; discontent is how far state approval is below 55. A branch costs
+  `150,000 + 0.05 × population` from national funds now and opens at the end of the quarter with
+  `cadre × (0.5 + prospect)` members, a small team of recruited politicians (the best becomes state leader), and
+  an opening share `(minShare + shareRange × prospect) × e^N(0, openingSd)` inserted into support, baseline,
+  structural support and the policy anchor (`withNewcomer`, then `anchorsWithNewParty`). One branch a quarter.
+- **Going national** (`goNational`): allowed with at least `nationalBranches` branches and seats outside the home
+  state or in the federal parliament. The party recruits a federal team, its leader moves to federal politics
+  (`installLeader`), state governments it heads pass to its state leaders, regionalist factions lose
+  `nationalStrain` satisfaction and the others gain half that, and credibility rises by `credibilityGain`. NPCs
+  decide by the same rules: expansion with chance `npcChance` when the best prospect reaches `npcMinProspect`,
+  cash covers `npcCashMultiple` × the cost and a branch is organised to `npcMinOrganisation`; going national once
+  `npcNationalOutside` of their voters live outside the home state (`outsideShare`).
+- **Founding** (`NewPartySchema`): optional `leaderName` and `strategy` (`PARAMS.founding`: balanced, grassroots,
+  professional, publicity) scale `NEW_PARTY`'s members, cash and opening vote and set starting credibility
+  (`foundingStart`). The web previews a founding by founding the party in a preview world (`foundingPreview`).
+- **Campaign messages** (`campaign.focus`, `opinion/update.ts` `campaignFit`): area fit
+  `1 + 0.5 × (relative salience × belief − 1)` (salience from the state's groups' priorities × the number of areas
+  they name; belief 1 for the brand, `borrowedIssue` for the manifesto or state priorities, 0.3 otherwise), group
+  fit `1 + 0.35 × (share × groups − 1) × max(0, 1 − distance / 2)`, fit = clamp(product, 0.5, 1.6). Support moves
+  with reach = dollars × fit² (`ctx.effects.campaignReach`), so the effect scales by fit; ledgers, limits and
+  organisation use the dollars spent (`campaignSpend`). Standing campaigns have no focus (fit 1).
+- **Reshuffles** (`government/reshuffle.ts`, `appointMinister`): a governing party fills posts the agreement gives
+  it from its `ministerPool`; never the head's post; a minister settles for `settleQuarters`. A minister moved
+  from another post leaves it to `refillCabinet`. Dropping a minister costs credibility
+  `popularCost × max(0, popularity − 50) / 10` and their faction `droppedFaction × influence / 10`. Party
+  officials are never ministers (the pool and `refillCabinet` exclude them). NPC parties do not reshuffle.
+- **Bill withdrawal** (`parliament/withdrawal.ts`, `withdrawBill`): the sponsor withdraws an introduced, non-budget
+  bill before its division; status `withdrawn`, a note in its history, and a credibility cost (1.5 government,
+  0.5 private).
+- **Partner demands** (`coalition/demands.ts`, `Government.demands`): after satisfaction is updated, an NPC partner
+  below `threshold` raises, with chance `chance × (threshold − s) / threshold`, the first of its own
+  `assessTerms` demands (never the head of government; concessions only for support parties), unless one is
+  pending, it answered one within `cooldown` quarters or an election is two quarters away. The lead answers
+  (`answerDemand`, free) before coalition changes: met (agreement changed by `applyDemand`, cabinet rebuilt if
+  posts move, +`acceptedBoost`), refused (−`refusedCost`), or left to lapse after `answerQuarters`
+  (−`lapsedCost`). NPC leads meet a demand when `assessTerms` of the changed terms still accepts. Human partners
+  raise none automatically (they renegotiate or walk out), as offers wait a quarter for humans.
+- **Federal results by state.** `ElectionResult.byState` stores each district's shares and seats (federal elections
+  from schema 14), for results and swings by state.
+- **Saves.** Schema 14. `persistence/migrate.ts` runs one step per version before checking: 13 → 14 adds empty
+  `demands` to governments and vacates a party post held by someone who is also a minister (a state the old
+  cabinet code could produce). A v13 fixture (`tests/fixtures/save-v13.json.gz`) is migrated in the tests.
+- **Web.** Screens `organisation.tsx` (branches, money, prospects with reasons and the opening range, the road to
+  national status) and `elections.tsx` (coming elections, strengths, risks and openings, voter groups by
+  `groupAppeal`, a campaign planner with message fit per state, candidate selection, results against the
+  previous election and the polls, district by district). `Pickers.tsx` holds the editors: campaign planner,
+  criticism campaign, budget package, reshuffle and shadow cabinet; each builds a catalogue action, asks
+  `predictAction` for the estimate and queues it. Views: `presentation/organisation.ts`, `elections.ts`,
+  `people.ts`, `founding.ts`. The home page founds a party (`FoundingWizard.tsx`).
 
 ### Gameplay clarity (Phase 8)
 
@@ -961,6 +1021,6 @@ Each module's header comment gives its equations, and every coefficient is in
 Individual citizens (demographic groups are used instead), financial markets beyond
 federal bond confidence, state bond markets, exchange
 rates and capital flows, military operations and alliances beyond relations, foreign domestic detail beyond
-political groups, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies, party splits and mergers,
+political groups, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies, party splits and mergers, founding a party mid-game, NPC reshuffles,
 courts, the upper house, and AI-generated text. No LLM is involved
 in any numerical outcome.

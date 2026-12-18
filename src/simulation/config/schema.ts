@@ -116,6 +116,8 @@ export const StateConfigSchema = z.object({
   /** Exposure to natural hazards (1 = average); drives floods, droughts and storms. */
   hazards: z.object({ flood: weight, drought: weight, storm: weight }).default({ flood: 1, drought: 1, storm: 1 }),
   demographics: z.record(id, fraction),
+  /** States sharing a border. Used for party expansion (parties/expansion.ts); must be symmetric. */
+  neighbours: z.array(id).default([]),
 });
 
 export const CountryConfigSchema = z.object({
@@ -243,6 +245,12 @@ export const ScenarioSchema = z
     if (stateIds.size !== s.states.length) issue("state ids must be unique");
     if (partyIds.size !== s.parties.length) issue("party ids must be unique");
     if (stateIds.has("federal")) issue('"federal" is reserved and cannot be a state id');
+    for (const st of s.states) {
+      for (const n of st.neighbours) {
+        if (!stateIds.has(n) || n === st.id) issue(`${st.id}: unknown neighbour ${n}`);
+        else if (!s.states.find((x) => x.id === n)!.neighbours.includes(st.id)) issue(`${st.id} borders ${n} but not the other way round`);
+      }
+    }
 
     const seats = sum(s.parties.map((p) => p.initialFederalSeats));
     if (seats !== s.country.parliamentSeats) {

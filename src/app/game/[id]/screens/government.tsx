@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { governmentOf } from "../../../../simulation/index";
-import { billRows, chamberOrder, chamberView, coalitionView, policyRows } from "../../../../presentation/index";
+import { billRows, chamberOrder, chamberView, coalitionView, policyRows, reshuffleView } from "../../../../presentation/index";
+import { ReshufflePicker } from "../Pickers";
 import { Badge, BarList, Empty, Ledger, Meter, Panel, PartyChip, ScreenHead } from "../ui";
 import { PolicyTable } from "./budget";
 import type { ScreenProps } from "./common";
@@ -24,11 +25,12 @@ export function Government({ game, gameId, place }: ScreenProps & { place?: stri
   const totalPosts = c.cabinet.length || 1;
   const governingSeats = parties.reduce((s, p) => s + p.seats, 0) || 1;
   const leads = governmentOf(game, j)?.leadPartyId === game.playerPartyId;
+  const reshuffle = reshuffleView(game, j);
 
   return (
     <div className="stack">
       <ScreenHead title="Government">
-        Who holds office, how the cabinet is shared between parties, and what the government is doing. Ministers are chosen by each party from its best available politicians for the posts it holds under the agreement.
+        Who holds office, how the cabinet is shared between parties, and what the government is doing. Each party fills the posts the agreement gives it, and may reshuffle them.
       </ScreenHead>
       <nav className="picker" aria-label="Government">
         {governed.map((x) => <Link key={x} href={href(x)} aria-current={x === j ? "page" : undefined}>{chamberView(game, x).place}</Link>)}
@@ -76,8 +78,30 @@ export function Government({ game, gameId, place }: ScreenProps & { place?: stri
             </table>
           </div>
         )}
-        <p className="note">There is no reshuffle in this game: the share of posts changes only by renegotiating the coalition agreement{leads ? <> (<Link href={`/game/${gameId}?view=coalition&place=${j}`}>Coalition</Link>)</> : ""}.</p>
+        <p className="note">The share of posts changes only by renegotiating the coalition agreement{leads ? <> (<Link href={`/game/${gameId}?view=coalition&place=${j}`}>Coalition</Link>)</> : ""}.</p>
       </Panel>
+
+      {reshuffle.length > 0 && (
+        <Panel title="Reshuffle your ministers" yours lede="You can move or replace the ministers in your party's posts. Competence decides how well a department is run. Dropping a popular minister costs credibility, and their faction takes it badly. A new minister settles in for two quarters before they can be moved again. Each appointment uses an action slot.">
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Post</th><th>Minister now</th><th className="num">Competence</th><th className="num">Performance</th><th>Dropping them costs</th><th>Appoint instead</th></tr></thead>
+              <tbody>
+                {reshuffle.map((r) => (
+                  <tr key={r.portfolio}>
+                    <td>{r.portfolio}</td>
+                    <td>{r.minister.name}<div className="note">{r.minister.faction}</div></td>
+                    <td className="num">{r.minister.competence}</td>
+                    <td className="num">{r.minister.performance}</td>
+                    <td className="small">{r.dropCost ?? "Nothing much"}</td>
+                    <td><ReshufflePicker post={r} jurisdictionId={j} partyId={game.playerPartyId} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      )}
 
       <Panel title="Legislation before parliament" aside={<Link href={`/game/${gameId}?view=bills&place=${j}&filter=pending`}>Bills awaiting a vote</Link>}>
         {pending.length === 0 ? <p className="muted">No government bill is awaiting a vote.</p> : (

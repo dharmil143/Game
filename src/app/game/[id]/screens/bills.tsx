@@ -25,6 +25,7 @@ function BillDetail({ game, gameId, options, id }: MoveScreenProps & { id: strin
   if (!b) return <Empty title="No such bill">It may belong to another game. <Link href={`/game/${gameId}?view=bills`}>All bills</Link></Empty>;
   const whip = b.pending ? whipOption(options, { kind: "bill", billId: b.id }) : undefined;
   const amend = optionsOf(options, "proposeAmendment", (a) => a.billId === b.id);
+  const withdraw = optionsOf(options, "withdrawBill", (a) => a.billId === b.id)[0];
   return (
     <div className="stack">
       <p className="small"><Link href={`/game/${gameId}?view=bills&place=${b.jurisdictionId}`}>All bills in {b.place}</Link></p>
@@ -61,6 +62,12 @@ function BillDetail({ game, gameId, options, id }: MoveScreenProps & { id: strin
         <Panel title="Next quarter's division" lede="The engine's forecast with every party voting its own view. Whips, amendments and events this quarter can change it.">
           {b.expected && <DivisionBar d={b.expected} expected />}
           <div style={{ marginTop: "0.75rem" }}>{whip ? <WhipChoice option={whip} /> : <p className="note">Your party has no vote in this legislature.</p>}</div>
+          {withdraw && (
+            <div style={{ marginTop: "0.75rem" }}>
+              <OptionMove option={withdraw} label="Withdraw the bill" />
+              <p className="note">Your party sponsors this bill. Withdrawing it avoids a defeat if the forecast is against you, at a small cost in credibility (larger for a government bill).</p>
+            </div>
+          )}
         </Panel>
       )}
       {b.division && (

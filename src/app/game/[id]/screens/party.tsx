@@ -11,8 +11,6 @@ export function Party({ game, gameId }: ScreenProps) {
   const p = partyView(game);
   const act = (category: string) => `/game/${gameId}?view=actions&category=${category}`;
   const moves = catalogueView(game).filter((c) => c.category === "party" || c.category === "campaign");
-  const fin = p.finances;
-  const latest = fin.quarters[0];
   const atRisk = p.contenders.some((c) => c.backing >= p.challengeThreshold);
 
   return (
@@ -28,8 +26,6 @@ export function Party({ game, gameId }: ScreenProps) {
             { label: "Public credibility", value: `${Math.round(p.credibility)}/100` },
             { label: "Whip", value: `${p.whip} (discipline ${share(p.discipline, 0)})`, note: "A strict whip adds discipline but upsets factions far from the leader; a free vote does the opposite." },
             ...(p.leader ? [{ label: "Leader's popularity / performance", value: `${p.leader.popularity} / ${p.leader.performance}` }] : []),
-            { label: "Members", value: p.members.toLocaleString("en-US") },
-            { label: "Cash (national / branches)", value: `${money(p.cash)} / ${money(p.branchCash)}` },
           ]} />
           <p className="note">
             Manifesto priorities: {p.manifesto.join(", ")}. Stance: economically {lean(p.ideology.economic, "left", "right")}, socially {lean(p.ideology.social, "progressive", "conservative")}.
@@ -75,70 +71,18 @@ export function Party({ game, gameId }: ScreenProps) {
       </Panel>
 
       <div className="cols">
-        <Panel title="Money" lede={latest ? `Income and spending in ${latest.date}, national and branches together.` : "No quarter has been played yet."}>
-          {latest && (
-            <FinTable head={["", "$"]} rows={[
-              ...latest.income.map((r) => ({ label: r.label, cells: [money(r.amount)] })),
-              ...latest.spending.map((r) => ({ label: r.label, cells: [`−${money(r.amount)}`], kind: "sub" as const })),
-              { label: latest.net >= 0 ? "Saved" : "Overspent", cells: [<span key="n" className={latest.net >= 0 ? "good-text" : "bad-text"}>{latest.net >= 0 ? money(latest.net) : `−${money(-latest.net)}`}</span>], kind: "total" as const },
-            ]} />
-          )}
-          <Ledger rows={[
-            { label: "Expected small donations next quarter", value: money(fin.nextDonations) },
-            { label: "Expected money from organised interests", value: money(fin.nextInterestMoney) },
-            { label: "A fundraising drive would raise", value: money(fin.fundraisingWouldRaise), note: "A party move; it costs an action slot." },
-            { label: "Legal limits", value: `${money(fin.donationCap)} per donor`, note: `Campaign spending is capped at $${fin.campaignLimitPerResident} per resident in each election.` },
-          ]} />
-          {fin.quarters.length > 1 && (
-            <details className="figures">
-              <summary>Earlier quarters</summary>
-              <FinTable head={["Quarter", "Income", "Spending", "Net"]} rows={fin.quarters.map((q) => {
-                const inc = q.income.reduce((s, r) => s + r.amount, 0);
-                const out = q.spending.reduce((s, r) => s + r.amount, 0);
-                return { label: q.date, cells: [money(inc), money(out), q.net >= 0 ? money(q.net) : `−${money(-q.net)}`] };
-              })} />
-            </details>
-          )}
-        </Panel>
-
         <Panel title="Where you stand" lede="Your role in each legislature and who leads the party there.">
           <FinTable head={["Legislature", "Role", "Party leader there", "Election in"]} rows={p.positions.map((r) => ({ label: r.place, cells: [r.role, r.leaderThere, r.quartersToElection === 1 ? "1 quarter" : `${r.quartersToElection} quarters`] }))} />
         </Panel>
+        <Panel title="Organisation and elections" lede="Branches, expansion and money are on the Organisation screen; campaigns, candidates and results on Elections.">
+          <Ledger rows={[
+            { label: "Members", value: p.members.toLocaleString("en-US") },
+            { label: "Branches", value: p.branches.length },
+            { label: "Cash (national / branches)", value: `${money(p.cash)} / ${money(p.branchCash)}` },
+          ]} />
+          <p className="moves"><Link className="button secondary small" href={`/game/${gameId}?view=organisation`}>Organisation</Link> <Link className="button secondary small" href={`/game/${gameId}?view=elections`}>Elections</Link></p>
+        </Panel>
       </div>
-
-      <Panel title="Candidate selection" lede="Before each election the party chooses how candidates are picked. Better candidates move your vote on election day. Each approach shifts nominations between factions, and a faction that loses out may dispute the slate. If you never choose, local branches pick." aside={<Link href={act("party")}>Select candidates</Link>}>
-        <FinTable
-          head={["Election", "Status", "Options"]}
-          rows={p.candidates.map((c) => ({
-            label: <>{c.place} <span className="muted small">in {c.quartersToElection === 1 ? "1 quarter" : `${c.quartersToElection} quarters`}</span></>,
-            cells: [
-              c.chosen ? <Badge key="s" tone="good">Chosen: {c.chosen.approach}, quality {Math.round(c.chosen.quality)}{c.chosen.disputedBy ? `, disputed by ${c.chosen.disputedBy}` : ""}</Badge> : c.opensIn !== null ? `Opens in ${c.opensIn === 1 ? "1 quarter" : `${c.opensIn} quarters`}` : <Badge key="s" tone="warn">Open now</Badge>,
-              c.options.length === 0 ? "—" : (
-                <ul key="o" className="plain small" style={{ textAlign: "left" }}>
-                  {c.options.map((o) => (
-                    <li key={o.approach}>
-                      <strong>{o.label}</strong>: quality {Math.round(o.quality)}, {o.voteEffect >= 0 ? "helps" : "costs"} your vote ({o.voteEffect >= 0 ? "+" : "−"}{Math.abs(o.voteEffect).toFixed(1)}){o.cost > 0 && `, costs ${money(o.cost)}`}
-                      {o.pleased.length > 0 && `; pleases ${o.pleased.join(", ")}`}{o.dispute && `; ${o.dispute}`}
-                      {o.problem && <span className="error"> Not possible: {o.problem}</span>}
-                    </li>
-                  ))}
-                </ul>
-              ),
-            ],
-          }))}
-          caption="Vote effect is in the engine's own units (log-odds × 100): +10 adds roughly two points to a party polling 30%."
-        />
-      </Panel>
-
-      <Panel title="State branches" lede="Branches recruit, organise and campaign in their state. Organisation multiplies what campaign money buys.">
-        <FinTable
-          head={["State", "Members", "Morale", "Volunteers", "Organisation", "Cash", "Campaign room left", "Leader"]}
-          rows={p.branches.map((b) => ({
-            label: <>{b.place}{b.underWay.length > 0 && <p className="note">{b.underWay.join("; ")}</p>}</>,
-            cells: [b.members.toLocaleString("en-US"), Math.round(b.memberMood), Math.round(b.volunteers).toLocaleString("en-US"), <Meter key="o" value={b.organisation} />, money(b.cash), money(b.campaignRoom), b.leader],
-          }))}
-        />
-      </Panel>
 
       <Panel title="Organised interests" lede="Unions, business, farmers and others: their standing with you (−100 to +100) decides their money and endorsements.">
         <FinTable

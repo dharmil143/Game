@@ -197,7 +197,7 @@ export function divisionView(g: GameState, r: VoteResult): DivisionView {
 // --- Bills -----------------------------------------------------------------------------------------
 
 export const BILL_STATUS_LABELS: Record<BillStatus, string> = {
-  draft: "Drafted", introduced: "Before parliament", debate: "In debate", amendments: "Amendments", vote: "Division", enacted: "Passed", rejected: "Defeated", lapsed: "Lapsed",
+  draft: "Drafted", introduced: "Before parliament", debate: "In debate", amendments: "Amendments", vote: "Division", enacted: "Passed", rejected: "Defeated", lapsed: "Lapsed", withdrawn: "Withdrawn",
 };
 const KIND_LABELS: Record<Bill["kind"], string> = { government: "Government bill", private: "Private member's bill", budget: "Budget (appropriation) bill" };
 const TARGET_LABELS: Record<string, string> = {
@@ -297,6 +297,13 @@ function stagesOf(g: GameState, b: Bill): Stage[] {
     return [
       { label: "Introduced", state: wasIntroduced ? "done" : "failed", date: date(g, b.introducedTurn), note: wasIntroduced ? null : "Never reached the floor" },
       { label: "Lapsed", state: "failed", date: date(g, lapsed.turn), note: lapsed.note ? capital(lapsed.note) : null },
+    ];
+  }
+  const withdrawn = at("withdrawn");
+  if (withdrawn) {
+    return [
+      { label: "Introduced", state: "done", date: date(g, b.introducedTurn), note: `By the ${short(g, b.sponsorPartyId)}` },
+      { label: "Withdrawn", state: "failed", date: date(g, withdrawn.turn), note: "Withdrawn by its sponsor before the vote" },
     ];
   }
   const pending = b.status === "introduced";
@@ -506,11 +513,11 @@ export function oppositionView(g: GameState, j: JurisdictionId): OppositionView 
   };
 }
 
-/** Bills decided (passed, defeated or lapsed) in the quarter just played, newest legislature business first. */
+/** Bills decided (passed, defeated, lapsed or withdrawn) in the quarter just played, newest legislature business first. */
 export function recentlyDecided(g: GameState): BillRow[] {
   const last = g.turn - 1;
   return Object.values(g.bills)
-    .filter((b) => (b.status === "enacted" || b.status === "rejected" || b.status === "lapsed") && b.statusHistory.at(-1)?.turn === last)
+    .filter((b) => (b.status === "enacted" || b.status === "rejected" || b.status === "lapsed" || b.status === "withdrawn") && b.statusHistory.at(-1)?.turn === last)
     .filter((b) => !(b.status === "lapsed" && b.statusHistory[0]?.status === "draft" && b.statusHistory.length <= 2))
     .sort((a, b) => (a.jurisdictionId === FEDERAL ? -1 : 0) - (b.jurisdictionId === FEDERAL ? -1 : 0) || (a.id < b.id ? -1 : 1))
     .map((b) => billRow(g, b));

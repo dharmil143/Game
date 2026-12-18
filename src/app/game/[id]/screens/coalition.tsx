@@ -2,6 +2,8 @@ import Link from "next/link";
 import { coalitionPlaces, coalitionView, formationView, place as placeName, type TermsView } from "../../../../presentation/index";
 import { NegotiationTable } from "../NegotiationTable";
 import { AnswerMove, OptionMove, WhipChoice } from "../Moves";
+import { AddMove } from "../QueueContext";
+import type { Action } from "../../../../simulation/model/types";
 import { Badge, Empty, Ledger, Panel, PartyChip, ScreenHead, Timeline } from "../ui";
 import { optionsOf, whipOption, type MoveScreenProps } from "./common";
 
@@ -113,14 +115,37 @@ export function Coalition({ game, gameId, options, place }: MoveScreenProps & { 
             )}
           </Panel>
 
+          {coalition.demands.length > 0 && (
+            <Panel title="Partners' demands" yours={coalition.playerRole === "lead"} lede="An unhappy partner can press one demand between renegotiations. The lead party meets it (the agreement changes and the partner is pleased) or refuses (the partner is less happy). A demand left unanswered for two quarters lapses and costs more goodwill than a refusal. Answering uses no action slot.">
+              <ul className="plain">
+                {coalition.demands.map((d) => {
+                  const answer = optionsOf(options, "answerDemand", (a) => a.demandId === d.id)[0];
+                  return (
+                    <li key={d.id} className="reading">
+                      <div className="item-head"><strong>{d.party}: {d.what}</strong><span className="small muted">Raised {d.made}; {d.quartersLeft === 0 ? "lapses this quarter" : `answer within ${d.quartersLeft} ${d.quartersLeft === 1 ? "quarter" : "quarters"}`}</span></div>
+                      {answer ? (
+                        answer.problem ? <p className="note">{answer.problem}</p> : (
+                          <span className="moves">
+                            <AddMove action={{ ...(answer.action as Extract<Action, { type: "answerDemand" }>), accept: true }} label="Meet the demand" queuedLabel="Meeting it" />
+                            <AddMove action={{ ...(answer.action as Extract<Action, { type: "answerDemand" }>), accept: false }} label="Refuse" queuedLabel="Refusing" secondary />
+                          </span>
+                        )
+                      ) : <p className="note">{d.awaitingYou ? "You cannot answer this now." : `The ${coalition.lead} decides.`}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+          )}
+
           <div className="cols">
             <Panel title="Disagreements" lede="Government bills and budgets in the last two years where a partner did not vote with the lead party.">
               {coalition.disagreements.length === 0 ? <p className="muted">Partners have voted with the government every time.</p> : (
                 <ul className="plain small">{coalition.disagreements.map((d, i) => <li key={i}><span className="muted">{d.date}</span> The {d.party} {d.how} on <em>{d.title}</em>.</li>)}</ul>
               )}
             </Panel>
-            <Panel title="Changes in office">
-              <Timeline items={coalition.changes} empty="No partner has left or rejoined, and the terms have not been renegotiated." />
+            <Panel title="The coalition's record" lede="Walk-outs, renegotiations, partners' demands and how they were answered, newest first.">
+              <Timeline items={coalition.changes} empty="No partner has left or rejoined, no demands have been made, and the terms have not been renegotiated." />
             </Panel>
           </div>
 

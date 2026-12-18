@@ -369,6 +369,26 @@ export interface Government {
   priority: PolicyArea | null;
   /** Satisfaction of each junior partner and support party with the arrangement, 0..100. */
   partnerSatisfaction: Record<PartyId, number>;
+  /** Demands partners have raised outside renegotiation, awaiting the lead party's answer (coalition/demands.ts). */
+  demands: PartnerDemand[];
+}
+
+/** What a party asks for in coalition talks or from a government it belongs to. */
+export type Demand =
+  | { kind: "headOfGovernment" }
+  | { kind: "portfolio" }
+  | { kind: "priority"; area: PolicyArea }
+  | { kind: "budget"; spendingChange: number; taxChange: number }
+  | { kind: "concession"; area: PolicyArea };
+
+/** A demand a partner put to the government it belongs to, outside renegotiation. */
+export interface PartnerDemand {
+  id: string;
+  partyId: PartyId;
+  demand: Demand;
+  madeTurn: number;
+  /** The last quarter the lead party can answer; unanswered, it counts as refused. */
+  expiresTurn: number;
 }
 
 export type GovernmentEndReason =
@@ -418,7 +438,7 @@ export interface PendingOffer {
 
 // --- Parliament ---------------------------------------------------------------
 
-export type BillStatus = "draft" | "introduced" | "debate" | "amendments" | "vote" | "enacted" | "rejected" | "lapsed";
+export type BillStatus = "draft" | "introduced" | "debate" | "amendments" | "vote" | "enacted" | "rejected" | "lapsed" | "withdrawn";
 
 /**
  * What a policy does once implemented (see modules/policies/effects.ts).
@@ -841,7 +861,7 @@ export type Action =
   | { type: "adjustSpending"; partyId: PartyId; jurisdictionId: JurisdictionId; department: DepartmentId; change: number }
   /** Change one tax rate, percentage points. */
   | { type: "adjustTax"; partyId: PartyId; jurisdictionId: JurisdictionId; tax: TaxId; change: number }
-  | { type: "campaign"; partyId: PartyId; stateId: StateId; amount: number; standing?: true }
+  | { type: "campaign"; partyId: PartyId; stateId: StateId; amount: number; standing?: true; focus?: CampaignFocus }
   | { type: "fundraise"; partyId: PartyId }
   // --- Government formation and coalition management
   | { type: "proposeGovernment"; partyId: PartyId; terms: AgreementTerms }
@@ -854,6 +874,12 @@ export type Action =
   | { type: "introduceBill"; partyId: PartyId; jurisdictionId: JurisdictionId; templateId: string }
   /** Introduce a bill repealing an act in force (`policyId` is the act's bill id). */
   | { type: "introduceRepeal"; partyId: PartyId; jurisdictionId: JurisdictionId; policyId: string }
+  /** The sponsor withdraws a bill before its division (parliament/withdrawal.ts). */
+  | { type: "withdrawBill"; partyId: PartyId; billId: string }
+  /** A governing party puts one of its politicians into a portfolio it holds (government/reshuffle.ts). */
+  | { type: "appointMinister"; partyId: PartyId; jurisdictionId: JurisdictionId; portfolio: string; politicianId: PoliticianId }
+  /** The lead party answers a partner's demand (coalition/demands.ts). */
+  | { type: "answerDemand"; partyId: PartyId; jurisdictionId: JurisdictionId; demandId: string; accept: boolean }
   /** The lead party sets the measures of the appropriation bill introduced this quarter. */
   | { type: "setBudgetPackage"; partyId: PartyId; jurisdictionId: JurisdictionId; package: BudgetPackage }
   | { type: "proposeAmendment"; partyId: PartyId; billId: string; kind: AmendmentKind }
@@ -884,6 +910,10 @@ export type Action =
   | { type: "appointOfficial"; partyId: PartyId; post: OfficialPost | "deputy"; politicianId: PoliticianId }
   | { type: "selectCandidates"; partyId: PartyId; jurisdictionId: JurisdictionId; approach: SelectionApproach }
   | { type: "organize"; partyId: PartyId; stateId: StateId; kind: InitiativeKind; amount: number }
+  /** Open a branch in a state the party does not yet contest (parties/expansion.ts). */
+  | { type: "establishBranch"; partyId: PartyId; stateId: StateId }
+  /** A regional party turns national: its leader moves to federal politics (parties/expansion.ts). */
+  | { type: "goNational"; partyId: PartyId }
   // --- Crises
   /** A government responds to a crisis it is responsible for (or the federation helps a state). */
   | { type: "respondToCrisis"; partyId: PartyId; crisisId: string; response: ResponseId }
@@ -910,6 +940,16 @@ export type Action =
   | { type: "humanitarianAid"; partyId: PartyId; countryId: CountryId; amount: number };
 
 export type ActionType = Action["type"];
+
+/**
+ * What a campaign concentrates on: a policy area (it works better where voters care about it and the party is
+ * believed on it) and a voter group (it works better where the group is numerous and close to the party).
+ * Either may be null; no focus is a general campaign.
+ */
+export interface CampaignFocus {
+  area: PolicyArea | null;
+  groupId: GroupId | null;
+}
 export type FactionConcession = "priority" | "consult";
 
 /** What a whip instruction applies to: a bill, a motion, or any investiture vote in a jurisdiction this quarter. */
@@ -931,6 +971,8 @@ export interface ElectionResult {
   votes: Record<PartyId, number>;
   seats: Record<PartyId, number>;
   totalSeats: number;
+  /** Federal elections since schema 14: each state's district (vote shares and seats won). */
+  byState?: Record<StateId, { votes: Record<PartyId, number>; seats: Record<PartyId, number> }>;
 }
 
 export type GameEvent =
@@ -951,6 +993,12 @@ export type GameEvent =
   | { kind: "governmentFell"; turn: number; jurisdictionId: JurisdictionId; governmentId: string; reason: GovernmentEndReason }
   | { kind: "coalitionWithdrawal"; turn: number; jurisdictionId: JurisdictionId; partyId: PartyId; role: "partner" | "support" }
   | { kind: "renegotiation"; turn: number; jurisdictionId: JurisdictionId; partyId: PartyId; accepted: boolean; detail: string }
+  | { kind: "partnerDemand"; turn: number; jurisdictionId: JurisdictionId; partyId: PartyId; demandId: string; demand: Demand }
+  | { kind: "demandAnswered"; turn: number; jurisdictionId: JurisdictionId; partyId: PartyId; demandId: string; demand: Demand; outcome: "accepted" | "refused" | "lapsed" }
+  | { kind: "ministerAppointed"; turn: number; jurisdictionId: JurisdictionId; partyId: PartyId; portfolio: string; politicianId: PoliticianId; replacedId: PoliticianId | null }
+  | { kind: "billWithdrawn"; turn: number; billId: string; partyId: PartyId }
+  | { kind: "branchEstablished"; turn: number; partyId: PartyId; stateId: StateId; support: number; members: number }
+  | { kind: "wentNational"; turn: number; partyId: PartyId; homeStateId: StateId }
   | { kind: "snapElectionCalled"; turn: number; jurisdictionId: JurisdictionId; electionTurn: number }
   | { kind: "billIntroduced"; turn: number; billId: string }
   | { kind: "amendmentVote"; turn: number; billId: string; partyId: PartyId; amendment: AmendmentKind; result: VoteResult }
@@ -1056,7 +1104,7 @@ export interface InterestState {
   standing: Record<PartyId, number>;
 }
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 export interface GameState {
   schemaVersion: typeof SCHEMA_VERSION;

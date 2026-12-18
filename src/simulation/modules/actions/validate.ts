@@ -52,6 +52,11 @@ import { contestsState, formationOf, governmentOf, jurisdictionIds, legislatureO
 import { ministerPool, validateTerms } from "../coalition/agreement.js";
 import { ActionSchema } from "./schema.js";
 import { foreignActionProblem } from "../international/actions.js";
+import { getScenario } from "../../config/index.js";
+import { appointmentProblem } from "../government/reshuffle.js";
+import { withdrawalProblem } from "../parliament/withdrawal.js";
+import { answerProblem as demandAnswerProblem } from "../coalition/demands.js";
+import { branchCost, expansionProblem, nationalProblem } from "../parties/expansion.js";
 
 interface PartyBudget {
   /** Counted actions so far, by jurisdiction. */
@@ -79,7 +84,11 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "scrutinizeSpending":
     case "criticismCampaign":
     case "appointShadowCabinet":
+    case "appointMinister":
+    case "answerDemand":
       return a.jurisdictionId;
+    case "withdrawBill":
+      return game.bills[a.billId]?.jurisdictionId ?? FEDERAL;
     case "campaign":
     case "organize":
     case "answerProgramme":
@@ -120,6 +129,9 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     case "ambassador":
     case "diplomaticTalks":
     case "humanitarianAid":
+    // Founding branches and going national are party-wide decisions.
+    case "establishBranch":
+    case "goNational":
       return FEDERAL;
   }
 }
@@ -141,7 +153,7 @@ function spend(budget: PartyBudget, stateId: string | null, amount: number): Che
 
 type Check = string | null;
 
-const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement", "setStandingOrders"]);
+const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement", "setStandingOrders", "answerDemand"]);
 
 /** Action slots an action uses: 0 for answers and whips, bigMoveCost for big moves, otherwise 1. */
 export function actionCost(a: Action): number {
@@ -374,6 +386,7 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       if (a.type === "campaign") {
         if (!game.states[a.stateId]) return `unknown state ${a.stateId}`;
         if (!contestsState(party, a.stateId)) return `${party.shortName} does not contest ${a.stateId}`;
+        if (a.focus?.groupId && !getScenario(game.scenarioId).groups.some((g) => g.id === a.focus?.groupId)) return `unknown group ${a.focus.groupId}`;
       } else {
         const problem = inOpposition(game, a.partyId, a.jurisdictionId) ?? areaAllowed(a.jurisdictionId, a.area);
         if (problem) return problem;
@@ -421,6 +434,16 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       return inOpposition(game, a.partyId, a.jurisdictionId) ?? once(budget, `scrutiny:${a.jurisdictionId}`, "scrutinising spending");
     case "appointShadowCabinet":
       return checkShadowCabinet(game, a) ?? once(budget, `shadow:${a.jurisdictionId}`, "appointing a shadow cabinet");
+    case "appointMinister":
+      return appointmentProblem(game, a.partyId, a.jurisdictionId, a.portfolio, a.politicianId) ?? once(budget, `minister:${a.jurisdictionId}:${a.portfolio}`, "filling this post");
+    case "withdrawBill":
+      return withdrawalProblem(game, a.partyId, a.billId) ?? once(budget, `withdraw:${a.billId}`, "withdrawing this bill");
+    case "answerDemand":
+      return demandAnswerProblem(game, a.partyId, a.jurisdictionId, a.demandId, a.accept) ?? once(budget, `demand:${a.demandId}`, "answering this demand");
+    case "establishBranch":
+      return expansionProblem(game, a.partyId, a.stateId) ?? once(budget, "branch", "opening a branch") ?? spend(budget, null, branchCost(game, a.stateId));
+    case "goNational":
+      return nationalProblem(game, a.partyId) ?? once(budget, "national", "going national");
     case "challengeLeader":
       return challengeLeaderProblem(game, a.partyId, a.candidateId) ?? once(budget, "leadership", "acting on the leadership");
     case "endorseCandidate":

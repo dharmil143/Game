@@ -95,6 +95,7 @@ import { crisisDecisions } from "../events/npc.js";
 import { intergovernmentalDecisions } from "../federal-state/npc.js";
 import { actionCost, actionJurisdiction, actionLimit, validateActions } from "../actions/validate.js";
 import { internalDecisions } from "./party.js";
+import { wouldMeet } from "../coalition/demands.js";
 import { lean, temperamentOf } from "./strategy.js";
 
 const ST = PARAMS.strategy;
@@ -142,7 +143,10 @@ function coalitionActions(game: GameState, party: Party, humans: ReadonlySet<Par
       const limit = (gov.partyIds.includes(party.id) ? S.partnerWithdrawal : S.supportWithdrawal) * lean(temperamentOf(game, party).risk, ST.withdrawSpread);
       if (sat < limit) plan.counted.push({ type: "withdrawFromGovernment", partyId: party.id, jurisdictionId: j });
     }
-    if (gov.leadPartyId !== party.id || game.turn - gov.agreement.signedTurn < 4) continue;
+    if (gov.leadPartyId !== party.id) continue;
+    // Partners' demands: met when the lead would still accept the changed terms itself (coalition/demands.ts).
+    for (const d of gov.demands) plan.counted.push({ type: "answerDemand", partyId: party.id, jurisdictionId: j, demandId: d.id, accept: wouldMeet(game, gov, d) });
+    if (gov.demands.length > 0 || game.turn - gov.agreement.signedTurn < 4) continue;
     const members = sortedKeys(gov.partnerSatisfaction);
     if (members.some((p) => humans.has(p))) continue;
     const unhappy = members

@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { deleteGameAction, newGameAction } from "./actions";
 import { listGames, playableParties } from "../server/games";
+import { FOUNDING_AREAS, STRATEGY_LABELS, FOUNDING_STRATEGY_IDS } from "../presentation/index";
+import { getScenario } from "../simulation/index";
+import { FoundingWizard } from "./FoundingWizard";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +20,7 @@ export default async function Home() {
 
       <div className="grid">
         <section className="card">
-          <h2>New game</h2>
+          <h2>Lead an established party</h2>
           <form action={newGameAction} className="form-row">
             <label>
               Party
@@ -62,6 +65,16 @@ export default async function Home() {
           )}
         </section>
       </div>
+
+      <section className="card founding-card">
+        <h2>Or found your own party</h2>
+        <p className="muted small">A new party starts with no seats, a few thousand members and a small budget. It has to earn recognition, build branches and win elections to matter.</p>
+        <FoundingWizard
+          states={getScenario("veridia").states.map((s) => ({ id: s.id, name: s.name }))}
+          areas={FOUNDING_AREAS}
+          strategies={FOUNDING_STRATEGY_IDS.map((id) => ({ id, ...STRATEGY_LABELS[id] }))}
+        />
+      </section>
     </main>
   );
 }

@@ -6,6 +6,8 @@ import type { Action, GameEvent, GameState, JurisdictionId, PartyId, PartyLedger
 export interface PendingEffects {
   /** Campaign spending this quarter, $ by state then party. */
   campaignSpend: Record<StateId, Record<PartyId, number>>;
+  /** Effective campaign dollars (spend × message fit², opinion/update.ts campaignFit): what moves support. */
+  campaignReach: Record<StateId, Record<PartyId, number>>;
   /** Approval points added to a government's approval this quarter (negative = damage). */
   approvalDelta: Record<JurisdictionId, number>;
   /** Log-odds added to a party's support in a state this quarter. */
@@ -71,7 +73,7 @@ export function createTurnContext(prev: GameState, config: ScenarioConfig, human
     next,
     turn: next.turn,
     config,
-    effects: { campaignSpend: {}, approvalDelta: {}, supportDelta: {}, groupResponses: {}, enactedBillIds: [], ledgers: {} },
+    effects: { campaignSpend: {}, campaignReach: {}, approvalDelta: {}, supportDelta: {}, groupResponses: {}, enactedBillIds: [], ledgers: {} },
     events: [],
     accepted: [],
     humanPartyIds,

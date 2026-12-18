@@ -28,7 +28,9 @@ npm run build && npm start                # the same, production build
 
 ## The web interface
 
-Start a game as any party and seed, or continue a saved one. A rail on the left groups the screens; the
+Start a game as any party and seed, found a party of your own (name, position, priorities, a founding state or
+the whole country, how the founders build it, and its leader, with a live charter of what it would start with),
+or continue a saved one. A rail on the left groups the screens; the
 bar at the top shows the date, the quarter, your role in the federal parliament, and a button to choose
 your moves.
 
@@ -66,12 +68,17 @@ your moves.
   stated reasons and demands) and the forecast investiture vote. Concede a demand with one click; the proposal
   is only made when you queue it. Lead parties renegotiate here too, and partners can walk out.
 - **Government:** each government's head, cabinet (performance, popularity, experience), posts against seats
-  for each party, programme, approval, pending bills and its acts.
-- **Opposition:** your shadow cabinet against the ministers, where the government is failing, your strongest
-  line of questioning, partners' moods, and questions, scrutiny, motions (including no confidence) and the
-  shadow cabinet as one-click moves.
-- **Your party:** leadership and the threat of a challenge, factions, money, candidate selection,
-  branches, organised interests, politicians, the party moves open to you and the party's history.
+  for each party, programme, approval, pending bills and its acts. Reshuffle the ministers in your party's posts.
+- **Opposition:** your shadow cabinet against the ministers (pick each spokesperson), where the government is
+  failing, your strongest line of questioning, partners' moods, questions, scrutiny, paid criticism campaigns
+  with an estimate, and motions (including no confidence).
+- **Leadership and factions:** leadership and the threat of a challenge, factions, organised interests,
+  politicians, the party moves open to you and the party's history.
+- **Organisation:** branches, money and where it goes, where the party could open its next branch (and why), and
+  the road to becoming a national party.
+- **Elections:** coming elections, strengths and weaknesses, risks and openings, voter groups, a campaign
+  planner (an issue and a voter group per state, with the engine's estimate), candidate selection, and results
+  against the last election and the polls, district by district.
 - **Crises and news:** each running crisis (who is responsible, what it hits, severity and attention
   over time, responses and opposition pressure), the news of the last year and the long record.
 - **World:** relations, trade by partner, agreements, organisations, disputes and conflicts, and
@@ -85,9 +92,9 @@ Moves chosen on any screen (a whip on the order paper, a question from the oppos
 proposal) join one queue for the quarter; the button at the top shows how many are queued and whether the
 engine will reject any. Readings of other parties are your judgment, not certainties: the game never shows a
 party's private valuation of a deal.
-Not in the web interface yet: founding a new party, and editing budget packages, shadow-cabinet
-appointments and standing orders by hand (the web submits them as the engine drafts them). There are no
-individual ministerial appointments or reshuffles in the game: ministers follow the agreed split of posts.
+The annual budget package is set on Budgets; partners' demands are answered on Coalition; a sponsor withdraws
+its bill from the bill's page. Not in the web interface yet: editing standing orders by hand (the web submits
+them as the engine drafts them).
 
 `--autopilot` lets the NPC logic play your party as well. Without it, your
 party takes no actions in `simulate`.

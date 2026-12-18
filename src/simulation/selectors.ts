@@ -507,7 +507,16 @@ export function totalSeatsHeld(game: GameState, partyId: PartyId): number {
 }
 
 /** Whether a party fields candidates in a given state's elections. */
+/**
+ * Whether a party contests a state: it has a branch there. Reach is not fixed by a party's type: a regional party
+ * that opens branches elsewhere (parties/expansion.ts) contests those states too.
+ */
 export function contestsState(party: Party, stateId: string): boolean {
+  return party.branches[stateId] !== undefined;
+}
+
+/** Where a party starts out when the world is created or the party founded: every state if national, its home state if regional. */
+export function foundingState(party: Pick<Party, "scope" | "homeStateId">, stateId: string): boolean {
   return party.scope === "national" || party.homeStateId === stateId;
 }
 

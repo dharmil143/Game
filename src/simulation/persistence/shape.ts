@@ -13,7 +13,7 @@ const shares = z.record(z.string(), num);
 const ideology = z.looseObject({ economic: num, social: num });
 
 const legislature = z.looseObject({ jurisdictionId: id, totalSeats: int, majority: int, seats: z.record(z.string(), int) });
-const government = z.looseObject({ id, leadPartyId: id, partyIds: z.array(id).min(1), supportPartyIds: z.array(id), status: z.enum(["active", "caretaker"]) });
+const government = z.looseObject({ id, leadPartyId: id, partyIds: z.array(id).min(1), supportPartyIds: z.array(id), status: z.enum(["active", "caretaker"]), demands: z.array(z.looseObject({ id, partyId: id, madeTurn: int, expiresTurn: int })) });
 const budget = z.looseObject({ spending: shares, taxRates: shares, debt: num, accounts: z.looseObject({}) });
 
 const party = z.looseObject({

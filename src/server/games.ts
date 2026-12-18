@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
   ActionSchema,
+  NewPartySchema,
   deserializeGame,
   initializeWorld,
   partiesOf,
@@ -88,6 +89,15 @@ export async function createGame(seed: string, partyId: string): Promise<string>
   if (!playableParties().some((p) => p.id === partyId)) throw new Error(`Unknown party: ${partyId}`);
   const id = randomUUID();
   await persist(id, initializeWorld({ seed: seed.trim() || "veridia", player: { kind: "existing", partyId } }), null);
+  return id;
+}
+
+/** A new game as a party the player founds. The input is untrusted: it must parse with the engine's NewPartySchema. */
+export async function createFoundedGame(seed: string, raw: unknown): Promise<string> {
+  const parsed = NewPartySchema.safeParse(raw);
+  if (!parsed.success) throw new Error("The new party's details are not valid.");
+  const id = randomUUID();
+  await persist(id, initializeWorld({ seed: seed.trim() || "veridia", player: { kind: "new", party: parsed.data } }), null);
   return id;
 }
 

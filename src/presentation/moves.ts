@@ -6,8 +6,11 @@
  */
 import {
   RESPONSES,
+  getScenario,
   findCrisis,
   type Action,
+  type CampaignFocus,
+  type Demand,
   type GameState,
   type JurisdictionId,
 } from "../simulation/index.js";
@@ -42,6 +45,27 @@ const faction = (g: GameState, partyId: string, id: string) => g.parties[partyId
 const pp = (v: number) => `${Math.abs(v).toFixed(2)} percentage points of GDP`;
 
 const NOW = "Takes effect when the quarter is played.";
+
+/** A demographic group's name. */
+export const groupLabel = (g: GameState, id: string): string => getScenario(g.scenarioId).groups.find((x) => x.id === id)?.name ?? "a voter group";
+
+/** A campaign's message in words, or "" for a general campaign. */
+export function focusText(g: GameState, f: CampaignFocus | undefined): string {
+  if (!f || (!f.area && !f.groupId)) return "";
+  const parts = [f.area ? `on ${areaLabel(f.area)}` : "", f.groupId ? `aimed at ${groupLabel(g, f.groupId).toLowerCase()}` : ""].filter(Boolean);
+  return parts.join(", ");
+}
+
+/** What a partner asks for, as the object of a sentence ("demands …"). */
+export function demandObject(d: Demand): string {
+  switch (d.kind) {
+    case "headOfGovernment": return "the head of government";
+    case "portfolio": return "another cabinet post";
+    case "priority": return `${areaLabel(d.area)} in the government's programme`;
+    case "budget": return `a budget commitment of spending ${signed(d.spendingChange, 2)}pp and revenue ${signed(d.taxChange, 2)}pp of GDP`;
+    case "concession": return `a commitment on ${areaLabel(d.area)}`;
+  }
+}
 const NEXT = "Decided next quarter: parliamentary business tabled now is voted on in the following quarter.";
 
 /** The move in words. */
@@ -73,8 +97,10 @@ export function describeMove(g: GameState, a: Action): MoveText {
       };
     case "campaign":
       return {
-        title: `Campaign in ${place(g, a.stateId)} with ${money(a.amount)}`,
-        explanation: "Spends party money on advertising and canvassing. It lifts support most where the party has room to grow, less where it is already strong.",
+        title: `Campaign in ${place(g, a.stateId)} with ${money(a.amount)}${focusText(g, a.focus) ? ` ${focusText(g, a.focus)}` : ""}`,
+        explanation: a.focus && (a.focus.area || a.focus.groupId)
+          ? "Spends party money on a targeted message. It goes further when the issue matters in the state, voters believe the party on it, and the group is large and close to the party; a poor fit wastes money."
+          : "Spends party money on advertising and canvassing. It lifts support most where the party has room to grow, less where it is already strong.",
         timing: NOW,
       };
     case "fundraise":
@@ -167,6 +193,39 @@ export function describeMove(g: GameState, a: Action): MoveText {
       };
     case "appointShadowCabinet":
       return { title: `Appoint a ${where(g, a.jurisdictionId)} shadow cabinet`, explanation: "Gives your politicians portfolios to shadow; good shadows make your questions and attacks land harder.", timing: NOW };
+    case "establishBranch":
+      return {
+        title: `Open a branch in ${place(g, a.stateId)}`,
+        explanation: "Founds a state organisation: a few local politicians and members, and a small starting vote. The party can then campaign, organise and stand in elections there. Opening support depends on how well the party fits the state.",
+        timing: "Paid now; the branch opens at the end of the quarter.",
+      };
+    case "goNational":
+      return {
+        title: "Become a national party",
+        explanation: "The party recruits a federal team and its leader moves to federal politics. Regionalist members resent leaving the home cause behind; the rest of the party is buoyed.",
+        timing: "At the end of the quarter.",
+      };
+    case "withdrawBill":
+      return { title: `Withdraw ${bill(g, a.billId)}`, explanation: "Takes the bill off the order paper before the vote. Avoids a defeat, but voters notice the climb-down.", timing: NOW };
+    case "appointMinister": {
+      const holder = g.federal.government && a.jurisdictionId === "federal" ? g.federal.government : g.states[a.jurisdictionId]?.government;
+      const current = holder?.cabinet.find((c) => c.portfolio === a.portfolio)?.politicianId;
+      return {
+        title: `Appoint ${person(g, a.politicianId)} as ${a.portfolio} minister${where(g, a.jurisdictionId) === "federal" ? "" : ` in ${where(g, a.jurisdictionId)}`}`,
+        explanation: `${current ? `Replaces ${person(g, current)}. ` : ""}A minister's competence shapes how well the department is run. Dropping a popular or influential minister costs credibility and upsets their faction.`,
+        timing: NOW,
+      };
+    }
+    case "answerDemand": {
+      const gov = a.jurisdictionId === "federal" ? g.federal.government : g.states[a.jurisdictionId]?.government;
+      const d = gov?.demands.find((x) => x.id === a.demandId);
+      const who = d ? g.parties[d.partyId]?.shortName ?? "the partner" : "the partner";
+      return {
+        title: `${a.accept ? "Meet" : "Refuse"} ${who}'s demand${d ? ` for ${demandObject(d.demand)}` : ""}`,
+        explanation: a.accept ? "Changes the coalition agreement as the partner asks. The partner is happier with the government." : "Keeps the agreement as it is. The partner is less happy with the government and may walk out if it is already unhappy.",
+        timing: NOW,
+      };
+    }
     case "challengeLeader":
       return {
         title: `Back ${person(g, a.candidateId)} to challenge for the party leadership`,

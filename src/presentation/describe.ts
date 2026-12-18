@@ -16,6 +16,7 @@ import {
 } from "../simulation/index.js";
 import { agreementLabel, crisisName, date, money, MOVE_LABELS, nation, organisationName, partyList, person, place, programmeName, short, signed, voteLine } from "./format.js";
 import { RAW, capital, type Names } from "./labels.js";
+import { demandObject, focusText } from "./moves.js";
 
 /** "a treaty", "an opposition motion". */
 const withArticle = (phrase: string): string => `${/^[aeiou]/i.test(phrase) ? "an" : "a"} ${phrase}`;
@@ -32,7 +33,12 @@ const programme = (g: GameState, id: string, n: Names): string => {
  */
 export function describeAction(g: GameState, a: ActionOutcome["action"], n: Names = RAW): string {
   switch (a.type) {
-    case "campaign": return `campaigned in ${n.state(g, a.stateId)} (${money(a.amount)})${a.standing ? " under its standing plan" : ""}`;
+    case "campaign": return `campaigned in ${n.state(g, a.stateId)} (${money(a.amount)})${a.focus && n !== RAW && focusText(g, a.focus) ? ` ${focusText(g, a.focus)}` : ""}${a.standing ? " under its standing plan" : ""}`;
+    case "establishBranch": return `opened a branch in ${n.state(g, a.stateId)}`;
+    case "goNational": return "set out to become a national party";
+    case "withdrawBill": return `withdrew ${g.bills[a.billId]?.title ?? a.billId}`;
+    case "appointMinister": return `appointed ${person(g, a.politicianId)} ${a.portfolio} minister (${place(g, a.jurisdictionId)})`;
+    case "answerDemand": return `${a.accept ? "met" : "refused"} a partner's demand (${place(g, a.jurisdictionId)})`;
     case "setStandingOrders": {
       const c = a.orders.campaign;
       return `set standing orders: ${c ? `campaign ${Math.round(c.share * 100)}% of cash a quarter above ${money(c.reserve)}${c.stateIds ? ` in ${c.stateIds.map((id) => n.state(g, id)).join(", ")}` : ""}${c.branches ? ", branches before their elections" : ""}` : "no campaigning"}; question time ${a.orders.questions ? "on" : "off"}`;
@@ -141,6 +147,12 @@ function eventLine(g: GameState, e: GameEvent, n: Names): string {
       const disputed = e.disputedBy ? `; the ${g.parties[e.partyId]?.factions.find((f) => f.id === e.disputedBy)?.name ?? e.disputedBy} dispute the nominations` : "";
       return `${n.icon("📋 ")}${short(g, e.partyId)} chose ${place(g, e.jurisdictionId)} candidates (${n.approach(e.approach)}${e.automatic ? ", by default" : ""}): quality ${Math.round(e.quality)}${disputed}`;
     }
+    case "partnerDemand": return `${n.icon("✋ ")}${short(g, e.partyId)} demands ${demandObject(e.demand)} from the ${place(g, e.jurisdictionId)} government`;
+    case "demandAnswered": return `${n.icon("✋ ")}${short(g, e.partyId)}'s demand for ${demandObject(e.demand)} (${place(g, e.jurisdictionId)}) was ${e.outcome === "lapsed" ? "left unanswered" : e.outcome === "accepted" ? "met" : "refused"}`;
+    case "ministerAppointed": return `${n.icon("🔁 ")}${person(g, e.politicianId)} (${short(g, e.partyId)}) becomes ${e.portfolio} minister (${place(g, e.jurisdictionId)})${e.replacedId ? `, replacing ${person(g, e.replacedId)}` : ""}`;
+    case "billWithdrawn": return `${n.icon("↩  ")}${short(g, e.partyId)} withdrew ${bill(e.billId)}`;
+    case "branchEstablished": return `${n.icon("🏛  ")}${short(g, e.partyId)} opens a branch in ${place(g, e.stateId)} (${(e.support * 100).toFixed(1)}% to start, ${e.members.toLocaleString("en-US")} members)`;
+    case "wentNational": return `${n.icon("🏛  ")}${short(g, e.partyId)} becomes a national party`;
     case "careerChange": return `${person(g, e.politicianId)} (${short(g, e.partyId)}) ${e.started ? "becomes" : "leaves post as"} ${e.role}`;
     case "politicianRetired": return `${n.icon("👋 ")}${person(g, e.politicianId)} (${short(g, e.partyId)}) ${e.reason}; ${person(g, e.successorId)} comes in`;
     case "policyMilestone": return `${n.icon("⚙  ")}${e.summary} (${place(g, g.bills[e.billId]?.jurisdictionId ?? "federal")})`;

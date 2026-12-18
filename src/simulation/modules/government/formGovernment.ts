@@ -105,6 +105,7 @@ export function installGovernment(game: GameState, terms: AgreementTerms, turn: 
     agreement,
     priority: agreement.priorities[0] ?? null,
     partnerSatisfaction: satisfaction,
+    demands: [],
   };
   setGovernment(game, j, government);
   setFormation(game, j, null);

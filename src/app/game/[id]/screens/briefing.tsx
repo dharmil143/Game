@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { coalitionPlaces, coalitionView, crisesView, goalsView, indicatorRows, orderPaper, parliamentAlerts, partyRows, partyView, pct, playerView, recentlyDecided, worldView } from "../../../../presentation/index";
+import { coalitionPlaces, coalitionView, crisesView, electionsView, goalsView, money, organisationView, indicatorRows, orderPaper, parliamentAlerts, partyRows, partyView, pct, playerView, recentlyDecided, worldView } from "../../../../presentation/index";
 import { LineChart } from "../Chart";
 import { Badge, Empty, Ledger, Panel, PartyChip } from "../ui";
 import { BusinessRow } from "./parliament";
@@ -19,6 +19,12 @@ export function Briefing({ game, gameId, options }: MoveScreenProps) {
   const decided = recentlyDecided(game);
   const coalitions = coalitionPlaces(game).map((j) => coalitionView(game, j)).filter((c) => c !== null);
   const selection = party.candidates.filter((c) => !c.chosen && c.opensIn === null && c.options.length > 0);
+  const org = organisationView(game);
+  const elections = electionsView(game);
+  const nextElection = elections.upcoming[0];
+  const lastResult = elections.results[0];
+  const prospect = org.prospects[0];
+  const demands = coalitions.flatMap((c) => c.demands.filter((d) => d.awaitingYou).map((d) => ({ ...d, place: c.place, j: c.jurisdictionId })));
 
   const attention: Array<{ text: ReactNode; tone: "bad" | "warn" | "neutral" }> = [
     ...alerts.map((a) => ({ tone: a.tone, text: <>{a.text} <Link href={href(a.view, `&place=${a.jurisdictionId}`)}>{a.view === "coalition" ? "Coalition" : a.view === "bills" ? "Bills" : "Parliament"}</Link>.</> })),
@@ -27,7 +33,9 @@ export function Briefing({ game, gameId, options }: MoveScreenProps) {
       text: <><strong>{c.title}</strong> ({c.where}, {c.severityLabel.toLowerCase()}, {c.statusLabel.toLowerCase()}). {c.responsible} is responsible. <Link href={href("crises")}>See the crisis</Link>.</>,
     })),
     ...pending.map((a) => ({ tone: "warn" as const, text: <>{a.label}: {a.status.toLowerCase()}. <Link href={href("world")}>Review it</Link>.</> })),
-    ...selection.map((c) => ({ tone: "neutral" as const, text: <>Candidate selection is open for {c.place} ({c.quartersToElection === 1 ? "1 quarter" : `${c.quartersToElection} quarters`} to the election). <Link href={href("party")}>Choose how to select</Link>.</> })),
+    ...demands.map((d) => ({ tone: d.quartersLeft <= 1 ? ("bad" as const) : ("warn" as const), text: <>The {d.party} demands {d.what.charAt(0).toLowerCase() + d.what.slice(1)} ({d.place}). Unanswered, it lapses {d.quartersLeft <= 1 ? "this quarter" : `in ${d.quartersLeft} quarters`}. <Link href={href("coalition", `&place=${d.j}`)}>Answer it</Link>.</> })),
+    ...selection.map((c) => ({ tone: "neutral" as const, text: <>Candidate selection is open for {c.place} ({c.quartersToElection === 1 ? "1 quarter" : `${c.quartersToElection} quarters`} to the election). <Link href={href("elections")}>Choose how to select</Link>.</> })),
+    ...org.money.notes.map((t) => ({ tone: "neutral" as const, text: <>{t} <Link href={href("organisation")}>Organisation</Link>.</> })),
     ...party.troubles.map((t) => ({ tone: "warn" as const, text: <>{t} <Link href={href("party")}>Party details</Link>.</> })),
   ];
 
@@ -65,6 +73,17 @@ export function Briefing({ game, gameId, options }: MoveScreenProps) {
           )}
         </Panel>
       </div>
+
+      <Panel title="Your party" lede={`${org.scope === "national" ? "A national party" : `A regional party based in ${org.home}`}: ${org.branchCount} ${org.branchCount === 1 ? "branch" : "branches"}, ${org.members.toLocaleString("en-US")} members, ${money(org.cash + org.branchCash)} in the bank.`}
+        aside={<><Link href={href("organisation")}>Organisation</Link> · <Link href={href("elections")}>Elections</Link></>}>
+        <Ledger rows={[
+          ...(nextElection ? [{ label: "Next election", value: `${nextElection.place} in ${nextElection.quartersAway === 1 ? "1 quarter" : `${nextElection.quartersAway} quarters`}`, note: `Your vote there now ${pct(nextElection.supportNow * 100)}${nextElection.candidatesChosen ? "; candidates chosen" : "; candidates not yet chosen"}` }] : []),
+          ...(org.strongest ? [{ label: "Strongest organisation", value: org.strongest, note: org.weakest ? `Weakest: ${org.weakest}` : undefined }] : []),
+          ...(lastResult ? [{ label: `Last result (${lastResult.place})`, value: `${lastResult.seats} of ${lastResult.total} seats`, note: lastResult.explanation[1] ?? lastResult.explanation[0] }] : []),
+          ...(prospect ? [{ label: "Best place to expand", value: prospect.place, note: `${prospect.word} prospect, ${money(prospect.cost)} to open` }] : []),
+          ...(elections.risks[0] ? [{ label: "Biggest electoral risk", value: elections.risks[0] }] : []),
+        ]} />
+      </Panel>
 
       <div className="cols">
         <Panel title="Upcoming votes" aside={<Link href={href("parliament")}>Order paper</Link>} lede="Decided next quarter where your party sits. Forecasts are the engine's, with every party voting its own view.">
