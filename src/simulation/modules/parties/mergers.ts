@@ -167,16 +167,31 @@ export function mergeParties(ctx: TurnContext, absorberId: PartyId, absorbedId: 
   const sa = share[absorberId] ?? 0, sb = share[absorbedId] ?? 0;
   const wa = sa + sb > 0 ? sa / (sa + sb) : 0.5;
 
-  // Politicians (retired ones too, so every record names a party that exists) and factions.
+  // Factions join the absorber's. Ids are unique by construction (scenario ids carry the party's prefix, founded
+  // parties use `<party>-founders` / `<party>-core`); should one ever clash, the newcomer takes the absorbed party's
+  // id as a prefix so one party never holds two factions with one id.
+  const used = new Set(A.factions.map((f) => f.id));
+  const rename = new Map(B.factions.map((f) => [f.id, used.has(f.id) ? `${absorbedId}-${f.id}` : f.id]));
+  // Politicians (retired ones too, so every record names a party and faction that exist).
   game.politicians = Object.fromEntries(sortedKeys(game.politicians).map((id) => {
     const p = must(game.politicians, id);
-    return [id, p.partyId === absorbedId ? { ...p, partyId: absorberId } : p];
+    return [id, p.partyId === absorbedId ? { ...p, partyId: absorberId, factionId: rename.get(p.factionId) ?? p.factionId } : p];
   }));
   A.factions = [
     ...A.factions.map((f) => ({ ...f, strength: f.strength * wa })),
-    ...B.factions.map((f) => ({ ...f, strength: f.strength * (1 - wa) })),
+    ...B.factions.map((f) => ({ ...f, id: must(Object.fromEntries(rename), f.id), strength: f.strength * (1 - wa) })),
   ];
   normaliseStrengths(A);
+  // Slates already chosen make room for the newcomers (their own slate's shares where they had one, else their
+  // strength), so an election before the next selection does not pull the absorbed factions towards nothing.
+  for (const j of sortedKeys(A.slates)) {
+    const slate = must(A.slates, j);
+    const theirs = B.slates[j]?.factionShares ?? Object.fromEntries(B.factions.map((f) => [f.id, f.strength]));
+    const shares: Record<string, number> = {};
+    for (const id of sortedKeys(slate.factionShares)) shares[id] = must(slate.factionShares, id) * wa;
+    for (const id of sortedKeys(theirs)) shares[rename.get(id) ?? id] = must(theirs, id) * (1 - wa);
+    A.slates[j] = { ...slate, factionShares: shares };
+  }
 
   // Organisation: branches and money combine; the absorber's offices stand, the absorbed party's state leaders
   // keep the states where the absorber had nobody.
@@ -307,8 +322,11 @@ export function processMergers(ctx: TurnContext): void {
   }
   for (const offer of game.mergerOffers.filter((m) => m.agreedTurn === null && m.expiresTurn < ctx.turn)) answer(offer, "lapsed");
   game.mergerOffers = game.mergerOffers.filter((m) => m.agreedTurn !== null || m.expiresTurn >= ctx.turn);
-  for (const a of ctx.accepted) {
-    if (a.type !== "proposeMerger" || mergerProblem(game, a.partyId, a.targetId)) continue;
+  // New offers, by proposer id: two parties proposing to one target in a quarter resolve the same way whatever the
+  // order the actions arrived in (the first by id stands; the other is blocked by "another offer involves them").
+  const proposals = ctx.accepted.flatMap((a) => (a.type === "proposeMerger" ? [a] : [])).sort((x, y) => (x.partyId < y.partyId ? -1 : x.partyId > y.partyId ? 1 : 0));
+  for (const a of proposals) {
+    if (mergerProblem(game, a.partyId, a.targetId)) continue;
     const offer: MergerOffer = { id: `merger-${ctx.turn}-${a.partyId}`, fromId: a.partyId, toId: a.targetId, turn: ctx.turn, expiresTurn: ctx.turn + M.answerQuarters, agreedTurn: null };
     game.mergerOffers = [...game.mergerOffers, offer];
     ctx.events.push({ kind: "mergerProposed", turn: ctx.turn, partyId: a.partyId, targetId: a.targetId, offerId: offer.id });

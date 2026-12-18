@@ -476,10 +476,13 @@ function standingOrdersDecision(game: GameState, party: Party): Action[] {
  */
 function reshuffleDecision(game: GameState, party: Party): Action | null {
   const R = PARAMS.npcReshuffle;
-  if (streamFor(game.seed, game.turn + 1, "reshuffle", party.id).next() >= R.chance) return null;
-  for (const j of jurisdictionIds(game)) {
+  const governs = jurisdictionIds(game).filter((j) => {
     const gov = governmentOf(game, j);
-    if (!gov || gov.status !== "active" || !gov.partyIds.includes(party.id)) continue;
+    return !!gov && gov.status === "active" && gov.partyIds.includes(party.id);
+  });
+  if (!governs.length || streamFor(game.seed, game.turn + 1, "reshuffle", party.id).next() >= R.chance) return null;
+  for (const j of governs) {
+    const gov = governmentOf(game, j)!;
     const inCabinet = new Set(gov.cabinet.map((c) => c.politicianId));
     const failing = gov.cabinet.slice(1)
       .filter((c) => gov.agreement.portfolios[c.portfolio] === party.id)

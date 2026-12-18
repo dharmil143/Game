@@ -32,6 +32,13 @@ export function recentPartyChange(game: GameState, turn: number, quarters: numbe
   return game.history.slice(-quarters).some((r) => turn - r.turn < quarters && r.events.some(changed));
 }
 
+/** Whether this party split, merged or was founded by a split within the last `quarters` quarters, counted back from `turn`. */
+export function partyChangedRecently(game: GameState, partyId: PartyId, turn: number, quarters: number): boolean {
+  const involves = (e: GameEvent) =>
+    (e.kind === "partySplit" && (e.partyId === partyId || e.newPartyId === partyId)) || (e.kind === "partiesMerged" && e.partyId === partyId);
+  return game.history.slice(-quarters).some((r) => turn - r.turn < quarters && r.events.some(involves));
+}
+
 /** Whether a name or short name is already taken by a party, now or in the past (case and spacing ignored). */
 export function nameTaken(game: GameState, name: string, shortName: string): string | null {
   const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");

@@ -915,7 +915,17 @@ player's party follows the same rules.
   A government the party belonged to is reclassified (`reclassifyGovernments`): it can lose its majority.
 - **Breakaway (`leadBreakaway`).** The same split, chosen by the party's leadership with names of its choosing;
   two action slots; the player's control follows the founders (`playerPartyId` becomes the new party). NPC
-  parties never choose one.
+  parties never choose one. `breakawayProblem` keeps the walkout's fixed conditions (never the leader's own
+  faction, another faction left behind, no contest, no talks where the party sits), needs strength ≥
+  `breakawayMinStrength` instead of unrest, and refuses a party that split, merged or was founded by a split in the
+  last `cooldown` quarters (`partyChangedRecently`), so breakaways cannot be chained. The global cooldown that gates
+  walkouts does not apply: a split elsewhere does not block it.
+- **Records stay whole.** Splits and mergers remap every politician of the parties involved, retired ones too:
+  `checkInvariants` requires every politician's party and faction to exist and faction ids to be unique within a
+  party. A merger renames an absorbed faction whose id clashes (`<absorbed>-<id>`; ids are unique by construction,
+  so this is a guard) and adds the absorbed factions to the absorber's chosen slates (weighted by vote share), so an
+  election before the next selection does not pull them towards nothing. Proposals made in the same quarter are
+  handled in proposer-id order.
 - **Mergers (parties/mergers.ts).** `proposeMerger` in quarter t; the other party answers in t + 1 or t + 2
   (`answerMerger`, free) or the offer lapses. The rule (`mergerProblem`): lines at most `maxDistance` apart, not on
   opposite sides of a government in any legislature where both sit, no leadership contest, no other offer

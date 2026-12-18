@@ -227,6 +227,7 @@ const range = (x: number) => x >= 0 && x <= 100;
 function checkPartyOrganisation(game: GameState, out: string[]): void {
   const roles = roleMap(game);
   for (const party of partiesOf(game)) {
+    if (new Set(party.factions.map((f) => f.id)).size !== party.factions.length) out.push(`${party.id}: two factions share an id`);
     const total = party.factions.reduce((a, f) => a + f.strength, 0);
     if (Math.abs(total - 1) > 1e-6) out.push(`${party.id}: faction strengths sum to ${total}`);
     for (const f of party.factions) {
@@ -250,6 +251,12 @@ function checkPartyOrganisation(game: GameState, out: string[]): void {
       if (!range(b.memberSatisfaction)) out.push(`${party.id}: member satisfaction out of range`);
     }
     if (party.contest && !party.contest.candidateIds.length) out.push(`${party.id}: leadership contest without candidates`);
+  }
+  // Every politician, retired or not, belongs to a party and faction that exist (splits and mergers remap them).
+  for (const p of Object.values(game.politicians)) {
+    const party = game.parties[p.partyId];
+    if (!party) out.push(`${p.id}: belongs to ${p.partyId}, which does not exist`);
+    else if (!party.factions.some((f) => f.id === p.factionId)) out.push(`${p.id}: faction ${p.factionId} is not one of ${party.id}'s`);
   }
   for (const [id, list] of roles) {
     const p = game.politicians[id];

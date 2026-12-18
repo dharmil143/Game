@@ -240,6 +240,111 @@ describe("mergers", () => {
   });
 });
 
+describe("review follow-ups: governments, retired members, faction ids, breakaway limits", () => {
+  /** A quarter where `from` (smaller) could merge into `to`, optionally with `to` leading the federal government. */
+  function mergeablePair(seed: string, governing: boolean): { g: GameState; from: string; to: string } {
+    let g = newGame(seed);
+    for (let q = 0; q < 30; q++) {
+      const lead = g.federal.government?.status === "active" ? g.federal.government.leadPartyId : null;
+      const ids = Object.keys(g.parties).sort();
+      const pair = ids.flatMap((a) => ids.map((b) => [a, b] as const))
+        .find(([a, b]) => a !== b && (!governing || b === lead) && absorberOf(g, a, b) === b && !mergerProblem(g, a, b));
+      if (pair) return { g: clone(g), from: pair[0], to: pair[1] };
+      g = processTurn(g, [], { autopilot: true }).state;
+    }
+    throw new Error("no quarter allowed a merger");
+  }
+
+  /** Inject an agreed merger and play until it completes. */
+  function completeMerger(g: GameState, from: string, to: string): GameState {
+    g.mergerOffers = [{ id: `merger-${g.turn}-${from}`, fromId: from, toId: to, turn: g.turn, expiresTurn: g.turn + 2, agreedTurn: g.turn }];
+    let next = g;
+    for (let q = 0; q <= PARAMS.mergers.maxWait && next.parties[from]; q++) {
+      next = processTurn(next, []).state;
+      expect(checkInvariants(next)).toEqual([]);
+    }
+    expect(next.parties[from]).toBeUndefined();
+    return next;
+  }
+
+  it("a breakaway from the governing party leaves its government consistent", () => {
+    const g = clone(newGame("p11-gov-split"));
+    const gov = g.federal.government!;
+    const lead = gov.leadPartyId;
+    g.playerPartyId = lead;
+    const party = g.parties[lead]!;
+    const leaderF = g.politicians[party.leaderId]!.factionId;
+    const f = party.factions.filter((x) => x.id !== leaderF).sort((a, b) => b.strength - a.strength)[0]!;
+    const action: Action = { type: "leadBreakaway", partyId: lead, factionId: f.id, name: "Fresh Start", shortName: "FS" };
+    expect(verdict(g, action).status).toBe("applied");
+    const r = processTurn(g, [action]);
+    expect(r.record.events.some((e) => e.kind === "partySplit")).toBe(true);
+    expect(checkInvariants(r.state)).toEqual([]);
+    expect(r.state.federal.government!.partyIds).toContain(lead);
+    expect(checkInvariants(processTurn(r.state, []).state)).toEqual([]);
+  });
+
+  it("a merger into the player's governing party keeps the government consistent, the player still leading it", () => {
+    const { g, from, to } = mergeablePair("p11-gov-merge", true);
+    g.playerPartyId = to;
+    const next = completeMerger(g, from, to);
+    expect(next.playerPartyId).toBe(to);
+    expect(next.federal.government?.partyIds ?? [to]).not.toContain(from);
+    expect(checkInvariants(processTurn(next, []).state)).toEqual([]);
+  });
+
+  it("moves retired members of a departed faction into a faction that still exists", () => {
+    const g = clone(newGame("p11-retired", { kind: "existing", partyId: "sdp" }));
+    const party = g.parties.sdp!;
+    const member = Object.values(g.politicians).find((p) => p.partyId === "sdp" && p.factionId === "sdp-left" && p.id !== party.leaderId && p.id !== party.deputyLeaderId)!;
+    g.politicians = { ...g.politicians, [member.id]: { ...member, retiredTurn: g.turn } };
+    const r = processTurn(g, [{ type: "leadBreakaway", partyId: "sdp", factionId: "sdp-left", name: "New Left", shortName: "NL" }]);
+    const after = r.state.politicians[member.id]!;
+    expect(after.partyId).toBe("sdp");
+    expect(r.state.parties.sdp!.factions.some((f) => f.id === after.factionId)).toBe(true);
+    expect(checkInvariants(r.state)).toEqual([]);
+  });
+
+  it("keeps faction ids unique when the absorbed party's faction shares an id with the absorber's", () => {
+    const { g, from, to } = mergeablePair("p11-clash", false);
+    const clash = g.parties[to]!.factions[0]!.id;
+    const old = g.parties[from]!.factions[0]!.id;
+    g.parties[from]!.factions[0]!.id = clash;
+    g.politicians = Object.fromEntries(Object.entries(g.politicians).map(([id, p]) => [id, p.partyId === from && p.factionId === old ? { ...p, factionId: clash } : p]));
+    const movers = Object.values(g.politicians).filter((p) => p.partyId === from && p.factionId === clash).map((p) => p.id);
+    const next = completeMerger(g, from, to);
+    const ids = next.parties[to]!.factions.map((f) => f.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain(`${from}-${clash}`);
+    for (const id of movers) expect(next.politicians[id]!.factionId).toBe(`${from}-${clash}`);
+  });
+
+  it("gives the absorbed factions a place in the absorber's chosen slates", () => {
+    const { g, from, to } = mergeablePair("p11-slates", false);
+    const j = "federal";
+    g.parties[to]!.slates[j] = { approach: "local", turn: g.turn, quality: 60, factionShares: Object.fromEntries(g.parties[to]!.factions.map((f) => [f.id, f.strength])), disputedBy: null };
+    const theirs = g.parties[from]!.factions.map((f) => f.id);
+    const next = completeMerger(g, from, to);
+    const shares = next.parties[to]!.slates[j]!.factionShares;
+    for (const id of theirs) if (next.parties[to]!.factions.some((f) => f.id === id)) expect(shares[id]).toBeGreaterThan(0);
+  });
+
+  it("refuses a breakaway of the leader's own faction, and a second one from a party that just split", () => {
+    const g = clone(newGame("p11-limits", { kind: "existing", partyId: "sdp" }));
+    const leaderF = g.politicians[g.parties.sdp!.leaderId]!.factionId;
+    const own = verdict(g, { type: "leadBreakaway", partyId: "sdp", factionId: leaderF, name: "Fresh Start", shortName: "FS" });
+    expect(own.status).toBe("rejected");
+    const other = g.parties.sdp!.factions.find((f) => f.id !== leaderF && f.strength >= PARAMS.splits.breakawayMinStrength)!;
+    const next = clone(processTurn(g, [{ type: "leadBreakaway", partyId: "sdp", factionId: other.id, name: "Fresh Start", shortName: "FS" }]).state);
+    // Hand the player back the old party: it still has two factions but split last quarter.
+    next.playerPartyId = "sdp";
+    const left = next.parties.sdp!.factions.find((f) => f.id !== next.politicians[next.parties.sdp!.leaderId]!.factionId)!;
+    const again = verdict(next, { type: "leadBreakaway", partyId: "sdp", factionId: left.id, name: "Second Start", shortName: "SS" });
+    expect(again.status).toBe("rejected");
+    expect(JSON.stringify(again)).toMatch(/too recently/);
+  });
+});
+
 describe("NPC reshuffles", () => {
   it("a governing NPC party replaces a clearly failing minister, under the player's rules", () => {
     const base = clone(newGame("p11-reshuffle"));

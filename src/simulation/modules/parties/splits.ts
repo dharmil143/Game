@@ -6,13 +6,18 @@
  *
  * A walkout happens at the end of a quarter, with chance `chance`, when all of these hold:
  *   unrest ≥ unrestQuarters, strength ≥ minStrength, distance(faction, party line) ≥ minDistance,
- *   it is not the leader's own faction, the party has another faction, no leadership contest is under way, no coalition talks are under way anywhere,
- *   and no party split or merged in the last `cooldown` quarters. At most one walkout a quarter.
+ *   it is not the leader's own faction, the party has another faction, no leadership contest is under way, no coalition
+ *   talks are under way in a legislature where the party sits (`formationUnderway`), and no party split or merged in
+ *   the last `cooldown` quarters. At most one walkout a quarter.
  * It is a consequence, not a decision, so it can happen to any party, the player's included; the player stays
  * with the party they lead.
  *
  * A breakaway (`leadBreakaway`) is the same split chosen by the party's leadership: it names the new party and the
- * founders then run it (the player's control follows them). NPC parties never choose one.
+ * founders then run it (the player's control follows them). NPC parties never choose one. Its rule (`breakawayProblem`)
+ * shares the walkout's fixed conditions: never the leader's own faction (the leader's power base stays with the
+ * leader), another faction left behind, no contest, no talks where the party sits; it needs `breakawayMinStrength`
+ * rather than unrest, and the party must not have split, merged or been founded by a split in the last `cooldown`
+ * quarters (so breakaways cannot be chained). Unlike walkouts, a split or merger elsewhere does not block it.
  *
  * What goes with a faction of strength s (seatShare, voteShare, memberShare, cashShare = k):
  *   seats in each legislature where the party sits   round(seats × s × k_seat), leaving the party at least one
@@ -40,7 +45,7 @@ import { organizationTarget, statePriorities } from "./branches.js";
 import { recruit } from "./expansion.js";
 import { leaderFaction, normaliseStrengths } from "./factions.js";
 import { defaultStandingOrders } from "./standing.js";
-import { formationUnderway, nameTaken, newPartyId, reclassifyGovernments, recentPartyChange, sortedRecord } from "./system.js";
+import { formationUnderway, nameTaken, newPartyId, partyChangedRecently, reclassifyGovernments, recentPartyChange, sortedRecord } from "./system.js";
 
 const S = PARAMS.splits;
 
@@ -76,6 +81,8 @@ export function breakawayProblem(game: GameState, partyId: PartyId, factionId: s
   const f = party.factions.find((x) => x.id === factionId);
   if (!f) return "no such faction in the party";
   if (party.factions.length < 2) return "a party with a single faction has nobody to leave behind";
+  if (leaderFaction(game, party)?.id === f.id) return `${f.name} is the leader's own faction, which stays with the leader`;
+  if (partyChangedRecently(game, partyId, game.turn + 1, S.cooldown)) return `the party split or merged too recently (a breakaway needs ${S.cooldown / 4} years without one)`;
   if (f.strength < S.breakawayMinStrength) return `${f.name} is too small to found a party (it needs ${Math.round(S.breakawayMinStrength * 100)}% of the party)`;
   if (party.contest) return "not while a leadership contest is under way";
   if (formationUnderway(game, [partyId])) return "not while coalition talks involving the party are under way";
@@ -172,7 +179,6 @@ export function splitParty(ctx: TurnContext, parentId: PartyId, factionId: strin
     state.baselineSupport = move(state.baselineSupport);
     state.structuralSupport = move(state.structuralSupport);
     state.federalLean = sortedRecord({ ...state.federalLean, [id]: state.federalLean[parentId] ?? 0 });
-    state.policyAnchor = sortedRecord({ ...state.policyAnchor, [id]: 0 });
     state.policyAnchor = anchorsWithNewParty(game, ctx.config.groups, st, id);
   }
 
@@ -217,12 +223,13 @@ export function splitParty(ctx: TurnContext, parentId: PartyId, factionId: strin
     if (record) record.standing = sortedRecord({ ...record.standing, [id]: interestAffinity(def, party.ideology) });
   }
 
-  // The party left behind: the faction is gone, its remaining members join the nearest faction.
+  // The party left behind: the faction is gone, its remaining members (retired ones too, so every record names a
+  // faction that exists) join the nearest faction.
   parent.factions = parent.factions.filter((x) => x.id !== factionId);
   normaliseStrengths(parent);
-  const nearest = (p: Politician) => parent.factions.slice().sort((a, b) => ideologyDistance(a.ideology, f.ideology) - ideologyDistance(b.ideology, f.ideology) || (a.id < b.id ? -1 : 1))[0]!.id;
-  const stayers = membersOfParty(game, parentId).filter((p) => p.factionId === factionId);
-  if (stayers.length) game.politicians = { ...game.politicians, ...Object.fromEntries(stayers.map((p) => [p.id, { ...p, factionId: nearest(p) }])) };
+  const nearest = parent.factions.slice().sort((a, b) => ideologyDistance(a.ideology, f.ideology) - ideologyDistance(b.ideology, f.ideology) || (a.id < b.id ? -1 : 1))[0]!.id;
+  const stayers = Object.values(game.politicians).filter((p) => p.partyId === parentId && p.factionId === factionId);
+  if (stayers.length) game.politicians = { ...game.politicians, ...Object.fromEntries(stayers.map((p) => [p.id, { ...p, factionId: nearest }])) };
   for (const j of sortedKeys(parent.slates)) {
     const slate = must(parent.slates, j);
     const { [factionId]: _gone, ...rest } = slate.factionShares;
