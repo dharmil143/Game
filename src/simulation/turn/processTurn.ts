@@ -26,6 +26,8 @@
  * 10. Hold scheduled (or snap) elections; formation opens for the next quarter.
  *     A state election's swing has national consequences (elections/consequences.ts).
  *     Branches opened this quarter open, and parties that turned national do so (parties/expansion.ts).
+ *     The party system changes shape last: merger offers are made and answered (parties/mergers.ts), breakaways
+ *     happen and, rarely, a long-unhappy faction walks out (parties/splits.ts).
  * 11. Record history.
  *
  * `processTurn` is pure: it never mutates (or freezes) its input and returns a new state. The new state shares the
@@ -62,6 +64,8 @@ import { processProgrammes } from "../modules/federal-state/programmes.js";
 import { processChallenges, updateRelations } from "../modules/federal-state/relations.js";
 import { processPartyPolitics, recordCareers } from "../modules/parties/internal.js";
 import { processDemandAnswers, processPartnerDemands } from "../modules/coalition/demands.js";
+import { processMergers } from "../modules/parties/mergers.js";
+import { processSplits } from "../modules/parties/splits.js";
 import { processExpansion } from "../modules/parties/expansion.js";
 import { processWorld } from "../modules/international/phase.js";
 import { updateInterests } from "../modules/interests/interests.js";
@@ -98,6 +102,7 @@ export const PHASES: readonly Phase[] = [
   { name: "coalitionSatisfaction", run: (ctx) => { updateSatisfaction(ctx); processPartnerDemands(ctx); } },
   { name: "elections", run: runScheduledElections },
   { name: "expansion", run: processExpansion },
+  { name: "partySystem", run: (ctx) => { processMergers(ctx); processSplits(ctx); } },
   { name: "careers", run: recordCareers },
 ];
 

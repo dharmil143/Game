@@ -37,6 +37,9 @@ function replaces(a: Action, b: Action): boolean {
     case "appointShadowCabinet": return a.jurisdictionId === (b as typeof a).jurisdictionId;
     case "appointMinister": return a.jurisdictionId === (b as typeof a).jurisdictionId && a.portfolio === (b as typeof a).portfolio;
     case "answerDemand": return a.demandId === (b as typeof a).demandId;
+    case "answerMerger": return a.offerId === (b as typeof a).offerId;
+    // One breakaway and one merger offer a quarter: a new choice replaces the old.
+    case "leadBreakaway": case "proposeMerger": return true;
     case "setBudgetPackage": return a.jurisdictionId === (b as typeof a).jurisdictionId;
     // One branch a quarter, and one campaign per state (a new plan replaces the old).
     case "establishBranch": return true;

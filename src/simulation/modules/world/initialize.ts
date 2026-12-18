@@ -337,6 +337,8 @@ export function initializeWorld(options: InitOptions): GameState {
     programmes: [],
     world: initialWorld(config),
     interests: initialInterests(parties),
+    formerParties: {},
+    mergerOffers: [],
     history: [],
   };
   calibrateEconomy(config, game);

@@ -1,13 +1,14 @@
 "use client";
 /**
  * Editors placed on the screens where the player reads about them: a campaign planner, a paid criticism campaign,
- * the annual budget package, a minister for a post, and a shadow cabinet. Each builds an action from an option the
+ * the annual budget package, a minister for a post, a shadow cabinet, and a breakaway. Each builds an action from an option the
  * engine's catalogue drafted on the server, asks the engine for its estimate, and queues it; the validator decides.
  */
 import { useMemo, useState, useTransition } from "react";
 import type { Action } from "../../../simulation/model/types";
 import type { OptionView } from "../../../server/views";
 import type { PersonRow, ReshufflePost, ShadowEditor } from "../../../presentation/people";
+import type { BreakawayOption } from "../../../presentation/partySystem";
 import { predictActionAction, type PredictionResult } from "../../actions";
 import { Prediction, fieldOf, unitText, withField } from "./ActionsPanel";
 import { AddMove } from "./QueueContext";
@@ -160,6 +161,60 @@ export function ShadowCabinetEditor({ editor, jurisdictionId, partyId }: { edito
       {duplicates.length > 0 && <p className="error small">{duplicates.join(", ")} {duplicates.length === 1 ? "is" : "are"} picked for more than one post; the engine will reject this.</p>}
       <div className="moves"><AddMove action={action} label="Queue this shadow cabinet" queuedLabel="Shadow cabinet queued" /></div>
       <p className="note">Skill is competence and charisma together. Green: your spokesperson is at least as skilled as the minister, so your questions in that area land harder; red: the minister has the edge. Without a spokesperson, your leader answers for every area.</p>
+    </div>
+  );
+}
+
+/**
+ * Leading a faction out to found a new party: the faction, the new party's names (suggested, editable), what would
+ * go with it, the engine's estimate, and a confirmation before it can be queued, since it cannot be undone.
+ */
+export function BreakawayEditor({ gameId, partyId, options, note }: { gameId: string; partyId: string; options: BreakawayOption[]; note: string }) {
+  const open = options.filter((o) => !o.problem);
+  const [factionId, setFactionId] = useState(open[0]?.factionId ?? "");
+  const chosen = options.find((o) => o.factionId === factionId);
+  const [name, setName] = useState(chosen?.name ?? "");
+  const [shortName, setShortName] = useState(chosen?.shortName ?? "");
+  const [sure, setSure] = useState(false);
+  const [prediction, setPrediction] = useState<PredictionResult | null>(null);
+  const [busy, start] = useTransition();
+  if (!open.length) return <p className="note">No faction can lead a breakaway now{options[0]?.problem ? `: ${options[0].problem}` : "."}</p>;
+  const pick = (id: string) => {
+    const o = options.find((x) => x.factionId === id);
+    setFactionId(id);
+    if (o) { setName(o.name); setShortName(o.shortName); }
+    setPrediction(null);
+    setSure(false);
+  };
+  const action: Action = { type: "leadBreakaway", partyId, factionId, name: name.trim(), shortName: shortName.trim() };
+  const valid = name.trim().length >= 3 && name.trim().length <= 60 && shortName.trim().length >= 2 && shortName.trim().length <= 8;
+  return (
+    <div className="editor">
+      <label>
+        Faction to lead out
+        <select value={factionId} onChange={(e) => pick(e.target.value)}>
+          {options.map((o) => <option key={o.factionId} value={o.factionId} disabled={!!o.problem}>{o.faction} ({Math.round(o.strength * 100)}% of the party){o.problem ? " (not possible)" : ""}</option>)}
+        </select>
+      </label>
+      <div className="row-2">
+        <label>New party name <input value={name} maxLength={60} onChange={(e) => { setName(e.target.value); setPrediction(null); }} /></label>
+        <label>Short name <input value={shortName} maxLength={8} onChange={(e) => { setShortName(e.target.value); setPrediction(null); }} /></label>
+      </div>
+      {chosen && (
+        <ul className="plain small">
+          <li>Seats it would take: {chosen.seats.length ? chosen.seats.map((x) => `${x.seats} in ${x.place}`).join(", ") : "none"}</li>
+          <li>{chosen.politicians} politicians without office go with it; recruits fill the rest</li>
+          <li>{chosen.members.toLocaleString("en-US")} members and ${chosen.cash.toLocaleString("en-US")} to start</li>
+          <li>Expected national vote about {(chosen.vote * 100).toFixed(1)}%</li>
+        </ul>
+      )}
+      <p className="note">{note}</p>
+      <label className="check"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I understand this cannot be undone</label>
+      <div className="moves">
+        <button type="button" className="secondary small" disabled={busy || !valid} onClick={() => start(async () => setPrediction(await predictActionAction(gameId, action)))}>Estimate</button>
+        <AddMove action={action} label="Queue the breakaway" queuedLabel="Breakaway queued" disabled={!sure || !valid} />
+      </div>
+      <Prediction result={prediction} busy={busy} />
     </div>
   );
 }

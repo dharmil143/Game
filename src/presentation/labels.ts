@@ -210,8 +210,8 @@ export function offerLabel(g: GameState, agreementId: string): string {
     const o = formationOf(g, j)?.pendingOffers.find((x) => x.agreement.id === agreementId);
     if (o) {
       const a = o.agreement;
-      const who = a.governingPartyIds.map((p) => g.parties[p]?.shortName ?? p).join(" + ");
-      return `the ${g.parties[a.formateurId]?.shortName ?? a.formateurId} offer of a ${who} government in ${place(g, a.jurisdictionId)}`;
+      const who = a.governingPartyIds.map((p) => short(g, p)).join(" + ");
+      return `the ${short(g, a.formateurId)} offer of a ${who} government in ${place(g, a.jurisdictionId)}`;
     }
   }
   return "a coalition offer";
@@ -239,7 +239,29 @@ export function humanise(line: string): string {
 
 /** A party's categorical colour slot (1–8), fixed by party id so a party keeps its colour on every screen. */
 export function partySlot(g: GameState, partyId: string): number {
-  return (Object.keys(g.parties).sort().indexOf(partyId) % 8) + 1;
+  return partySlots(g)[partyId] ?? 1;
+}
+
+/** Parties founded in play (splits and breakaways, ids p<turn>), oldest first. */
+const FOUNDED_IN_PLAY = /^p(\d+)(?:-(\d+))?$/;
+
+/**
+ * Colour slots that follow the party, never its rank: the parties of the opening keep theirs for the whole game,
+ * and a party founded in play takes the slot of one that has merged away if there is one, else the next in turn.
+ */
+export function partySlots(g: GameState): Record<string, number> {
+  const all = [...Object.keys(g.parties), ...Object.keys(g.formerParties ?? {})];
+  const opening = all.filter((id) => !FOUNDED_IN_PLAY.test(id)).sort();
+  const turnOf = (id: string) => { const m = FOUNDED_IN_PLAY.exec(id)!; return Number(m[1]) * 1000 + Number(m[2] ?? 0); };
+  const founded = all.filter((id) => FOUNDED_IN_PLAY.test(id)).sort((a, b) => turnOf(a) - turnOf(b));
+  const out: Record<string, number> = {};
+  opening.forEach((id, i) => { out[id] = (i % 8) + 1; });
+  const freed = opening.filter((id) => !g.parties[id]).map((id) => out[id]!);
+  founded.forEach((id, i) => {
+    const reuse = g.parties[id] ? freed.shift() : undefined;
+    out[id] = reuse ?? ((opening.length + i) % 8) + 1;
+  });
+  return out;
 }
 
 /**
@@ -250,7 +272,7 @@ export function readableReason(g: GameState, text: string): string {
   let out = text.replace(/\s*\(distance [-\d.]+\)/g, "");
   const ids = [...Object.keys(g.parties), ...Object.keys(g.states)].sort((a, b) => b.length - a.length);
   for (const id of ids) {
-    const name = g.parties[id]?.shortName ?? g.states[id]?.name ?? id;
+    const name = g.parties[id]?.shortName ?? g.formerParties?.[id]?.shortName ?? g.states[id]?.name ?? id;
     out = out.replace(new RegExp(`\\b${id}\\b`, "g"), name);
   }
   out = out.replace(/\bfederal is\b/g, "the federation is").replace(/\bfederal has\b/g, "the federation has");

@@ -75,6 +75,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
   const counts: Record<string, { n: number; label: string; alert: boolean } | undefined> = {
     crises: crises.length ? { n: crises.length, label: `${crises.length} running`, alert: escalating } : undefined,
     parliament: votes ? { n: votes, label: `${votes} votes next quarter`, alert: false } : undefined,
+    organisation: game.mergerOffers.some((m) => m.toId === game.playerPartyId && m.agreedTurn === null) ? { n: game.mergerOffers.filter((m) => m.toId === game.playerPartyId && m.agreedTurn === null).length, label: "merger offer awaiting your answer", alert: true } : undefined,
     coalition: awaiting ? { n: awaiting, label: `${awaiting} offers or demands awaiting your answer`, alert: true } : talks ? { n: 1, label: "talks open", alert: false } : undefined,
   };
 

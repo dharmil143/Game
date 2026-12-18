@@ -19,4 +19,5 @@ export * from "./coalition.js";
 export * from "./organisation.js";
 export * from "./elections.js";
 export * from "./people.js";
+export * from "./partySystem.js";
 export * from "./founding.js";

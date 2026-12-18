@@ -14,7 +14,7 @@ import {
   type GameState,
   type JurisdictionId,
 } from "../simulation/index.js";
-import { agreementLabel, crisisName, money, nation, organisationName, person, place, programmeName, signed } from "./format.js";
+import { agreementLabel, crisisName, money, nation, organisationName, person, place, programmeName, short, signed } from "./format.js";
 import {
   AGREEMENT_KIND_LABELS,
   APPROACH_LABELS,
@@ -107,7 +107,7 @@ export function describeMove(g: GameState, a: Action): MoveText {
       return { title: "Hold a fundraising drive", explanation: "Raises money from members and donors; the yield depends on membership, organisation and how the party is doing.", timing: NOW };
     case "proposeGovernment":
       return {
-        title: `Propose a ${where(g, a.terms.jurisdictionId)} government of ${a.terms.governingPartyIds.map((p) => g.parties[p]?.shortName ?? p).join(" + ")}${a.terms.supportPartyIds.length ? `, supported by ${a.terms.supportPartyIds.map((p) => g.parties[p]?.shortName ?? p).join(" + ")}` : ""}`,
+        title: `Propose a ${where(g, a.terms.jurisdictionId)} government of ${a.terms.governingPartyIds.map((p) => short(g, p)).join(" + ")}${a.terms.supportPartyIds.length ? `, supported by ${a.terms.supportPartyIds.map((p) => short(g, p)).join(" + ")}` : ""}`,
         explanation: "Offers coalition terms (portfolios, priorities, budget) to the other parties. Each judges the deal; if they accept, parliament votes on the new government.",
         timing: "Partners answer; human-led parties answer next quarter, then parliament holds the investiture vote.",
       };
@@ -205,6 +205,29 @@ export function describeMove(g: GameState, a: Action): MoveText {
         explanation: "The party recruits a federal team and its leader moves to federal politics. Regionalist members resent leaving the home cause behind; the rest of the party is buoyed.",
         timing: "At the end of the quarter.",
       };
+    case "leadBreakaway": {
+      const f = g.parties[a.partyId]?.factions.find((x) => x.id === a.factionId);
+      return {
+        title: `Lead the ${f?.name ?? "faction"} out to found ${a.name} (${a.shortName})`,
+        explanation: "You leave your party with this faction and run the new party from then on. Its politicians without office, part of the seats, voters, members and money go with you; the leader, ministers and officials stay behind. The party you leave carries on without you, and relations between the two start badly.",
+        timing: "At the end of the quarter.",
+      };
+    }
+    case "proposeMerger":
+      return {
+        title: `Propose a merger with ${short(g, a.targetId)}`,
+        explanation: "Offers to join the two parties into one. The larger party (or the national one) keeps its name, leader and manifesto; the other's politicians, members, money, seats and voters join it. The other party answers within two quarters.",
+        timing: "The offer is made at the end of the quarter.",
+      };
+    case "answerMerger": {
+      const offer = g.mergerOffers.find((m) => m.id === a.offerId);
+      const who = offer ? short(g, offer.fromId) : "the other party";
+      return {
+        title: `${a.accept ? "Accept" : "Refuse"} the merger offer from ${who}`,
+        explanation: a.accept ? "The two parties become one at the end of the quarter, if nothing has changed that rules it out." : "The parties stay apart. The offer lapses if you give no answer.",
+        timing: "At the end of the quarter.",
+      };
+    }
     case "withdrawBill":
       return { title: `Withdraw ${bill(g, a.billId)}`, explanation: "Takes the bill off the order paper before the vote. Avoids a defeat, but voters notice the climb-down.", timing: NOW };
     case "appointMinister": {
@@ -361,7 +384,7 @@ export function describeMove(g: GameState, a: Action): MoveText {
 
 function motionTitle(g: GameState, motionId: string): string {
   const m = g.motions[motionId];
-  return m ? `the ${g.parties[m.partyId]?.shortName ?? m.partyId} ${READABLE.motion(m.kind)}${m.area ? ` on ${areaLabel(m.area)}` : ""}` : "the motion";
+  return m ? `the ${short(g, m.partyId)} ${READABLE.motion(m.kind)}${m.area ? ` on ${areaLabel(m.area)}` : ""}` : "the motion";
 }
 
 /** "federal health programme". */

@@ -235,6 +235,8 @@ export const ScenarioSchema = z
     parties: z.array(PartyConfigSchema).min(2),
     relations: z.array(RelationSchema),
     world: WorldConfigSchema,
+    /** Names a faction of each type takes when it walks out to found a party (parties/splits.ts), tried in order. */
+    breakawayNames: z.record(z.enum(FACTION_TYPES), z.array(z.object({ name: z.string().min(3).max(60), shortName: z.string().min(2).max(8) })).min(1)),
   })
   .superRefine((s, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: "custom", message });

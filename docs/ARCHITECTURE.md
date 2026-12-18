@@ -42,7 +42,7 @@
 | Dynamic simulation data | `GameState` (`model/types.ts`) | economy, budgets, approval, support, seats, governments, coalition agreements, formations, bills, motions, enacted policies, crises, government history, elections, turn history |
 
 A saved game refers to its scenario by id (`scenarioId`) and doesn't embed the config.
-`SCHEMA_VERSION` is 14. Saves from schema 13 on are migrated step by step (`persistence/migrate.ts`); older ones are refused, as before (until schema 14 only the exact current version loaded, so no save that used to load is dropped).
+`SCHEMA_VERSION` is 15. Saves from schema 13 on are migrated step by step (`persistence/migrate.ts`); older ones are refused, as before (until schema 14 only the exact current version loaded, so no save that used to load is dropped).
 
 ## Layout
 
@@ -893,6 +893,63 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   `predictAction` for the estimate and queues it. Views: `presentation/organisation.ts`, `elections.ts`,
   `people.ts`, `founding.ts`. The home page founds a party (`FoundingWizard.tsx`).
 
+## Splits, breakaways, mergers and NPC reshuffles (Phase 11)
+
+The set of parties can change in play, rarely: across ten 15-year autopilot runs, two factions walked out and three
+small parties merged into a larger one; most runs had neither. Everything below applies to every party; the
+player's party follows the same rules.
+
+- **Unrest and walkouts (parties/splits.ts).** `Faction.unrest` counts consecutive quarters below
+  `splits.unrestBelow` satisfaction (updated once a quarter, after satisfaction moves). A faction walks out with
+  chance `splits.chance` a quarter when all of these hold: unrest ≥ `unrestQuarters`, strength ≥ `minStrength`,
+  distance from the party line ≥ `minDistance`, it is not the leader's own faction, the party has another
+  faction and no leadership contest, no coalition talks run where the party sits, and no party split or merged in
+  the last `cooldown` quarters. At most one a quarter. `splitRisk` is the same test for the leadership's eyes.
+- **What a split takes.** For a faction of strength s: seats round(seats × s × `seatShare`) in each legislature
+  where the party sits (leaving it at least one), vote intention × s × `voteShare`, members × s × `memberShare`,
+  cash × s × `cashShare`, and the faction's politicians who hold no party or government office. The new party has
+  the faction's views and priorities, one founding faction, credibility `newCredibility`, relations
+  `splitRelation` with the party it left (others see it as they saw that party), a leader, deputy and state
+  leaders from its politicians by standing (recruits where too few), and the scenario's name for a faction of
+  that type (`breakawayNames`, the first not yet used). Party ids for parties founded in play are `p<turn>`.
+  A government the party belonged to is reclassified (`reclassifyGovernments`): it can lose its majority.
+- **Breakaway (`leadBreakaway`).** The same split, chosen by the party's leadership with names of its choosing;
+  two action slots; the player's control follows the founders (`playerPartyId` becomes the new party). NPC
+  parties never choose one. `breakawayProblem` keeps the walkout's fixed conditions (never the leader's own
+  faction, another faction left behind, no contest, no talks where the party sits), needs strength ≥
+  `breakawayMinStrength` instead of unrest, and refuses a party that split, merged or was founded by a split in the
+  last `cooldown` quarters (`partyChangedRecently`), so breakaways cannot be chained. The global cooldown that gates
+  walkouts does not apply: a split elsewhere does not block it.
+- **Records stay whole.** Splits and mergers remap every politician of the parties involved, retired ones too:
+  `checkInvariants` requires every politician's party and faction to exist and faction ids to be unique within a
+  party. A merger renames an absorbed faction whose id clashes (`<absorbed>-<id>`; ids are unique by construction,
+  so this is a guard) and adds the absorbed factions to the absorber's chosen slates (weighted by vote share), so an
+  election before the next selection does not pull them towards nothing. Proposals made in the same quarter are
+  handled in proposer-id order.
+- **Mergers (parties/mergers.ts).** `proposeMerger` in quarter t; the other party answers in t + 1 or t + 2
+  (`answerMerger`, free) or the offer lapses. The rule (`mergerProblem`): lines at most `maxDistance` apart, not on
+  opposite sides of a government in any legislature where both sit, no leadership contest, no other offer
+  involving either. Each party decides with `assessMerger` (closeness, relations, its own weakness; the absorber
+  gains the other's voters, less dilution); NPCs answer through the same action. An accepted merger completes
+  once no coalition talks involve the parties (at most `maxWait` quarters, the rule checked again). The national
+  party absorbs a regional one, otherwise the larger: it keeps id, name, leader, manifesto and offices; the other's
+  politicians, factions (strengths weighted by vote), branches, money, seats, vote and government places join it;
+  pending bills and motions pass to it. The absorbed id is kept in `GameState.formerParties` so past results name it.
+  NPC parties propose only when small, to a close party on fair terms that both would accept, with chance
+  `npcChance` a quarter and a `cooldown` after any split or merger.
+- **NPC reshuffles (npc/decide.ts `reshuffleDecision`).** With chance `npcReshuffle.chance` a quarter, a governing
+  NPC party replaces a minister in one of its posts whose performance is below `performanceBelow` with the
+  strongest pool member outside the cabinet, if that politician's standing is `margin` higher. Same
+  `appointMinister` action, validation and costs as the player's.
+- **Saves.** Schema 15: 14 → 15 adds `unrest: 0` to factions and empty `formerParties` and `mergerOffers`
+  (fixture `tests/fixtures/save-v14.json.gz`, written by the schema 14 engine).
+- **Presentation and web.** `presentation/partySystem.ts`: walkout risk per faction, breakaway options with
+  what each would take, merger candidates (public facts only: closeness, relations, size, who would lead; never
+  the other party's own assessment), offers, and `partyChanges` (the family tree). Short names fall back to
+  `formerParties`. Colour slots follow the party (`partySlots`): opening parties keep theirs and a party founded
+  in play takes one freed by a merger. Screens: factions table and breakaway editor (Leadership and factions),
+  mergers panel (Organisation), alerts (Briefing), "How the parties have changed" (Objectives and legacy).
+
 ### Gameplay clarity (Phase 8)
 
 - **Words for players, one place.** `presentation/labels.ts` holds every label table (areas, departments, taxes,
@@ -1021,6 +1078,6 @@ Each module's header comment gives its equations, and every coefficient is in
 Individual citizens (demographic groups are used instead), financial markets beyond
 federal bond confidence, state bond markets, exchange
 rates and capital flows, military operations and alliances beyond relations, foreign domestic detail beyond
-political groups, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies, party splits and mergers, founding a party mid-game, NPC reshuffles,
-courts, the upper house, and AI-generated text. No LLM is involved
+political groups, migration between states, sector-level prices, state borrowing limits, individual MPs and constituencies,
+an independent party founded mid-game from outside the existing parties (a breakaway is the mid-game route), courts, the upper house, and AI-generated text. No LLM is involved
 in any numerical outcome.

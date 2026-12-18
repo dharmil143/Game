@@ -73,7 +73,7 @@ const MEASURE_LABELS: Record<PredictedEffect["measure"], string> = {
   discipline: "MPs following the whip", standing: "Standing with", donations: "Donations each quarter", endorsement: "Endorsement",
   candidateShare: "Leadership vote share", backing: "Party backing for a challenge", quality: "Candidate quality", relations: "Relations",
   trust: "Trust", talks: "Progress of talks", dispute: "Easing of the dispute",
-  members: "New members", partnerMood: "Partner's satisfaction", fit: "How well the message fits",
+  members: "New members", partnerMood: "Partner's satisfaction", fit: "How well the message fits", seats: "Seats",
 };
 
 const WHEN_LABELS: Record<PredictedEffect["when"], string> = {
@@ -85,7 +85,7 @@ function targetName(g: GameState, e: PredictedEffect): string | null {
   const id = e.target;
   if (id === null) return null;
   switch (e.measure) {
-    case "support": case "lean": case "approval": case "spending": case "budgetBalance": case "endorsement": case "quality": case "members": case "fit":
+    case "support": case "lean": case "approval": case "spending": case "budgetBalance": case "endorsement": case "quality": case "members": case "fit": case "seats":
       return place(g, id);
     case "factionMood":
       for (const p of Object.values(g.parties)) {

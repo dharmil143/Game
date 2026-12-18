@@ -8,6 +8,8 @@
  *            gives up the party post; the ministry is kept.
  *            Bills gain the status "withdrawn" and federal elections a per-state breakdown (`byState`); both are
  *            new values or optional fields, so old saves need nothing for them.
+ *   14 → 15  Factions gain `unrest` (quarters spent very unhappy), 0: an old save has no record of it, so a split
+ *            needs a fresh run of unhappy quarters. The game gains `formerParties` and `mergerOffers`, both empty.
  */
 import { SCHEMA_VERSION } from "../model/types.js";
 
@@ -17,6 +19,16 @@ const isObject = (v: unknown): v is Json => !!v && typeof v === "object" && !Arr
 
 /** One step per version: MIGRATIONS[n] turns version n into n + 1. */
 const MIGRATIONS: Record<number, (data: Json) => void> = {
+  14: (data) => {
+    if (isObject(data.parties)) {
+      for (const party of Object.values(data.parties)) {
+        if (!isObject(party) || !Array.isArray(party.factions)) continue;
+        for (const f of party.factions) if (isObject(f) && typeof f.unrest !== "number") f.unrest = 0;
+      }
+    }
+    if (!isObject(data.formerParties)) data.formerParties = {};
+    if (!Array.isArray(data.mergerOffers)) data.mergerOffers = [];
+  },
   13: (data) => {
     const governments: unknown[] = [];
     if (isObject(data.federal)) governments.push(data.federal.government);

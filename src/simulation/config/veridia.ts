@@ -362,4 +362,14 @@ export const VERIDIA: ScenarioConfig = {
   parties,
   relations,
   world: WORLD,
+  breakawayNames: {
+    moderate: [{ name: "Centre Alliance", shortName: "CA" }, { name: "Civic Centre", shortName: "CIV" }],
+    progressive: [{ name: "Progressive Alliance", shortName: "PA" }, { name: "New Progressives", shortName: "NPR" }],
+    conservative: [{ name: "Heritage Party", shortName: "HER" }, { name: "True Conservatives", shortName: "TC" }],
+    socialist: [{ name: "Left Alternative", shortName: "LA" }, { name: "Labour Front", shortName: "LF" }],
+    liberal: [{ name: "Free Democrats", shortName: "FD" }, { name: "Liberal Reform", shortName: "LR" }],
+    nationalist: [{ name: "Veridia First", shortName: "VF" }, { name: "Patriotic Movement", shortName: "PM" }],
+    regionalist: [{ name: "Provincial League", shortName: "PL" }, { name: "Home Rule Party", shortName: "HRP" }],
+    environmentalist: [{ name: "Ecology Party", shortName: "ECO" }, { name: "Green Left", shortName: "GL" }],
+  },
 };

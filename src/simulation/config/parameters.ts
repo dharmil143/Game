@@ -1063,6 +1063,70 @@ export const PARAMS = {
     refusedCost: 8,
     lapsedCost: 10,
   },
+  /** Faction splits and breakaways (parties/splits.ts). Kept rare on purpose: several conditions must hold at once. */
+  splits: {
+    /** A faction is in unrest while its satisfaction is below this. */
+    unrestBelow: 20,
+    /** Quarters of unrest in a row before the faction may walk out. */
+    unrestQuarters: 4,
+    /** Smallest faction (share of the party) that can found a party of its own. */
+    minStrength: 0.1,
+    /** Smallest distance between the faction and the party line for a walkout (a faction near the line stays and fights). */
+    minDistance: 0.25,
+    /** Chance a quarter that a faction meeting every condition walks out. */
+    chance: 0.12,
+    /** Quarters after any split or merger before another faction walks out on its own. */
+    cooldown: 20,
+    /** Of the faction's share, the part of the party's seats, vote, members and money that goes with it. */
+    seatShare: 0.7,
+    voteShare: 0.5,
+    memberShare: 0.6,
+    cashShare: 0.3,
+    /** The new party's credibility, and what the party left behind loses. */
+    newCredibility: 45,
+    parentCredibilityCost: 4,
+    /** Relations between the two parties after the split, and how far the others' views of the newcomer follow the parent's. */
+    splitRelation: -40,
+    /** A breakaway the leadership leads: the faction must be at least this strong, and it takes two action slots. */
+    breakawayMinStrength: 0.08,
+  },
+  /** Party mergers (parties/mergers.ts). */
+  mergers: {
+    /** Two parties further apart than this cannot merge at all (ideological distance; the scenario's parties span about 1.3). */
+    maxDistance: 0.6,
+    /** National vote share (or half the home-state share) under which a party feels small enough to want a merger. */
+    smallShare: 0.08,
+    /** Weights of the decision score: closeness of the two lines, relations, the deciding party's weakness. */
+    closenessWeight: 0.5,
+    relationWeight: 0.3,
+    weaknessWeight: 0.4,
+    /** A party accepts when its score reaches this. */
+    acceptAt: 0.55,
+    /** The absorber gains the other's voters (absorberBonus) but its line is diluted by (1 − closeness) × the other's share of the two. */
+    absorberBonus: 0.25,
+    /** Quarters an offer stays open. */
+    answerQuarters: 2,
+    /** An accepted merger waits while coalition talks involving either party run, at most this many quarters. */
+    maxWait: 4,
+    /** NPC parties only propose when small themselves, to a party closer than npcMaxDistance, on relations of at least
+     *  npcMinRelation, when both would agree, with chance npcChance a quarter, never within cooldown quarters of another
+     *  split or merger. */
+    npcMaxDistance: 0.4,
+    npcMinRelation: 0,
+    npcChance: 0.03,
+    cooldown: 20,
+    /** Credibility the merged party gains as a bigger, united force. */
+    credibilityGain: 2,
+  },
+  /** NPC governments replacing a failing minister (npc/decide.ts); the same appointMinister rules as a player. */
+  npcReshuffle: {
+    /** Only a minister whose performance is below this is considered. */
+    performanceBelow: 38,
+    /** The replacement's standing must beat the minister's by this much. */
+    margin: 8,
+    /** Chance a quarter that a governing NPC party acts on a failing minister. */
+    chance: 0.25,
+  },
 } as const;
 
 export const FOUNDING_STRATEGIES = ["balanced", "grassroots", "professional", "publicity"] as const;

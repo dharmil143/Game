@@ -15,7 +15,7 @@ import {
   type PartyId,
   type PolicyArea,
 } from "../simulation/index.js";
-import { date, pct, place } from "./format.js";
+import { date, pct, place, short } from "./format.js";
 import { areaLabel, capital, readableReason } from "./labels.js";
 
 const G = PARAMS.goals;
@@ -124,7 +124,7 @@ export function recordView(g: GameState, partyId: PartyId = g.playerPartyId): Re
     .map((r) => ({
       place: place(g, r.jurisdictionId),
       role: r.leadPartyId === partyId ? "Led" : r.partyIds.includes(partyId) ? "Coalition partner" : "Confidence and supply",
-      parties: r.partyIds.map((p) => g.parties[p]?.shortName ?? p).join(" + "),
+      parties: r.partyIds.map((p) => short(g, p)).join(" + "),
       from: date(g, r.formedTurn),
       to: r.endedTurn === null ? "now" : date(g, r.endedTurn),
       ended: r.endReason ? END_REASONS[r.endReason] : null,

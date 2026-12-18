@@ -175,7 +175,7 @@ export function withNewcomer(shares: Readonly<Record<PartyId, number>>, id: Part
   return normalize(out);
 }
 
-function recruit(game: GameState, party: Party, count: number, level: Politician["level"], homeOf: (i: number) => StateId, turn: number): Politician[] {
+export function recruit(game: GameState, party: Party, count: number, level: Politician["level"], homeOf: (i: number) => StateId, turn: number): Politician[] {
   const out: Politician[] = [];
   let index = nextIndex(game, party);
   for (let i = 0; i < count; i++) out.push(recruitPolitician(game.seed, party, index++, level, homeOf(i), turn));

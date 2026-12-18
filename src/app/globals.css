@@ -221,6 +221,10 @@ input, select { font: inherit; padding: 0.4rem 0.55rem; border: 1px solid var(--
 .editor { margin-top: 0.6rem; padding: 0.8rem; background: var(--vellum); border-radius: 3px; display: grid; gap: 0.65rem; }
 .editor label { display: grid; gap: 0.2rem; font-size: 0.85rem; }
 .editor input[type="range"] { width: 100%; accent-color: var(--chamber); }
+.editor .row-2 { display: grid; grid-template-columns: 2fr 1fr; gap: 0.65rem; }
+.editor input:not([type]) { font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--sheet); color: var(--ink); min-width: 0; }
+.editor label.check { display: flex; align-items: center; gap: 0.45rem; }
+@media (max-width: 560px) { .editor .row-2 { grid-template-columns: 1fr; } }
 .prediction { font-size: 0.88rem; border-top: 1px solid var(--rule); padding-top: 0.6rem; }
 .prediction ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .prediction .verdict { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }

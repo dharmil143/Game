@@ -12,7 +12,7 @@
  * Money spent in a state comes from the branch first, then the national party.
  * Campaign spending in a state is capped over four quarters (finance.ts).
  * Big moves cost `PARAMS.actions.bigMoveCost` slots (`actionCost`): a no-confidence motion, a repeal
- * bill, a treaty proposal, a challenge to the federation and a leadership challenge. They take the
+ * bill, a treaty proposal, a challenge to the federation, a leadership challenge and leading a breakaway. They take the
  * time and political capital of several ordinary actions.
  * Internal party business (leadership, factions, discipline, officials, courting interests) counts
  * as federal and party business; candidate selection and organising count in
@@ -57,6 +57,8 @@ import { appointmentProblem } from "../government/reshuffle.js";
 import { withdrawalProblem } from "../parliament/withdrawal.js";
 import { answerProblem as demandAnswerProblem } from "../coalition/demands.js";
 import { branchCost, expansionProblem, nationalProblem } from "../parties/expansion.js";
+import { breakawayProblem } from "../parties/splits.js";
+import { answerMergerProblem, mergerProblem } from "../parties/mergers.js";
 
 interface PartyBudget {
   /** Counted actions so far, by jurisdiction. */
@@ -132,6 +134,9 @@ export function actionJurisdiction(game: GameState, a: Action): JurisdictionId {
     // Founding branches and going national are party-wide decisions.
     case "establishBranch":
     case "goNational":
+    case "leadBreakaway":
+    case "proposeMerger":
+    case "answerMerger":
       return FEDERAL;
   }
 }
@@ -153,14 +158,14 @@ function spend(budget: PartyBudget, stateId: string | null, amount: number): Che
 
 type Check = string | null;
 
-const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement", "setStandingOrders", "answerDemand"]);
+const FREE_ACTIONS: ReadonlySet<ActionType> = new Set(["respondToOffer", "setWhip", "answerProgramme", "answerAgreement", "setStandingOrders", "answerDemand", "answerMerger"]);
 
 /** Action slots an action uses: 0 for answers and whips, bigMoveCost for big moves, otherwise 1. */
 export function actionCost(a: Action): number {
   if (FREE_ACTIONS.has(a.type)) return 0;
   if ((a.type === "campaign" || a.type === "askQuestion") && a.standing) return 0;
   const big = (a.type === "tableMotion" && a.kind === "noConfidence") || a.type === "introduceRepeal" || a.type === "proposeAgreement" ||
-    a.type === "challengeFederal" || a.type === "challengeLeader";
+    a.type === "challengeFederal" || a.type === "challengeLeader" || a.type === "leadBreakaway";
   return big ? PARAMS.actions.bigMoveCost : 1;
 }
 
@@ -444,6 +449,12 @@ function checkAction(game: GameState, a: Action, budget: PartyBudget): Check {
       return expansionProblem(game, a.partyId, a.stateId) ?? once(budget, "branch", "opening a branch") ?? spend(budget, null, branchCost(game, a.stateId));
     case "goNational":
       return nationalProblem(game, a.partyId) ?? once(budget, "national", "going national");
+    case "leadBreakaway":
+      return breakawayProblem(game, a.partyId, a.factionId, a.name, a.shortName) ?? once(budget, "breakaway", "leading a breakaway");
+    case "proposeMerger":
+      return mergerProblem(game, a.partyId, a.targetId) ?? once(budget, "merger", "proposing a merger");
+    case "answerMerger":
+      return answerMergerProblem(game, a.partyId, a.offerId, a.accept) ?? once(budget, `mergerAnswer:${a.offerId}`, "answering this offer");
     case "challengeLeader":
       return challengeLeaderProblem(game, a.partyId, a.candidateId) ?? once(budget, "leadership", "acting on the leadership");
     case "endorseCandidate":

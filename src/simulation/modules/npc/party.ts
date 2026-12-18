@@ -35,6 +35,7 @@ import { INTERESTS } from "../../config/interests.js";
 import { courtOutcome, courtProblem } from "../interests/interests.js";
 import { lean, temperamentOf } from "./strategy.js";
 import { expansionDecision, wantsNational } from "../parties/expansion.js";
+import { mergerTarget } from "../parties/mergers.js";
 
 const I = PARAMS.internal;
 const ORGANISING_RESERVE = 1_600_000;
@@ -157,5 +158,10 @@ export function internalDecisions(game: GameState, party: Party): { partyWide: A
   const branch = expansionDecision(game, party.id);
   if (branch) partyWide.push({ type: "establishBranch", partyId: party.id, stateId: branch });
   if (wantsNational(game, party.id)) partyWide.push({ type: "goNational", partyId: party.id });
+  // Mergers are rare: a small party looks for a partner only with chance npcChance a quarter (parties/mergers.ts).
+  if (streamFor(game.seed, game.turn + 1, "merger", party.id).next() < PARAMS.mergers.npcChance) {
+    const target = mergerTarget(game, party.id);
+    if (target) partyWide.push({ type: "proposeMerger", partyId: party.id, targetId: target });
+  }
   return { partyWide, local: [...selectionDecisions(game, party), ...(organising ? [organising] : []), ...(courting ? [courting] : [])] };
 }

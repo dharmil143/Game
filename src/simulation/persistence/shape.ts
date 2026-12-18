@@ -19,7 +19,7 @@ const budget = z.looseObject({ spending: shares, taxRates: shares, debt: num, ac
 const party = z.looseObject({
   id, name: z.string(), shortName: z.string(), scope: z.enum(["national", "regional"]), homeStateId: id.nullable(),
   contestsFederalElections: z.boolean(), ideology, perceived: ideology,
-  manifesto: z.looseObject({ priorities: z.array(z.string()) }), factions: z.array(z.looseObject({ id, satisfaction: num })),
+  manifesto: z.looseObject({ priorities: z.array(z.string()) }), factions: z.array(z.looseObject({ id, satisfaction: num, unrest: int })),
   leaderId: id, deputyLeaderId: id, cash: num, relations: shares, credibility: num, discipline: num,
   branches: z.record(z.string(), z.looseObject({ cash: num, members: num, organization: num })),
   shadowCabinets: z.record(z.string(), z.record(z.string(), z.string())), officials: z.record(z.string(), z.string()),
@@ -65,5 +65,7 @@ export const GameShape = z.looseObject({
   programmes: z.array(z.looseObject({ id })),
   world: z.looseObject({ countries: z.record(z.string(), z.looseObject({})), agreements: z.array(z.looseObject({ id })) }),
   interests: z.record(z.string(), z.looseObject({ standing: shares })),
+  formerParties: z.record(z.string(), z.looseObject({ id, name: z.string(), shortName: z.string(), endedTurn: int, mergedInto: id })),
+  mergerOffers: z.array(z.looseObject({ id, fromId: id, toId: id, turn: int, expiresTurn: int, agreedTurn: int.nullable() })),
   history: z.array(record).min(1),
 });
