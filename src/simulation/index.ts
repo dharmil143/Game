@@ -9,7 +9,7 @@ export { ActionSchema } from "./modules/actions/schema.js";
 export { validateActions, validateQueue } from "./modules/actions/validate.js";
 export { decideForParty } from "./modules/npc/decide.js";
 export { ideologyDistance } from "./core/ideology.js";
-export { draftTerms, validateTerms, responsibilities, allowedPriorities, ministerPool, headIdFor, portfolioCount } from "./modules/coalition/agreement.js";
+export { draftTerms, validateTerms, responsibilities, allowedPriorities, ministerPool, headIdFor, portfolioCount, quartersUntilElection, MAX_BUDGET_COMMITMENT, MAX_DURATION, MAX_PRIORITIES as MAX_AGREEMENT_PRIORITIES } from "./modules/coalition/agreement.js";
 export {
   assessTerms, assessAll, applyDemand, counterProposal, readAssessment, startNegotiation, responses, acceptCounter, endNegotiation,
   type Assessment, type Demand, type NegotiationSession, type Reading,
@@ -19,7 +19,7 @@ export { responsibleMinister, billStance, billMerit, createBill, createBudgetBil
 export { supplyStance } from "./modules/parliament/legislation.js";
 export { conductVote, rebelsIn } from "./modules/parliament/voting.js";
 export { noConfidenceStance } from "./modules/parliament/motions.js";
-export { areaPerformance, questionImpact, scrutinyImpact, deficitRatio } from "./modules/parliament/opposition.js";
+export { areaPerformance, questionImpact, scrutinyImpact, deficitRatio, bestQuestionArea, expectedQuestions, fiscalPerformance } from "./modules/parliament/opposition.js";
 export { BILL_TEMPLATES, billTemplate, OPPOSING_ACTS, opposedTemplates } from "./config/bills.js";
 export { portfoliosFor, portfolioForArea, PORTFOLIO_AREAS, departmentsFor, taxesFor, canFund, canLevy } from "./config/powers.js";
 export {

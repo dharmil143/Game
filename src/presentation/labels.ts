@@ -236,3 +236,23 @@ const IN_TEXT: Record<string, string> = {
 export function humanise(line: string): string {
   return line.replace(/\b[a-z]+[A-Z][A-Za-z]*\b/g, (w) => IN_TEXT[w] ?? w);
 }
+
+/** A party's categorical colour slot (1–8), fixed by party id so a party keeps its colour on every screen. */
+export function partySlot(g: GameState, partyId: string): number {
+  return (Object.keys(g.parties).sort().indexOf(partyId) % 8) + 1;
+}
+
+/**
+ * Engine reasons and validation messages in a player's words: party and state ids become names, identifiers
+ * become words, and internal figures (an ideological "distance") are dropped.
+ */
+export function readableReason(g: GameState, text: string): string {
+  let out = text.replace(/\s*\(distance [-\d.]+\)/g, "");
+  const ids = [...Object.keys(g.parties), ...Object.keys(g.states)].sort((a, b) => b.length - a.length);
+  for (const id of ids) {
+    const name = g.parties[id]?.shortName ?? g.states[id]?.name ?? id;
+    out = out.replace(new RegExp(`\\b${id}\\b`, "g"), name);
+  }
+  out = out.replace(/\bfederal is\b/g, "the federation is").replace(/\bfederal has\b/g, "the federation has");
+  return capital(humanise(out));
+}

@@ -16,7 +16,7 @@ import {
   type PolicyArea,
 } from "../simulation/index.js";
 import { date, pct, place } from "./format.js";
-import { areaLabel, capital } from "./labels.js";
+import { areaLabel, capital, readableReason } from "./labels.js";
 
 const G = PARAMS.goals;
 
@@ -62,7 +62,7 @@ export function goalsView(g: GameState, partyId: PartyId = g.playerPartyId): Goa
     campaignYears: G.campaignQuarters / 4,
     campaignOver: campaignOver(g),
     objectives: l.objectives.map((o) => ({
-      id: o.id, title: o.title, description: o.description, points: o.points,
+      id: o.id, title: o.title, description: readableReason(g, o.description), points: o.points,
       achieved: o.achievedTurn !== null ? date(g, o.achievedTurn) : null,
       progress: o.achievedTurn === null && o.progress ? o.progress : null,
     })),

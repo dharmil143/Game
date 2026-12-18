@@ -14,7 +14,7 @@ import {
   type PredictedEffect,
 } from "../simulation/index.js";
 import { money, nation, pct, person, place, short, signed } from "./format.js";
-import { capital } from "./labels.js";
+import { capital, readableReason } from "./labels.js";
 
 export const CATEGORY_LABELS: Record<ActionCategory, string> = {
   formation: "Forming a government", government: "Running the government", budget: "The budget", legislation: "Bills, amendments and repeals",
@@ -178,7 +178,8 @@ export function describePrediction(g: GameState, p: ActionPrediction, partyId: P
     votes: p.votes.map((v) => `${capital(SUBJECT_LABELS[v.subject])} in the ${place(g, v.jurisdictionId)} legislature: ${v.yes} for, ${v.no} against, ${v.abstain} abstaining. ${v.passes ? "It would pass." : "It would fail."}`),
     verdicts: p.verdicts.map((v) => {
       const who = v.kind === "party" ? short(g, v.id) : v.kind === "state" ? place(g, v.id) : nation(g, v.id);
-      return `${who} would ${v.accepts ? "accept" : "refuse"}: it rates the deal ${v.value.toFixed(1)} and needs ${v.needed.toFixed(1)}${v.reasons.length ? ` (${v.reasons.join("; ")})` : ""}.`;
+      // A party's private valuation is never shown, only the answer it signals and the reasons it states.
+      return `${who} would ${v.accepts ? "accept" : "refuse"}${v.reasons.length ? `: ${v.reasons.map((r) => readableReason(g, r)).join("; ")}` : ""}.`;
     }),
   };
 }

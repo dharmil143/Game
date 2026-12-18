@@ -18,7 +18,7 @@ import {
   type GameState,
   type JurisdictionId,
 } from "../simulation/index.js";
-import { describeMove, describePrediction, place, type PredictionText } from "../presentation/index.js";
+import { describeMove, describePrediction, place, readableReason, type PredictionText } from "../presentation/index.js";
 
 /** processTurn's reason for an action in another party's name. */
 export const NOT_YOURS = "you can only act for your own party";
@@ -49,9 +49,9 @@ export function checkQueue(game: GameState, queue: readonly unknown[]): QueueChe
     if (!p.success) return { text: "An action the engine does not recognise", ok: false, reason: "not a valid action: remove it to end the quarter" };
     const action = p.data as Action;
     const text = describeMove(game, action).title;
-    if (action.partyId !== game.playerPartyId) return { text, ok: false, reason: NOT_YOURS };
+    if (action.partyId !== game.playerPartyId) return { text, ok: false, reason: readableReason(game, NOT_YOURS) };
     const verdict = verdictOf.get(index)!;
-    if (verdict.status !== "applied") return { text, ok: false, reason: verdict.reason ?? "rejected" };
+    if (verdict.status !== "applied") return { text, ok: false, reason: readableReason(game, verdict.reason ?? "rejected") };
     const cost = actionCost(action);
     if (cost > 0) used.set(actionJurisdiction(game, action), (used.get(actionJurisdiction(game, action)) ?? 0) + cost);
     return { text, ok: true, reason: null };
