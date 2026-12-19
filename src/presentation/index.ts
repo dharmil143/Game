@@ -22,3 +22,4 @@ export * from "./people.js";
 export * from "./partySystem.js";
 export * from "./founding.js";
 export * from "./guide.js";
+export * from "./map.js";

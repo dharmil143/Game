@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { coalitionPlaces, coalitionView, crisesView, electionsView, goalsView, money, mergersView, organisationView, indicatorRows, orderPaper, parliamentAlerts, partyRows, partyView, pct, playerView, recentlyDecided, worldView } from "../../../../presentation/index";
+import { coalitionPlaces, coalitionView, crisesView, electionsView, goalsView, money, mergersView, organisationView, indicatorRows, orderPaper, parliamentAlerts, partyRows, partyView, pct, playerView, recentlyDecided, worldView, mapView } from "../../../../presentation/index";
 import { LineChart } from "../Chart";
 import { Badge, Empty, Ledger, Panel, PartyChip } from "../ui";
 import { BusinessRow } from "./parliament";
 import { supportSeries, type MoveScreenProps } from "./common";
 import type { OptionView } from "../../../../server/views";
 import { SuggestedMoves } from "../Suggestions";
+import { VeridiaMap } from "../VeridiaMap";
 
 /** The start of every quarter: where you stand, what needs attention, and the state of the country. */
 export function Briefing({ game, gameId, options, suggestions }: MoveScreenProps & { suggestions: OptionView[] }) {
@@ -64,6 +65,7 @@ export function Briefing({ game, gameId, options, suggestions }: MoveScreenProps
           </div>
         </Panel>
 
+        <div className="stack">
         <Panel title="Needs your attention" lede="Decisions that are open now and events that will judge you.">
           {attention.length === 0 ? (
             <Empty title="Nothing urgent this quarter">No talks, crises or offers are waiting on you. A quiet quarter is a chance to introduce a bill or build up the party.</Empty>
@@ -75,6 +77,10 @@ export function Briefing({ game, gameId, options, suggestions }: MoveScreenProps
             </ul>
           )}
         </Panel>
+        <Panel title="Who governs where" aside={<Link href={href("map")}>Map</Link>}>
+          <VeridiaMap map={mapView(game, "government")} compact title="Map of Veridia: who governs each state" hrefFor={(id) => href("map", `&place=${id}`)} />
+        </Panel>
+        </div>
       </div>
 
       <SuggestedMoves gameId={gameId} suggestions={suggestions} limit={5} />
