@@ -21,3 +21,4 @@ export * from "./elections.js";
 export * from "./people.js";
 export * from "./partySystem.js";
 export * from "./founding.js";
+export * from "./guide.js";
