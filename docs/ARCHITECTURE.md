@@ -130,8 +130,8 @@ src/presentation/  plain-language read-outs for any front end, outside the engin
        manifesto first; parties without chosen candidates get a local slate, and
        slate quality shifts support slightly). Its result ends the sitting government (caretaker) and
        starts coalition talks; a state result has national consequences.
-   18. `careers`: incompatible offices are separated, vacant posts filled, and every
-       change of role written as a `careerChange` event.
+   18. `careers`: incompatible offices are separated, vacant posts filled, benches topped up so every
+       party can staff its portfolios, and every change of role written as a `careerChange` event.
 5. Append a `TurnRecord` (every action and its outcome, events, headline indicators).
 
 Business is staged across quarters. A bill introduced or a motion tabled in
@@ -474,6 +474,12 @@ party; the player only chooses where an NPC would follow its playbook
   recruit takes their place; a leader retires at 72. Code that changes
   politicians replaces `game.politicians`, because derived groupings are cached
   per record.
+- **Benches** (`topUpBenches`, careers phase). A party's minister pool in a legislature (`ministerPool`: active
+  politicians at that level and place, officials excluded) is topped up with recruits to min(seats, portfolios) at the
+  end of every quarter where it holds seats. Pools open at 14 federal and 9 per state against 12 and 8 portfolios, and
+  officials (drawn from them), breakaways and one-for-one successors used to leave benches short for good: some party was
+  short somewhere from the first quarter, and a party with a majority but one minister too few could never govern
+  alone, so a state with no willing partner went to snap election after snap election.
 - **Factions** have a type and policy priorities. Satisfaction reverts to a rest
   level and responds to the manifesto, the party line, coalition compromises,
   the whip regime, standing and leadership. Strength drifts with fortune and the

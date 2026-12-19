@@ -19,7 +19,7 @@ import { must, sortedKeys } from "../../core/math.js";
 import type { GameState } from "../../model/types.js";
 import { contestsState, governmentOf, jurisdictionIds, partiesOf, statesOf } from "../../selectors.js";
 import { addApproval, addSupport, type TurnContext } from "../../turn/context.js";
-import { careerEvents, currentAge, fillVacancies, isActive, resolveConflicts, retire } from "../politicians/careers.js";
+import { careerEvents, currentAge, fillVacancies, isActive, resolveConflicts, retire, topUpBenches } from "../politicians/careers.js";
 import { visitEffects } from "./branches.js";
 import { partyUnity } from "./factions.js";
 import { processLeadership } from "./leadership.js";
@@ -58,6 +58,10 @@ export function processPartyPolitics(ctx: TurnContext): void {
 
 export function recordCareers(ctx: TurnContext): void {
   resolveConflicts(ctx.next);
-  for (const party of partiesOf(ctx.next)) fillVacancies(ctx.next, party);
+  for (const party of partiesOf(ctx.next)) {
+    fillVacancies(ctx.next, party);
+    // After officials are chosen (they leave the minister pool), so every bench can staff a cabinet next quarter.
+    topUpBenches(ctx.next, party, ctx.turn);
+  }
   ctx.events.push(...careerEvents(ctx.prev as GameState, ctx.next, ctx.turn));
 }
