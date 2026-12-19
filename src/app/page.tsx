@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { deleteGameAction, newGameAction } from "./actions";
 import { listGames, playableParties } from "../server/games";
-import { FOUNDING_AREAS, STRATEGY_LABELS, FOUNDING_STRATEGY_IDS } from "../presentation/index";
+import { FOUNDING_AREAS, STRATEGY_LABELS, FOUNDING_STRATEGY_IDS, GOVERNING_GUIDE, GOVERNING_GUIDE_INTRO } from "../presentation/index";
 import { getScenario } from "../simulation/index";
 import { FoundingWizard } from "./FoundingWizard";
 
@@ -65,6 +65,29 @@ export default async function Home() {
           )}
         </section>
       </div>
+
+      <section className="card founding-card guide-card">
+        <h2>How to run a government</h2>
+        <p className="muted small">{GOVERNING_GUIDE_INTRO}</p>
+        <div className="guide-sections">
+          {GOVERNING_GUIDE.map((s) => (
+            <details key={s.title}>
+              <summary>{s.title}</summary>
+              <p className="small">{s.intro}</p>
+              <div className="guide-columns small">
+                <div>
+                  <h3 className="guide-good">Helps</h3>
+                  <ul>{s.good.map((t) => <li key={t}>{t}</li>)}</ul>
+                </div>
+                <div>
+                  <h3 className="guide-bad">Hurts</h3>
+                  <ul>{s.bad.map((t) => <li key={t}>{t}</li>)}</ul>
+                </div>
+              </div>
+            </details>
+          ))}
+        </div>
+      </section>
 
       <section className="card founding-card">
         <h2>Or found your own party</h2>

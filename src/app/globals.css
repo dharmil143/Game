@@ -392,3 +392,15 @@ details > .stack-sm { margin: 0.6rem 0 0.4rem; }
   .charter { position: static; }
 }
 @media (prefers-reduced-motion: reduce) { .charter .stale { transition: none; } }
+
+/* ---------- Start screen: how to run a government ---------- */
+.guide-sections details { border-top: 1px solid var(--rule-soft); padding: 0.5rem 0; }
+.guide-sections details:first-child { border-top: 0; }
+.guide-sections summary { font-weight: 600; color: var(--ink); }
+.guide-sections details > p { margin: 0.5rem 0 0.25rem; }
+.guide-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0.5rem 1.5rem; }
+.guide-columns h3 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; margin: 0.4rem 0 0.2rem; }
+.guide-columns ul { margin: 0; padding-left: 1.1rem; }
+.guide-columns li { margin: 0.15rem 0; }
+.guide-good { color: var(--aye); }
+.guide-bad { color: var(--no); }
