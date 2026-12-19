@@ -107,11 +107,19 @@ export default async function GamePage({ params, searchParams }: { params: Promi
         <header className="dispatch">
           <div className="when">
             <span className="date">{date(game, game.turn)}</span>
-            <span className="who">
-              Quarter {quarter} of {goals.campaignYears * 4}{goals.campaignOver && " (campaign over)"}<br />
-              You lead the <strong>{you.name}</strong>{federal && <>. Federal role: <strong>{federal.status}</strong></>}
+            <span className="turn">
+              <span className="who">Quarter {quarter} of {goals.campaignYears * 4}{goals.campaignOver && " (campaign over)"}</span>
+              <span className="progress" aria-hidden><span style={{ width: `${Math.min(100, (quarter / (goals.campaignYears * 4)) * 100)}%` }} /></span>
+              <span className="who">You lead the <strong>{you.name}</strong></span>
             </span>
           </div>
+          <dl className="hud-stats" aria-label="Your party">
+            {federal && <div><dt>Federal role</dt><dd>{federal.status.charAt(0).toUpperCase() + federal.status.slice(1)}</dd></div>}
+            <div><dt>Cash</dt><dd>{you.cash}</dd></div>
+            <div><dt>Members</dt><dd>{you.members}</dd></div>
+            <div><dt>Credibility</dt><dd>{you.credibility}<small>/100</small></dd></div>
+            <div><dt>Discipline</dt><dd>{you.discipline}%</dd></div>
+          </dl>
           {view !== "actions" && <QueueBadge href={href("actions")} />}
         </header>
 

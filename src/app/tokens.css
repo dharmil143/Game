@@ -1,0 +1,74 @@
+/*
+ * Republic of Veridia: the night sitting.
+ * The chamber after dark: a green-black ground (the benches with the lights down), panels raised by lightness,
+ * vellum ink, and brass for the one thing that is yours or current. Aye green and division red carry verdicts,
+ * never decoration. Every colour and face on the site is declared here.
+ */
+:root {
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem; --text-4xl: 2.488rem;
+  --text-display-s: 1.44rem; --text-display: 2.074rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1.125rem;
+  --text-poster: clamp(3rem, 2rem + 4vw, 5.5rem);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --container: 1440px; --gutter: 64px; --gap-columns: 24px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --rail-width: 240px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+
+  /* Ground and surfaces: depth is lightness, never light. */
+  --color-paper: oklch(17% 0.018 168);
+  --color-paper-2: oklch(21.5% 0.02 168);
+  --color-paper-3: oklch(26% 0.022 168);
+  --color-well: oklch(14% 0.016 168);
+  --color-rail: oklch(13% 0.017 168);
+  --color-ink: oklch(93% 0.014 95);
+  --color-ink-2: oklch(84% 0.014 95);
+  --color-muted: oklch(72% 0.016 150);
+  --color-rule: oklch(34% 0.02 168);
+  --color-rule-soft: oklch(27.5% 0.02 168);
+  --color-field: oklch(15% 0.016 168);
+
+  /* The chamber green, lit: a quieter fill for secondary controls and the current pick. */
+  --color-chamber: oklch(38% 0.055 165);
+  --color-chamber-hover: oklch(43% 0.06 165);
+
+  /* Brass: the one signal. */
+  --color-accent: oklch(77% 0.115 85);
+  --color-accent-hover: oklch(82% 0.11 87);
+  --color-accent-deep: oklch(58% 0.095 80);
+  --color-accent-ink: oklch(17% 0.02 168);
+  --color-accent-soft: oklch(29% 0.045 85);
+  --color-focus: oklch(82% 0.11 87);
+
+  /* Verdicts. */
+  --color-aye: oklch(76% 0.13 152);
+  --color-aye-soft: oklch(30% 0.05 152);
+  --color-no: oklch(71% 0.15 27);
+  --color-no-soft: oklch(30% 0.06 27);
+  --color-warn: oklch(80% 0.12 68);
+  --color-warn-soft: oklch(30% 0.05 68);
+  --color-abstain: oklch(58% 0.015 150);
+  --color-bar: oklch(62% 0.07 165);
+  --color-error: var(--color-no);
+  --color-success: var(--color-aye);
+
+  /* Categorical slots for party colours, lifted to read on the dark ground (3:1 or better against --color-paper-2). */
+  --s1: oklch(66% 0.16 255); --s2: oklch(72% 0.17 45); --s3: oklch(72% 0.14 172); --s4: oklch(80% 0.15 80);
+  --s5: oklch(76% 0.13 355); --s6: oklch(68% 0.16 145); --s7: oklch(66% 0.17 290); --s8: oklch(66% 0.19 25);
+
+  --font-display: var(--font-serif), "Source Serif 4", ui-serif, Georgia, serif;
+  --font-body: var(--font-sans), "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: var(--font-body);
+  --display-weight: 600;
+  --radius-card: 6px; --radius-control: 4px; --radius-bar: 2px; --radius-pill: 999px; --rule-hair: 1px;
+  --shadow-card: 0 1px 0 oklch(100% 0 0 / 0.04) inset, 0 12px 28px -18px oklch(5% 0.02 168 / 0.9);
+  --shadow-raised: 0 18px 40px -22px oklch(5% 0.02 168 / 0.95);
+  --tracking-display: -0.015em;
+  --grain: 0.05;
+  --grain-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 9 -4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --bloom: radial-gradient(60% 70% at 78% 20%, oklch(77% 0.115 85 / 0.10), transparent 70%);
+
+  color-scheme: dark;
+}
+@media (max-width: 60rem) { :root { --gutter: 24px; } }
+@media (max-width: 40rem) { :root { --gutter: 16px; --gap-columns: 16px; } }

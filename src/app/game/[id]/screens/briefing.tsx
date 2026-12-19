@@ -62,7 +62,6 @@ export function Briefing({ game, gameId, options, suggestions }: MoveScreenProps
               </tbody>
             </table>
           </div>
-          <p className="note">Cash {you.cash} · {you.members} members · credibility {you.credibility}/100 · discipline {you.discipline}%</p>
         </Panel>
 
         <Panel title="Needs your attention" lede="Decisions that are open now and events that will judge you.">

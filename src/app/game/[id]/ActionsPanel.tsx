@@ -127,7 +127,7 @@ export function QueuePanel() {
       {check?.error && <p className="error small">{check.error}</p>}
       {check?.blocked && <p className="error small">{check.blocked}</p>}
       <div className="form-row" style={{ marginTop: "0.75rem" }}>
-        <button type="button" onClick={endQuarter} disabled={ending || checking || check?.blocked != null}>
+        <button type="button" className="brass" onClick={endQuarter} disabled={ending || checking || check?.blocked != null}>
           {ending ? "Playing the quarter…" : "End the quarter"}
         </button>
         {queue.length > 0 && <button type="button" className="secondary" onClick={clear} disabled={ending}>Clear</button>}
