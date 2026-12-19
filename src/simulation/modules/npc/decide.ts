@@ -498,6 +498,15 @@ function reshuffleDecision(game: GameState, party: Party): Action | null {
   return null;
 }
 
+/**
+ * A party's NPC stream for the coming turn, keyed by its id so it is independent of other parties. The turn
+ * (processTurn) and the suggested moves (actions/suggest.ts) both draw from it, so a suggestion is the move the
+ * party's rules would make this quarter.
+ */
+export function npcStream(game: GameState, partyId: PartyId): Rng {
+  return streamFor(game.seed, game.turn + 1, "npc", partyId);
+}
+
 export function decideForParty(
   game: GameState,
   partyId: string,

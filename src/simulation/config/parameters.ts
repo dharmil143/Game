@@ -472,6 +472,12 @@ export const PARAMS = {
     /** Investiture: yes when acceptability > yesAbove, abstain when > abstainAbove. */
     investitureYesAbove: 0.35,
     investitureAbstainAbove: 0.0,
+    /**
+     * Acceptability an outside party loses at full disproportion (negotiation.ts) when voting a government in, or on its
+     * budget. Above the best acceptability possible (0.6 + a relation of 100 / 200 = 1.1) less investitureYesAbove, so at
+     * full disproportion even a perfect ally at most abstains: 1.1 − 0.8 = 0.3 < 0.35.
+     */
+    investitureDisproportion: 0.8,
     /** No-confidence: an opposition party votes yes when its appetite exceeds this. */
     noConfidenceThreshold: 0.1,
     /** The official opposition moves no confidence only when polling this far above its last result, or approval is below topplingApproval. */
@@ -522,6 +528,15 @@ export const PARAMS = {
     juniorCost: 0.1,
     /** Penalty for a larger party serving under a smaller one, scaled by its leader's ambition. */
     subordinationCost: 0.6,
+    /**
+     * Disproportion (negotiation.ts `disproportion`): how far a party outsizes the government it would join, support
+     * or vote in, as 0 up to disproportionFrom times the government's seats and 1 at disproportionFrom +
+     * disproportionSpan times. A party will not put a government a fraction of its size in office: joining or
+     * supporting one costs disproportionCost at full disproportion, whatever its leader's ambition.
+     */
+    disproportionFrom: 2,
+    disproportionSpan: 2,
+    disproportionCost: 0.8,
     supportBase: 0.25,
     concessionValue: 0.3,
     /**
