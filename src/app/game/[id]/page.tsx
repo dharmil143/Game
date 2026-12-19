@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { SaveError, type GameState } from "../../../simulation/index";
 import { coalitionPlaces, coalitionView, crisesView, date, formationView, goalsView, orderPaper, playerView } from "../../../presentation/index";
 import { loadGame } from "../../../server/games";
-import { catalogueView } from "../../../server/views";
+import { movesView } from "../../../server/views";
 import { ActionsPanel } from "./ActionsPanel";
 import { QueueBadge, QueueProvider } from "./QueueContext";
 import { Briefing } from "./screens/briefing";
@@ -65,7 +65,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
   const federal = you.position.find((p) => p.jurisdictionId === "federal");
   const quarter = game.turn + 1;
   const href = (v: string, extra = "") => `/game/${id}?view=${v}${extra}`;
-  const categories = catalogueView(game);
+  const { categories, suggestions } = movesView(game);
   const options = categories.flatMap((c) => c.options);
   // Rail counts: votes the player can whip on next quarter, and talks waiting on the player.
   const votes = orderPaper(game).filter((i) => i.playerVotes && i.expected).length;
@@ -115,7 +115,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           {view !== "actions" && <QueueBadge href={href("actions")} />}
         </header>
 
-        {view === "overview" && <Briefing game={game} gameId={id} options={options} />}
+        {view === "overview" && <Briefing game={game} gameId={id} options={options} suggestions={suggestions} />}
         {view === "quarter" && <Quarter game={game} gameId={id} />}
         {view === "economy" && <Economy game={game} gameId={id} />}
         {view === "budget" && <Budget game={game} gameId={id} options={options} place={search.place} />}
@@ -132,7 +132,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
         {view === "world" && <World game={game} gameId={id} country={search.country} />}
         {view === "legacy" && <Legacy game={game} gameId={id} />}
         {view === "actions" && (
-          <ActionsPanel key={`${game.turn}:${search.category ?? ""}`} gameId={id} categories={categories} initialCategory={search.category ?? null} />
+          <ActionsPanel key={`${game.turn}:${search.category ?? ""}`} gameId={id} categories={categories} suggestions={suggestions} initialCategory={search.category ?? null} />
         )}
       </main>
     </div>

@@ -2,7 +2,7 @@
  * Plain view data for the browser, built from the engine's catalogue and the presentation layer. Everything here
  * is serialisable (no GameState), so a server component can pass it to client components.
  */
-import { availableActions, type Action, type ActionCategory, type AmountRange, type GameState } from "../simulation/index.js";
+import { availableActions, suggestedMoves, type Action, type ActionCategory, type ActionOption, type AmountRange, type GameState } from "../simulation/index.js";
 import { CATEGORY_LABELS, CATEGORY_ORDER, amountText, choiceText, describeMove, fieldLabel, place, readableReason } from "../presentation/index.js";
 
 export interface AmountView extends AmountRange {
@@ -43,11 +43,10 @@ export interface CategoryView {
   options: OptionView[];
 }
 
-/** The player's catalogue, by category in display order. */
-export function catalogueView(game: GameState): CategoryView[] {
-  const options: OptionView[] = availableActions(game, game.playerPartyId).map((o) => {
-    const move = describeMove(game, o.action);
-    return {
+/** One catalogue option as a row. `action` is the move to show and queue: the option's own, or an instance of it (a suggestion). */
+function optionView(game: GameState, o: ActionOption, action: Action = o.action): OptionView {
+  const move = describeMove(game, action);
+  return {
     key: o.key,
     group: o.group,
     category: o.category,
@@ -58,12 +57,30 @@ export function catalogueView(game: GameState): CategoryView[] {
     timing: move.timing,
     cost: o.cost,
     problem: o.problem === null ? null : readableReason(game, o.problem),
-    action: o.action,
+    action,
     amounts: o.amounts.map((r) => ({ ...r, label: fieldLabel(r.field), minText: amountText(r.unit, r.min), maxText: amountText(r.unit, r.max) })),
     choices: o.choices.map((c) => ({ field: c.field, label: fieldLabel(c.field), options: c.values.map((v) => ({ value: v, text: choiceText(c.field, v, game) })) })),
     editable: o.editable,
-    };
-  });
+  };
+}
+
+function byCategory(options: OptionView[]): CategoryView[] {
   return CATEGORY_ORDER.map((category) => ({ category, label: CATEGORY_LABELS[category], options: options.filter((o) => o.category === category) }))
     .filter((c) => c.options.length > 0);
+}
+
+/** The player's catalogue, by category in display order. */
+export function catalogueView(game: GameState): CategoryView[] {
+  return byCategory(availableActions(game, game.playerPartyId).map((o) => optionView(game, o)));
+}
+
+/**
+ * The player's catalogue and the moves suggested from it (suggestedMoves: what the party's own rules would do this
+ * quarter), from one build of the catalogue. A suggestion's `action` holds the amounts and choices the rules picked;
+ * its `problem` is null, since the suggestion is the move itself rather than the option's default.
+ */
+export function movesView(game: GameState): { categories: CategoryView[]; suggestions: OptionView[] } {
+  const raw = availableActions(game, game.playerPartyId);
+  const suggestions = suggestedMoves(game, game.playerPartyId, raw).map((s) => ({ ...optionView(game, s.option, s.action), problem: null }));
+  return { categories: byCategory(raw.map((o) => optionView(game, o))), suggestions };
 }

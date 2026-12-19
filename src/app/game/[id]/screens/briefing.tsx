@@ -5,9 +5,11 @@ import { LineChart } from "../Chart";
 import { Badge, Empty, Ledger, Panel, PartyChip } from "../ui";
 import { BusinessRow } from "./parliament";
 import { supportSeries, type MoveScreenProps } from "./common";
+import type { OptionView } from "../../../../server/views";
+import { SuggestedMoves } from "../Suggestions";
 
 /** The start of every quarter: where you stand, what needs attention, and the state of the country. */
-export function Briefing({ game, gameId, options }: MoveScreenProps) {
+export function Briefing({ game, gameId, options, suggestions }: MoveScreenProps & { suggestions: OptionView[] }) {
   const href = (v: string, extra = "") => `/game/${gameId}?view=${v}${extra}`;
   const you = playerView(game);
   const party = partyView(game);
@@ -75,6 +77,8 @@ export function Briefing({ game, gameId, options }: MoveScreenProps) {
           )}
         </Panel>
       </div>
+
+      <SuggestedMoves gameId={gameId} suggestions={suggestions} limit={5} />
 
       <Panel title="Your party" lede={`${org.scope === "national" ? "A national party" : `A regional party based in ${org.home}`}: ${org.branchCount} ${org.branchCount === 1 ? "branch" : "branches"}, ${org.members.toLocaleString("en-US")} members, ${money(org.cash + org.branchCash)} in the bank.`}
         aside={<><Link href={href("organisation")}>Organisation</Link> · <Link href={href("elections")}>Elections</Link></>}>

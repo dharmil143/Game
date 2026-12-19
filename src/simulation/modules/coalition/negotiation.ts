@@ -12,7 +12,9 @@
  *   office       officeWeight × min(1.5, (p's share of portfolios) / (p's share of governing seats))
  *              + headOfGovernmentBonus if p provides the head of government
  *              − subordinationCost × ambition(p's leader) × min(1, 2·(seats_p − seats_head)/seats_head)
- *                  when p is larger than the head party
+ *                + disproportionCost × disproportion(p)
+ *                  when p is larger than the head party, where disproportion(p) =
+ *                  clamp((seats_p / seats of the other governing parties − disproportionFrom) / disproportionSpan, 0, 1)
  *              − juniorCost if p does not lead
  *   policy       priorityWeight × (programme areas that are p's manifesto priorities)
  *              − ideologyWeight × distance(p, seat-weighted centre of the governing parties)
@@ -33,7 +35,7 @@ import { PARAMS } from "../../config/parameters.js";
 import { canActOn, portfoliosFor } from "../../config/powers.js";
 import { clamp, must, round } from "../../core/math.js";
 import { streamFor } from "../../core/rng.js";
-import type { AgreementTerms, GameState, PartyId, PolicyArea } from "../../model/types.js";
+import type { AgreementTerms, GameState, JurisdictionId, PartyId, PolicyArea } from "../../model/types.js";
 import {
   formationOf,
   ideologicalCentre,
@@ -132,8 +134,26 @@ function governingValue(game: GameState, terms: AgreementTerms, partyId: PartyId
 }
 
 /**
- * The cost to a party of serving under (or propping up) a smaller party's government, scaled by its leader's
- * ambition: subordinationCost × ambition × min(1, 2·(seats_p − seats_head)/seats_head).
+ * How far a party outsizes the government it would join, support or vote in, from 0 to 1:
+ *   clamp((seats_p / seats_g − disproportionFrom) / disproportionSpan, 0, 1)
+ * where seats_g are the governing parties' seats other than p's own. A government a fraction of a party's size is
+ * one it would rather lead than put in office. Used by the negotiation (assessTerms) and by outside parties'
+ * investiture and budget votes (formation.ts investitureStance), so formateurs predict it with the same function.
+ */
+export function disproportion(game: GameState, jurisdictionId: JurisdictionId, governingPartyIds: readonly PartyId[], partyId: PartyId): number {
+  const seats = legislatureOf(game, jurisdictionId).seats;
+  const own = seats[partyId] ?? 0;
+  const government = governingPartyIds.filter((p) => p !== partyId).reduce((n, p) => n + (seats[p] ?? 0), 0);
+  if (own === 0) return 0;
+  // A party's own single-party government cannot outsize it; a government without seats is outsized by anyone.
+  if (government === 0) return governingPartyIds.includes(partyId) ? 0 : 1;
+  return clamp((own / government - N.disproportionFrom) / N.disproportionSpan, 0, 1);
+}
+
+/**
+ * The cost to a party of serving under (or propping up) a smaller party's government: its leader's ambition,
+ * subordinationCost × ambition × min(1, 2·(seats_p − seats_head)/seats_head), plus disproportionCost × disproportion
+ * when the government is a fraction of the party's size, which no leader can sell to the party.
  */
 function subordination(game: GameState, terms: AgreementTerms, partyId: PartyId, reasons: string[], demands: Demand[]): number {
   const seats = legislatureOf(game, terms.jurisdictionId).seats;
@@ -142,10 +162,12 @@ function subordination(game: GameState, terms: AgreementTerms, partyId: PartyId,
   if (larger <= 0) return 0;
   const leader = game.politicians[must(game.parties, partyId).leaderId];
   const ambition = (leader?.ambition ?? 50) / 100;
-  const cost = N.subordinationCost * ambition * Math.min(1, (2 * larger) / headSeats);
+  const outsized = disproportion(game, terms.jurisdictionId, terms.governingPartyIds, partyId);
+  const cost = N.subordinationCost * ambition * Math.min(1, (2 * larger) / headSeats) + N.disproportionCost * outsized;
   if (cost > 0.1) {
     const governing = terms.governingPartyIds.includes(partyId);
-    reasons.unshift(governing ? `will not serve under a smaller party's leader` : `will not prop up a smaller party's government`);
+    reasons.unshift(outsized > 0 ? `will not put a government a fraction of its size in office`
+      : governing ? `will not serve under a smaller party's leader` : `will not prop up a smaller party's government`);
     // A support party cannot take the head post without joining; it can only ask for more.
     if (governing) demands.unshift({ kind: "headOfGovernment" });
   }

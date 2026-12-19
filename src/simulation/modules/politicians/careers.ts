@@ -32,11 +32,12 @@ import {
   type PoliticianId,
   type StateId,
 } from "../../model/types.js";
-import { governmentOf, jurisdictionIds, legislatureOf, partiesOf, statesOf } from "../../selectors.js";
+import { contestsState, governmentOf, jurisdictionIds, legislatureOf, partiesOf, statesOf } from "../../selectors.js";
 import { ideologyDistance } from "../../core/ideology.js";
 import { portfoliosFor } from "../../config/powers.js";
 import type { TurnContext } from "../../turn/context.js";
 import { recruitPolitician } from "./generate.js";
+import { ministerPool } from "../coalition/agreement.js";
 
 const I = PARAMS.internal;
 
@@ -387,6 +388,36 @@ export function nextIndex(game: GameState, party: Party): number {
     if (Number.isInteger(n) && n > max) max = n;
   }
   return max + 1;
+}
+
+/**
+ * Keep every party able to staff the cabinet it could form. In each legislature where it holds seats, a party's
+ * minister pool (coalition/agreement.ts `ministerPool`: active politicians at that level and place, party officials
+ * excluded) is topped up with newcomers to
+ *   min(seats, number of portfolios at that level)
+ * Pools start one or two above the portfolio count, and party officials (drawn from them), breakaways and one-for-one
+ * successors can leave a bench short for good; a party without a minister for every post cannot govern alone however
+ * many seats it wins, and talks end in snap election after snap election. Federal newcomers come from the party's
+ * states in turn. Returns the newcomers.
+ */
+export function topUpBenches(game: GameState, party: Party, turn: number): Politician[] {
+  const recruits: Politician[] = [];
+  let index = nextIndex(game, party);
+  const states = statesOf(game).map((s) => s.id).filter((s) => contestsState(party, s));
+  for (const j of jurisdictionIds(game)) {
+    const seats = legislatureOf(game, j).seats[party.id] ?? 0;
+    if (seats === 0) continue;
+    const level = j === FEDERAL ? "federal" : "state";
+    const short = Math.min(seats, portfoliosFor(level).length) - ministerPool(game, party.id, j).length;
+    for (let i = 0; i < short; i++) {
+      const home = j === FEDERAL ? (states[(index + i) % Math.max(1, states.length)] ?? party.homeStateId ?? statesOf(game)[0]!.id) : j;
+      recruits.push(recruitPolitician(game.seed, party, index + i, level, home, turn));
+    }
+    index += Math.max(0, short);
+  }
+  // A new record (not a mutation), so memoised minister pools are recomputed.
+  if (recruits.length) game.politicians = { ...game.politicians, ...Object.fromEntries(recruits.map((p) => [p.id, p])) };
+  return recruits;
 }
 
 /** A politician leaves politics; a newcomer joins the same pool and their offices are refilled. */

@@ -130,8 +130,8 @@ src/presentation/  plain-language read-outs for any front end, outside the engin
        manifesto first; parties without chosen candidates get a local slate, and
        slate quality shifts support slightly). Its result ends the sitting government (caretaker) and
        starts coalition talks; a state result has national consequences.
-   18. `careers`: incompatible offices are separated, vacant posts filled, and every
-       change of role written as a `careerChange` event.
+   18. `careers`: incompatible offices are separated, vacant posts filled, benches topped up so every
+       party can staff its portfolios, and every change of role written as a `careerChange` event.
 5. Append a `TurnRecord` (every action and its outcome, events, headline indicators).
 
 Business is staged across quarters. A bill introduced or a motion tabled in
@@ -182,7 +182,11 @@ human answers next quarter. Then comes the investiture: yes > no is enough, so a
 minority government can take office if others abstain. MPs judge a proposed government by everyone in it (their
 seat-weighted relations with its governing parties, and its seat-weighted centre), not by its head party alone, so a
 small, inoffensive party fronting a large party's government gains nothing at investiture; and a party much larger than
-the head pays the same subordination cost as a support party as it would as a partner. NPC formateurs search
+the head pays the same subordination cost as a support party as it would as a partner. No party puts a government a
+fraction of its size in office: `disproportion` (negotiation.ts) rises from 0 at twice the other governing parties' seats to
+1 at four times, and costs a partner or support party `disproportionCost` (whatever its leader's ambition) and an outside
+party `investitureDisproportion` of acceptability at investiture and on the budget. Without it a party of 15 seats in 200
+could lead the federal government with the largest party's support, or with its votes from outside. NPC formateurs search
 coalitions of up to three partners plus an optional support party, and widen the
 search as rounds fail. A human who declines (or ignores) an offer is not courted
 again by that formateur in the same talks. After three failed rounds a snap
@@ -470,6 +474,12 @@ party; the player only chooses where an NPC would follow its playbook
   recruit takes their place; a leader retires at 72. Code that changes
   politicians replaces `game.politicians`, because derived groupings are cached
   per record.
+- **Benches** (`topUpBenches`, careers phase). A party's minister pool in a legislature (`ministerPool`: active
+  politicians at that level and place, officials excluded) is topped up with recruits to min(seats, portfolios) at the
+  end of every quarter where it holds seats. Pools open at 14 federal and 9 per state against 12 and 8 portfolios, and
+  officials (drawn from them), breakaways and one-for-one successors used to leave benches short for good: some party was
+  short somewhere from the first quarter, and a party with a majority but one minister too few could never govern
+  alone, so a state with no willing partner went to snap election after snap election.
 - **Factions** have a type and policy priorities. Satisfaction reverts to a rest
   level and responds to the manifesto, the party line, coalition compromises,
   the whip regime, standing and leadership. Strength drifts with fortune and the
@@ -829,6 +839,14 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   `AddMove`, `WhipChoice` and `AnswerMove` (Moves.tsx) queue catalogue options from where the player reads about
   them. A later whip on the same vote, proposal for the same talks or answer to the same offer replaces the
   earlier one. The page builds the catalogue once and passes options to the screens.
+- **Suggested moves** (`actions/suggest.ts`, `suggestedMoves`; `movesView` in views.ts; Suggestions.tsx on Act and the
+  Briefing). With some 1,000 open moves a quarter for a major party, the player is shown what the party's own rules
+  (`decideForParty`, drawn from the same `npcStream` the turn uses) would do: the moves autopilot would submit. A move is
+  suggested only when it is an instance of a catalogue option (the same action with amounts within range and choices among
+  the option's values), so suggestions never go beyond what the player could build by hand and never carry another party's
+  private valuation: a renegotiation drafted from a partner's exact demands is dropped, while the catalogue's own proposal
+  (`bestProposal`, from the formateur's reading) is kept. Standing orders are not suggested. Tests check that suggestions are
+  what autopilot submits and pass the validator as one queue.
 - **Added in Phase 10** (see below): reshuffles, bill withdrawal and partner demands outside renegotiation. The
   coalition's record (`GovernmentRecord.changes`) now also notes demands and answers; disagreements in divisions
   are still derived, not stored.

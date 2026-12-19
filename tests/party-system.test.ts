@@ -81,7 +81,9 @@ describe("faction unrest and walkouts", () => {
   it("an unhappy faction eventually walks out on its own, taking seats, voters and politicians", async () => {
     let g = newGame("p11-walkout");
     let split = null;
-    for (let q = 0; q < 40 && !split; q++) {
+    // A walkout needs a quarter with no coalition talks involving the party, then a chance draw (PARAMS.splits.chance),
+    // so give it twenty years: "eventually" should not hinge on which quarters happen to have talks under way.
+    for (let q = 0; q < 80 && !split; q++) {
       g = clone(g);
       const left = g.parties.sdp!.factions.find((x) => x.id === "sdp-left");
       if (left) { left.satisfaction = 0; left.unrest = Math.max(left.unrest, PARAMS.splits.unrestQuarters); }

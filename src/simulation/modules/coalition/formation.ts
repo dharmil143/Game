@@ -23,9 +23,12 @@
  *     abstain. Members and support parties vote yes. Others judge the
  *     proposed government's acceptability:
  *        A = 0.6 − distance(party, government centre) + relation(party, government) / 200
+ *            − investitureDisproportion × disproportion(party)
  *     where relation(party, government) is the seat-weighted mean of its relations with the governing parties:
  *     a government is judged by who makes it up, so a small party fronting a large one's government gains it
- *     no goodwill the large party lacks. Yes when A > 0.35, abstain when A > 0, no otherwise.
+ *     no goodwill the large party lacks. disproportion (negotiation.ts) is how far the party outsizes the
+ *     government: a party twice the government's size or more would rather lead it than vote it in.
+ *     Yes when A > 0.35, abstain when A > 0, no otherwise.
  *  5. If no government is formed for `maxFormationRounds` quarters, a snap
  *     election is called — unless a regular election is due anyway. The same
  *     happens at once when a second government in one parliament loses a
@@ -51,7 +54,7 @@ import { honeymoon } from "../elections/applyResult.js";
 import { conductVote, type StanceFn } from "../parliament/voting.js";
 import { agreementId, draftTerms, validateTerms } from "./agreement.js";
 import { ideologyDistance } from "../../core/ideology.js";
-import { assessTerms, counterProposal, readAssessment } from "./negotiation.js";
+import { assessTerms, counterProposal, disproportion, readAssessment } from "./negotiation.js";
 
 const C = PARAMS.confidence;
 const MAX_PARTNERS = 3;
@@ -66,7 +69,9 @@ export function investitureStance(game: GameState, terms: AgreementTerms): Stanc
   return (party: Party, ideology) => {
     if (members.has(party.id)) return 1;
     const relation = terms.governingPartyIds.reduce((r, p, i) => r + weights[i]! * mutualRelation(game, party.id, p), 0) / total;
-    const a = 0.6 - ideologyDistance(ideology, centre) + relation / 200;
+    // A party does not vote in (or keep in supply) a government a fraction of its size: it would rather lead.
+    const outsized = C.investitureDisproportion * disproportion(game, terms.jurisdictionId, terms.governingPartyIds, party.id);
+    const a = 0.6 - ideologyDistance(ideology, centre) + relation / 200 - outsized;
     return a - mid;
   };
 }

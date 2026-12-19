@@ -40,7 +40,6 @@
 import { isStanding, standingActions, withoutStandingFlag } from "../modules/parties/standing.js";
 import { getScenario } from "../config/index.js";
 import { turnToDate } from "../core/calendar.js";
-import { streamFor } from "../core/rng.js";
 import type { Action, ActionOutcome, GameState, TurnRecord } from "../model/types.js";
 import { applyAction } from "../modules/actions/apply.js";
 import { checkPlayerOwnership, validateActions } from "../modules/actions/validate.js";
@@ -48,7 +47,7 @@ import { updateDemographics } from "../modules/demographics/update.js";
 import { updateEconomy } from "../modules/economy/update.js";
 import { updatePublicFinances } from "../modules/economy/finances.js";
 import { runScheduledElections } from "../modules/elections/scheduled.js";
-import { decideForParty } from "../modules/npc/decide.js";
+import { decideForParty, npcStream } from "../modules/npc/decide.js";
 import { updateApproval, updateSupport } from "../modules/opinion/update.js";
 import { updatePartyOrganizations } from "../modules/parties/organization.js";
 import { updateServices } from "../modules/services/update.js";
@@ -122,17 +121,12 @@ export function npcActions(prev: GameState, includePlayer: boolean): Action[] {
   const humans = humanParties(prev, includePlayer);
   return partiesOf(prev)
     .filter((p) => includePlayer || p.id !== prev.playerPartyId)
-    .flatMap((p) => decideForParty(prev, p.id, config, streamForParty(prev, p.id), humans));
+    .flatMap((p) => decideForParty(prev, p.id, config, npcStream(prev, p.id), humans));
 }
 
 /** Parties controlled by a human this quarter: the player's, unless on autopilot. */
 export function humanParties(prev: GameState, autopilot: boolean): ReadonlySet<string> {
   return new Set(autopilot ? [] : [prev.playerPartyId]);
-}
-
-/** The NPC stream of a party for the coming turn: keyed, so independent of other parties. */
-function streamForParty(prev: GameState, partyId: string) {
-  return streamFor(prev.seed, prev.turn + 1, "npc", partyId);
 }
 
 export function processTurn(prev: GameState, playerActions: readonly Action[] = [], options: TurnOptions = {}): TurnResult {

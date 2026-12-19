@@ -22,7 +22,7 @@ export { decideForParty } from "./modules/npc/decide.js";
 export { ideologyDistance } from "./core/ideology.js";
 export { draftTerms, validateTerms, responsibilities, allowedPriorities, ministerPool, headIdFor, portfolioCount, quartersUntilElection, MAX_BUDGET_COMMITMENT, MAX_DURATION, MAX_PRIORITIES as MAX_AGREEMENT_PRIORITIES } from "./modules/coalition/agreement.js";
 export {
-  assessTerms, assessAll, applyDemand, counterProposal, readAssessment, startNegotiation, responses, acceptCounter, endNegotiation,
+  assessTerms, assessAll, applyDemand, counterProposal, disproportion, readAssessment, startNegotiation, responses, acceptCounter, endNegotiation,
   type Assessment, type Demand, type NegotiationSession, type Reading,
 } from "./modules/coalition/negotiation.js";
 export { bestProposal, investitureVote, investitureThreshold, toleranceStance, confidenceSeats } from "./modules/coalition/formation.js";
@@ -126,6 +126,7 @@ export { primaryDeficitToGdp } from "./modules/economy/markets.js";
 export { lean, temperamentLabel, temperamentOf, type Temperament } from "./modules/npc/strategy.js";
 export { portfolioCredit } from "./modules/opinion/update.js";
 export { availableActions, type ActionOption, type ActionCategory, type AmountRange, type ActionChoice } from "./modules/actions/catalogue.js";
+export { suggestedMoves, isInstanceOf, type Suggestion } from "./modules/actions/suggest.js";
 export {
   predictAction,
   type ActionPrediction,

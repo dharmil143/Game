@@ -5,11 +5,13 @@ import {
   assessTerms,
   investitureVote,
   counterProposal,
+  disproportion,
   draftTerms,
   endNegotiation,
   responses,
   startNegotiation,
   validateTerms,
+  PARAMS,
 } from "../src/simulation/index.js";
 import type { AgreementTerms } from "../src/simulation/index.js";
 import { investitureStance } from "../src/simulation/modules/coalition/formation.js";
@@ -187,17 +189,53 @@ describe("agreement validation", () => {
     expect(shift).toBeCloseTo((6 * 100) / 93 / 200, 12);
   });
 
-  it("a much larger party will not prop up a smaller party's government without a price", () => {
+  it("a larger party will not prop up a smaller party's government without a price", () => {
     const g = newGame();
-    setFederalSeats(g, { cpa: 6, cu: 87, green: 14, hrl: 6, lib: 44, nrp: 6, sdp: 25, wp: 12 });
+    // Larger than the head, but under disproportionFrom times its size: only the leader's ambition counts.
+    setFederalSeats(g, { cpa: 6, cu: 60, green: 14, hrl: 6, lib: 37, nrp: 40, sdp: 25, wp: 12 });
     openFederalFormation(g);
-    const small = draftTerms(g, "federal", "nrp", [], ["cu"]);
-    const verdict = assessTerms(g, small, "cu");
+    const verdict = assessTerms(g, draftTerms(g, "federal", "nrp", [], ["cu"]), "cu");
+    expect(disproportion(g, "federal", ["nrp"], "cu")).toBe(0);
     expect(verdict.reasons).toContain("will not prop up a smaller party's government");
     expect(verdict.demands.some((d) => d.kind === "headOfGovernment")).toBe(false); // a support party cannot take the head post
     const ambition = (g.politicians[g.parties.cu!.leaderId]?.ambition ?? 50) / 100;
+    setFederalSeats(g, { cpa: 6, cu: 40, green: 14, hrl: 6, lib: 37, nrp: 60, sdp: 25, wp: 12 });
+    const equalised = assessTerms(g, draftTerms(g, "federal", "nrp", [], ["cu"]), "cu");
+    expect(equalised.value - verdict.value).toBeCloseTo(PARAMS.negotiation.subordinationCost * ambition, 1);
+  });
+
+  it("a party will not put a government a fraction of its size in office, whatever its leader's ambition", () => {
+    const g = newGame();
+    setFederalSeats(g, { cpa: 6, cu: 87, green: 14, hrl: 6, lib: 44, nrp: 6, sdp: 25, wp: 12 });
+    openFederalFormation(g);
+    const verdict = assessTerms(g, draftTerms(g, "federal", "nrp", [], ["cu"]), "cu");
+    expect(disproportion(g, "federal", ["nrp"], "cu")).toBe(1);
+    expect(verdict.reasons).toContain("will not put a government a fraction of its size in office");
+    expect(verdict.accepts).toBe(false);
+    const ambition = (g.politicians[g.parties.cu!.leaderId]?.ambition ?? 50) / 100;
     setFederalSeats(g, { cpa: 6, cu: 6, green: 14, hrl: 6, lib: 44, nrp: 87, sdp: 25, wp: 12 });
     const equalised = assessTerms(g, draftTerms(g, "federal", "nrp", [], ["cu"]), "cu");
-    expect(equalised.value - verdict.value).toBeCloseTo(0.6 * ambition, 1);
+    expect(equalised.value - verdict.value).toBeCloseTo(PARAMS.negotiation.subordinationCost * ambition + PARAMS.negotiation.disproportionCost, 1);
+  });
+
+  it("disproportion is measured against the whole government, so a coalition of mid-sized parties is not outsized", () => {
+    const g = newGame();
+    setFederalSeats(g, { cpa: 6, cu: 70, green: 30, hrl: 6, lib: 34, nrp: 6, sdp: 36, wp: 12 });
+    expect(disproportion(g, "federal", ["green"], "cu")).toBeGreaterThan(0);
+    expect(disproportion(g, "federal", ["green", "lib"], "cu")).toBe(0);
+    // A partner is compared with the other governing parties, not with a total that includes itself.
+    expect(disproportion(g, "federal", ["wp", "cu"], "cu")).toBe(1);
+  });
+
+  it("outside parties do not vote in a government a fraction of their size", () => {
+    const g = newGame();
+    setFederalSeats(g, { cpa: 6, cu: 50, green: 10, hrl: 6, lib: 40, nrp: 14, sdp: 64, wp: 10 });
+    openFederalFormation(g);
+    const tiny = draftTerms(g, "federal", "green", [], ["cpa"]);
+    const stance = investitureStance(g, tiny);
+    const sdp = g.parties.sdp!;
+    // The SDP sits close to the Greens, yet will not vote a ten-seat government into office.
+    expect(stance(sdp, sdp.ideology)).toBeLessThanOrEqual(0);
+    expect(investitureVote(g, tiny, g.turn).passed).toBe(false);
   });
 });

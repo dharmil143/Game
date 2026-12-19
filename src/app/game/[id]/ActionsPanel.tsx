@@ -11,6 +11,7 @@ import type { Action } from "../../../simulation/model/types";
 import type { CategoryView, OptionView } from "../../../server/views";
 import { endQuarterAction, predictActionAction, type PredictionResult } from "../../actions";
 import { useQueue } from "./QueueContext";
+import { SuggestedMoves } from "./Suggestions";
 
 type Value = string | number | boolean | null;
 
@@ -40,7 +41,7 @@ const EDITORS: Record<string, string> = {
 
 export const unitText = (unit: string, v: number) => (unit === "$" ? `$${Math.round(v).toLocaleString("en-US")}` : unit === "share" ? `${Math.round(v * 100)}%` : `${v} ${unit}`);
 
-export function ActionsPanel({ gameId, categories, initialCategory = null }: { gameId: string; categories: CategoryView[]; initialCategory?: string | null }) {
+export function ActionsPanel({ gameId, categories, suggestions, initialCategory = null }: { gameId: string; categories: CategoryView[]; suggestions: OptionView[]; initialCategory?: string | null }) {
   const [category, setCategory] = useState(categories.find((c) => c.category === initialCategory)?.category ?? categories[0]?.category ?? null);
   const { add } = useQueue();
   const current = categories.find((c) => c.category === category);
@@ -51,6 +52,7 @@ export function ActionsPanel({ gameId, categories, initialCategory = null }: { g
       <h1>Choose this quarter&apos;s moves</h1>
       <p>Every move here comes from the engine&apos;s list of what your party may do now. Moves you add on other screens (whips, amendments, coalition proposals, opposition business) land in the same queue. Check what the engine expects, then end the quarter: all parties&apos; moves are decided together.</p>
     </header>
+    <SuggestedMoves gameId={gameId} suggestions={suggestions} />
     <div className="actions-layout">
       <nav className="cat-list" aria-label="Kinds of move">
         {categories.map((c) => {

@@ -28,9 +28,10 @@ bar at the top shows the date, the quarter, your role in the federal parliament,
 your moves.
 
 - **Briefing:** where you stand in every legislature, what needs your attention (coalition talks,
-  crises, offers awaiting an answer, candidate selection, party troubles), the country against last
+  crises, offers awaiting an answer, candidate selection, party troubles), the top suggested moves, the country against last
   quarter, national vote intention over time, your score, and every party.
-- **Act:** every move the engine offers this quarter, by category. Each move has an imperative title
+- **Act:** suggested moves first: what your advisers would do this quarter (the moves the game would make for your
+  party on autopilot), to queue one by one or all at once, adjust or ignore. Then every move the engine offers this quarter, by category. Each move has an imperative title
   ("Raise federal income tax by 0.50 points"), a short explanation, whether it acts federally, in a
   state or in the party, the action slots it uses and when it takes effect. Closed moves say why.
   Adjust amounts and choices within the engine's ranges and see the prediction: exact (from the
