@@ -30,7 +30,7 @@ function Crisis({ c, gameId }: { c: CrisisView; gameId: string }) {
         {c.outputLost > 0 && <div><span>Output lost</span><strong>{money(c.outputLost)}</strong></div>}
         {c.responseCost > 0 && <div><span>Spent on responses</span><strong>{money(c.responseCost)}</strong></div>}
       </div>
-      <p className="small"><strong>What it hits:</strong> {c.hits.join(", ") || "public mood"}.{c.judgedOn && <> It counts toward the government's record on {c.judgedOn.toLowerCase()}.</>}</p>
+      <p className="small"><strong>What it hits:</strong> {c.hits.join(", ") || "public mood"}.{c.judgedOn && <> It counts toward the government’s record on {c.judgedOn.toLowerCase()}.</>}</p>
       <p className="small"><strong>Politics:</strong> {c.implications}</p>
       <p className="small"><strong>How it ends:</strong> {c.outcome ?? c.resolution}{c.ended && ` (${c.ended})`}</p>
       {c.concerns && <p className="small"><Badge tone="warn">Concern</Badge> {c.concerns}</p>}

@@ -78,7 +78,7 @@ export function Economy({ game, gameId }: ScreenProps) {
         />
       </Panel>
 
-      <div className="cols">
+      <div className="cols wide">
         <Panel title="Public services, nationwide" lede="The states run schools, hospitals, police and infrastructure; the federation helps pay through transfers and grants. Figures are out of 100, weighted by population.">
           <FinTable
             head={["Service", "Quality", "Capacity", "Satisfaction", "Spending (% of GDP)", "Gap between states"]}
