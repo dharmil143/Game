@@ -7,22 +7,15 @@ country. One turn is one quarter.
 Milestones 1 to 7: the simulation engine, parliamentary and coalition gameplay,
 an economy with sectors, budgets, public services and delayed policy
 consequences, crises and news, federalism and state politics, party internals,
-international relations with a simulated world, a CLI, and the first slice of a
-web interface (Next.js).
+international relations with a simulated world, and a web interface (Next.js).
 
 ## Run it
 
 ```bash
 npm install
-npm run play                              # interactive: choose or found a party and play
-npm run scenario                          # scripted playthrough: form a government, pass and fund a health act, watch it phase in, fall, go into opposition, handle crises, conduct foreign policy
-npm run scenario -- --seed veridia        # same decisions, different world: other outcomes
-npm run simulate                          # opening position + one quarter, saved to saves/
-npm run simulate -- --turns 12 --autopilot --party cu --seed my-seed
-npm run simulate -- --load saves/veridia-veridia-t1.json --turns 4
+npm run dev                               # web interface at http://localhost:3000
 npm test                                  # engine, parliament and determinism tests
 npm run typecheck
-npm run dev                               # web interface at http://localhost:3000
 npm run build && npm start                # the same, production build
 ```
 
@@ -97,9 +90,6 @@ party's private valuation of a deal.
 The annual budget package is set on Budgets; partners' demands are answered on Coalition; a sponsor withdraws
 its bill from the bill's page. Not in the web interface yet: editing standing orders by hand (the web submits
 them as the engine drafts them).
-
-`--autopilot` lets the NPC logic play your party as well. Without it, your
-party takes no actions in `simulate`.
 
 ## Playing
 
@@ -217,8 +207,7 @@ the country.
 ## Where things are
 
 - `src/simulation/`: standalone engine, no UI, database or network dependencies. Import from `src/simulation/index.ts`.
-- `src/presentation/`: plain-language text and view rows shared by the CLI and the web.
+- `src/presentation/`: plain-language text and view rows for the web interface.
 - `src/app/`: the Next.js web interface. `src/server/`: its server-side access to the engine and saves.
-- `scripts/`: CLI (`play.ts`, `scenario.ts`, `simulate.ts`, `render.ts`, `render-economy.ts`, `render-events.ts`, `render-states.ts`, `render-party.ts`, `render-world.ts`).
 - `tests/`: Vitest suites.
 - `docs/ARCHITECTURE.md`: design, turn pipeline, parliamentary rules, equations and decisions.

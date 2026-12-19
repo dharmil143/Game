@@ -87,7 +87,7 @@ src/simulation/
   turn/          turn context and pipeline (PHASES)
   persistence/   serialise / deserialise; the structure a save must have (shape.ts) and typed SaveErrors
   selectors.ts   derived values
-  invariants.ts  consistency checks (used by tests, load, CLI)
+  invariants.ts  consistency checks (used by tests and load)
 src/presentation/  plain-language read-outs for any front end, outside the engine (which never imports it):
                    formatting (format.ts), one line per action and event (describe.ts), the turn summary (summary.ts)
 ```
@@ -767,7 +767,7 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
 
 - **Layers.** `src/simulation` (engine) ← `src/presentation` (text and view rows, framework-free) ← `src/server`
   (games and saves, Node only) ← `src/app` (Next.js pages, server actions and a few client components for charts, the queue and the negotiating table). Nothing
-  below imports from above. The CLI's overview tables (`render.ts`) read the same rows as the web
+  below imports from above. The terminal CLI (`scripts/`) was removed; the web is the only front end. The CLI's overview tables (`render.ts`) read the same rows as the web
   (`indicatorRows`, `partyRows`, `legislatureView`, `stateRows`, `playerView` in presentation/overview.ts), so
   the two cannot drift; the CLI's output was checked byte for byte against the previous code.
 - **Choosing moves.** The Act view lists `availableActions` by category (labels in presentation/actions.ts), with
