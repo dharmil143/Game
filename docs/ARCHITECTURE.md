@@ -789,6 +789,13 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   disabled), an action in another party's name is rejected (as `checkPlayerOwnership` does; predictions refuse
   it too), and the player's own actions get `validateQueue`'s verdicts: `validateActions`' outcomes, one per item
   in submission order. Slots count accepted moves only.
+- **The map** (`presentation/map.ts`, drawn by `VeridiaMap.tsx`). The eight states are built from shared borders:
+  each border is one line between two junctions, traced forwards by one state and backwards by the other, so two
+  states share a border exactly when the scenario lists them as neighbours (`tests/map.test.ts` checks both ways,
+  and that no borders cross). The Highlands is inland, and Centralia, Eastland, Coastland and Riverland meet at a
+  single point, as the neighbour lists require. Borders are roughened from a hash of their id, never at random.
+  `mapView(game, layer)` fills the states for one layer (who governs, your vote, unemployment, crises) and gives
+  each state's facts from `stateRows`; the engine never reads the shapes.
 - **Server actions are the only way in** (`src/app/actions.ts`), and treat their input as untrusted: save ids
   must be server-made UUIDs, a queue must parse with `ActionSchema` or is refused whole, and `processTurn`
   then checks ownership and validity as for any player. `advanceGame` takes the turn the page showed and

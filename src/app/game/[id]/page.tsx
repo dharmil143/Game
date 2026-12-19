@@ -22,6 +22,7 @@ import { Elections } from "./screens/elections";
 import { Crises } from "./screens/crises";
 import { World } from "./screens/world";
 import { Legacy } from "./screens/legacy";
+import { MapScreen } from "./screens/map";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export const dynamic = "force-dynamic";
 const GROUPS = [
   ["This quarter", [["overview", "Briefing"], ["actions", "Act"], ["quarter", "Last quarter"]]],
   ["Parliament", [["parliament", "Chamber and order paper"], ["bills", "Bills"], ["coalition", "Coalition"], ["government", "Government"], ["opposition", "Opposition"]]],
-  ["Country", [["economy", "Economy"], ["budget", "Budgets"], ["states", "States"]]],
+  ["Country", [["map", "Map"], ["economy", "Economy"], ["budget", "Budgets"], ["states", "States"]]],
   ["Your party", [["party", "Leadership and factions"], ["organisation", "Organisation"], ["elections", "Elections"]]],
   ["Politics", [["crises", "Crises and news"], ["world", "World"]]],
   ["Record", [["legacy", "Objectives and legacy"]]],
@@ -37,7 +38,7 @@ const GROUPS = [
 type View = (typeof GROUPS)[number][1][number][0];
 const VIEWS: readonly string[] = GROUPS.flatMap(([, items]) => items.map(([v]) => v));
 
-type Search = { view?: string; category?: string; place?: string; country?: string; bill?: string; filter?: string };
+type Search = { view?: string; layer?: string; category?: string; place?: string; country?: string; bill?: string; filter?: string };
 
 export default async function GamePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Search> }) {
   const { id } = await params;
@@ -125,6 +126,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
 
         {view === "overview" && <Briefing game={game} gameId={id} options={options} suggestions={suggestions} />}
         {view === "quarter" && <Quarter game={game} gameId={id} />}
+        {view === "map" && <MapScreen game={game} gameId={id} layer={search.layer} place={search.place} />}
         {view === "economy" && <Economy game={game} gameId={id} />}
         {view === "budget" && <Budget game={game} gameId={id} options={options} place={search.place} />}
         {view === "states" && <States game={game} gameId={id} place={search.place} />}
