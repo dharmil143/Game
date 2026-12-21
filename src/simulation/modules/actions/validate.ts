@@ -35,7 +35,6 @@ import { selectionProblem, slateOutcome } from "../parties/candidates.js";
 import { campaignRoom } from "../parties/finance.js";
 import { standingOrdersProblem } from "../parties/standing.js";
 import { appointProblem, organizeCost, organizeProblem } from "../parties/organizing.js";
-import { must } from "../../core/math.js";
 import {
   FEDERAL,
   VERIDIA,
@@ -551,6 +550,7 @@ function newBudget(game: GameState, partyId: PartyId): PartyBudget {
 function check(game: GameState, submitted: readonly unknown[]): { outcomes: ActionOutcome[]; bySubmission: ActionOutcome[]; budgets: Map<PartyId, PartyBudget> } {
   const budgets = new Map<PartyId, PartyBudget>();
   const outcomes: ActionOutcome[] = [];
+  // eslint-disable-next-line unicorn/no-new-array -- filled out of order below, every index exactly once
   const bySubmission: ActionOutcome[] = new Array(submitted.length);
   const valid: Array<{ action: Action; index: number }> = [];
   submitted.forEach((raw, index) => {

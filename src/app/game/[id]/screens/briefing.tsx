@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { coalitionPlaces, coalitionView, crisesView, electionsView, goalsView, money, mergersView, organisationView, indicatorRows, orderPaper, parliamentAlerts, partyRows, partyView, pct, playerView, recentlyDecided, worldView, mapView } from "../../../../presentation/index";
+import { coalitionPlaces, coalitionView, firstQuarterGuide, crisesView, electionsView, goalsView, money, mergersView, organisationView, indicatorRows, orderPaper, parliamentAlerts, partyRows, partyView, pct, playerView, recentlyDecided, worldView, mapView } from "../../../../presentation/index";
 import { LineChart } from "../Chart";
 import { Badge, Empty, Ledger, Panel, PartyChip } from "../ui";
 import { BusinessRow } from "./parliament";
@@ -44,8 +44,22 @@ export function Briefing({ game, gameId, options, suggestions }: MoveScreenProps
     ...party.troubles.map((t) => ({ tone: "warn" as const, text: <>{t} <Link href={href("party")}>Party details</Link>.</> })),
   ];
 
+  const guide = firstQuarterGuide(game, suggestions.length);
+
   return (
     <div className="stack">
+      {guide && (
+        <Panel title={guide.title} yours lede={guide.lede}>
+          <ol className="first-quarter">
+            {guide.steps.map((step) => (
+              <li key={step.title}>
+                <strong>{step.title}.</strong> {step.text}
+                {step.view && step.link && <> <Link href={href(step.view)}>{step.link}</Link>.</>}
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      )}
       <div className="cols">
         <Panel title="Where you stand" yours lede={`Leader ${you.leader}, deputy ${you.deputy}. Your party is one of several: you govern only where you win.`}>
           <div className="table-wrap">

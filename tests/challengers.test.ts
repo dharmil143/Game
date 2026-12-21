@@ -3,7 +3,9 @@
  * ownership of issues in the news), and objectives scaled to what a party of their size can achieve.
  */
 import { describe, expect, it } from "vitest";
-import { challengerShift, establishedIn, isMinorParty, objectivesOf, openingFederalSeats, PARAMS } from "../src/simulation/index.js";
+import { challengerShift, establishedIn, isMinorParty, objectivesOf, openingFederalSeats, PARAMS, processTurn, ratingFor, deserializeGame, serializeGame, type GameState } from "../src/simulation/index.js";
+
+const clone = (g: GameState): GameState => deserializeGame(serializeGame(g));
 import { newGame } from "./helpers.js";
 
 const fresh = () => newGame("challengers", { kind: "existing", partyId: "sdp" });
@@ -116,5 +118,46 @@ describe("objectives by party size", () => {
       const points = objectivesOf(game, game.parties[p]!).reduce((s, o) => s + o.points, 0);
       expect(points + PARAMS.goals.legacy).toBeLessThanOrEqual(100);
     }
+  });
+});
+
+describe("an outsider's route to its objectives", () => {
+  // A minor party no one will govern with can still score: by deciding a close vote, and by passing an act on its
+  // first priority with its own votes from outside the government.
+  const played = (() => {
+    let g = newGame("outsider");
+    for (let q = 0; q < 6; q++) g = processTurn(g, [], { autopilot: true }).state;
+    return g;
+  })();
+  const act = played.policies.find((p) => p.jurisdictionId === "federal" && p.enactedTurn > 0 && played.bills[p.billId]?.kind !== "budget" && played.bills[p.billId]?.vote);
+
+  it("counts a federal bill decided by fewer votes than the party cast with the winners as a swing vote", () => {
+    expect(act).toBeDefined();
+    const g = clone(played);
+    const bill = g.bills[act!.billId]!;
+    const swing = () => objectivesOf(g, g.parties.nrp!).find((o) => o.id === "swing-vote")!;
+    bill.vote = { ...bill.vote!, yes: 101, no: 99, passed: true, byParty: [{ partyId: "nrp", whip: "yes", yes: 3, no: 0, abstain: 0 }] };
+    expect(swing().achievedTurn).toBe(bill.vote.turn);
+    bill.vote = { ...bill.vote, byParty: [{ partyId: "nrp", whip: "yes", yes: 2, no: 0, abstain: 0 }] };
+    expect(swing().achievedTurn).toBeNull(); // the margin (2) was not smaller than its votes
+    expect(objectivesOf(g, g.parties.sdp!).map((o) => o.id)).not.toContain("swing-vote"); // majors keep their own list
+  });
+
+  it("counts an act passed with the party's votes as a policy win, in government or not", () => {
+    const g = clone(played);
+    const bill = g.bills[act!.billId]!;
+    g.parties.nrp!.manifesto.priorities = [act!.area, ...g.parties.nrp!.manifesto.priorities.filter((a) => a !== act!.area)];
+    const win = () => objectivesOf(g, g.parties.nrp!).find((o) => o.id === "policy-win")!.achievedTurn;
+    const inGovernment = g.governmentHistory.some((x) => x.jurisdictionId === "federal" && (x.partyIds.includes("nrp") || x.supportPartyIds.includes("nrp")));
+    expect(inGovernment).toBe(false);
+    bill.vote = { ...bill.vote!, byParty: bill.vote!.byParty.map((v) => (v.partyId === "nrp" ? { ...v, whip: "no" as const } : v)) };
+    expect(win()).toBeNull();
+    bill.vote = { ...bill.vote, byParty: bill.vote.byParty.map((v) => (v.partyId === "nrp" ? { ...v, whip: "yes" as const } : v)) };
+    expect(win()).toBe(act!.enactedTurn);
+  });
+
+  it("rates a score of 20 a contender and nothing at all a footnote", () => {
+    expect(ratingFor(20)).toBe("Contender");
+    expect(ratingFor(19)).toBe("Footnote");
   });
 });

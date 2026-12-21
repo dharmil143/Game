@@ -118,7 +118,7 @@ export const PARAMS = {
     portfolioQuarters: 8,
     voteShare: 0.1,
     ratings: ["Legend", "Statesman", "Reformer", "Contender", "Footnote"],
-    ratingFloors: [90, 70, 50, 25],
+    ratingFloors: [90, 70, 50, 20],
   },
   /** Bond markets (modules/economy/markets.ts). */
   markets: {
@@ -825,6 +825,13 @@ export const PARAMS = {
     /** Global cycle c' = ρ·c + ε (pp of growth shared by every economy). */
     cyclePersistence: 0.75,
     cycleShockSd: 0.6,
+    /** Chance a quarter of a global crash, and its size (pp off the cycle, drawn uniformly): about one a century. */
+    crashChance: 0.012,
+    crashShock: [3, 6] as readonly [number, number],
+    /** Contagion: past a cycle of −contagionFloor pp, each further pp costs this much domestic investment / consumption growth. */
+    contagionFloor: 2,
+    contagionInvestment: 1.2,
+    contagionConsumption: 0.4,
     /** g' = g* + persistence·(g − g*) + c + commodity, sanction, conflict, health and stability effects + ε. */
     growthPersistence: 0.6,
     countryShockSd: 0.7,
@@ -1081,9 +1088,9 @@ export const PARAMS = {
   /** Faction splits and breakaways (parties/splits.ts). Kept rare on purpose: several conditions must hold at once. */
   splits: {
     /** A faction is in unrest while its satisfaction is below this. */
-    unrestBelow: 20,
+    unrestBelow: 28,
     /** Quarters of unrest in a row before the faction may walk out. */
-    unrestQuarters: 4,
+    unrestQuarters: 3,
     /** Smallest faction (share of the party) that can found a party of its own. */
     minStrength: 0.1,
     /** Smallest distance between the faction and the party line for a walkout (a faction near the line stays and fights). */

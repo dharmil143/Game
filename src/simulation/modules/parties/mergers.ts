@@ -5,7 +5,7 @@
  * A party proposes (`proposeMerger`, quarter t); the other answers in t + 1 or t + 2 (`answerMerger`), or the offer
  * lapses. Every party decides with `assessMerger`, NPCs answering through the same action a player uses.
  *
- * The rule (`mergerProblem`): the two lines are at most `maxDistance` apart; in every legislature where both sit,
+ * The rule (`mergerProblem`): the two lines are at most `maxDistance` apart; if both sit in the federal parliament,
  * they are on the same side of its government (both in it, both supporting it from outside, or both out); neither
  * is holding a leadership contest; no other offer involves them. An accepted merger completes at the end of the
  * first quarter with no coalition talks in a legislature where either sits (talks are built on the parties of the
@@ -29,7 +29,7 @@
 import { PARAMS } from "../../config/parameters.js";
 import { clamp, must, sortedKeys } from "../../core/math.js";
 import { ideologyDistance } from "../../core/ideology.js";
-import type { GameState, Government, Ideology, MergerOffer, Party, PartyBranch, PartyId } from "../../model/types.js";
+import { FEDERAL, type GameState, type Government, type Ideology, type MergerOffer, type PartyBranch, type PartyId } from "../../model/types.js";
 import { governmentOf, jurisdictionIds, legislatureOf, nationalSupport } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 import { fillVacancies, resolveConflicts } from "../politicians/careers.js";
@@ -82,11 +82,9 @@ export function mergerProblem(game: GameState, fromId: PartyId, toId: PartyId, o
   if (!from || !to) return "no such party";
   if (fromId === toId) return "a party cannot merge with itself";
   if (ideologyDistance(from.ideology, to.ideology) > M.maxDistance) return `${from.shortName} and ${to.shortName} stand too far apart to merge`;
-  for (const j of jurisdictionIds(game)) {
-    const seats = legislatureOf(game, j).seats;
-    const bothSit = (seats[fromId] ?? 0) > 0 && (seats[toId] ?? 0) > 0;
-    if (bothSit && sideIn(game, fromId, j) !== sideIn(game, toId, j)) return "parties on opposite sides of a government cannot merge";
-  }
+  const seats = legislatureOf(game, FEDERAL).seats;
+  const bothSit = (seats[fromId] ?? 0) > 0 && (seats[toId] ?? 0) > 0;
+  if (bothSit && sideIn(game, fromId, FEDERAL) !== sideIn(game, toId, FEDERAL)) return "parties on opposite sides of the federal government cannot merge";
   if (from.contest || to.contest) return "not while a leadership contest is under way";
   if (game.mergerOffers.some((m) => m.id !== offerId && [m.fromId, m.toId].some((p) => p === fromId || p === toId))) return "a merger offer involving one of these parties is already waiting";
   return null;
@@ -124,8 +122,10 @@ const blend = (a: Ideology, b: Ideology, wa: number): Ideology => ({ economic: w
 const remap = (ids: readonly PartyId[], from: PartyId, to: PartyId) => [...new Set(ids.map((p) => (p === from ? to : p)))];
 
 /**
- * The merged party takes over both parties' places in a government. Where both hold seats they are on the same side
- * (`mergerProblem`); where only one does, the merged party simply steps into its place.
+ * The merged party takes over both parties' places in a government. In the federal parliament both are on the same
+ * side (`mergerProblem`); in a state they may not be, and the merged party then governs where either governed: it
+ * steps into the absorbed party's place in a government, and a government the absorber sits in gains the absorbed
+ * party's seats (`reclassifyGovernments` reassesses its majority).
  */
 function mergeGovernment(gov: Government, a: PartyId, b: PartyId): void {
   if (gov.partyIds.includes(b)) {

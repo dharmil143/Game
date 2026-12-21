@@ -7,7 +7,6 @@
  * Equalisation transfers and targeted grants (emergency assistance, programme
  * grants) are paid by the federation and received by the states, each recorded once.
  */
-import { PARAMS } from "../../config/parameters.js";
 import { must, sum } from "../../core/math.js";
 import { targetedGrants } from "../federal-state/grants.js";
 import { nationalGdp, statesOf } from "../../selectors.js";

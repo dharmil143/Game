@@ -57,7 +57,7 @@ import {
   type SectorId,
   type ServiceId,
 } from "../../model/types.js";
-import { gdpOf, governmentOf, legislatureOf, levelOf, statesIn } from "../../selectors.js";
+import { gdpOf, governmentOf, legislatureOf, levelOf } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
 import { addApproval, addSupport } from "../../turn/context.js";
 import { headIdFor, ministerPool } from "../coalition/agreement.js";

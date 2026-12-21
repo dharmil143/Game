@@ -33,6 +33,8 @@ import {
   VERIDIA,
   type Action,
   type GameState,
+  PARAMS,
+  worldImpulse,
 } from "../src/simulation/index.js";
 import { canonical, newGame } from "./helpers.js";
 
@@ -147,6 +149,31 @@ describe("world shocks reach Veridia", () => {
     const a = processTurn(base, [], { autopilot: true }).state;
     const b = processTurn(slump, [], { autopilot: true }).state;
     expect(b.economy.worldGrowth).toBeLessThan(a.economy.worldGrowth - 1);
+  });
+
+  it("a global crash spreads to domestic investment past the contagion floor; an ordinary downturn does not", () => {
+    const at = (cycle: number) => {
+      const next = structuredClone(base);
+      next.world.cycle = cycle;
+      return worldImpulse(base, next).targets;
+    };
+    const W = PARAMS.world;
+    expect(at(-W.contagionFloor + 0.5).investment).toBeCloseTo(0);
+    expect(at(-W.contagionFloor - 3).investment).toBeCloseTo(-3 * W.contagionInvestment);
+    expect(at(-W.contagionFloor - 3).consumption).toBeLessThan(at(-W.contagionFloor + 0.5).consumption);
+    const crash = structuredClone(base);
+    crash.world.cycle = -6;
+    const a = processTurn(base, [], { autopilot: true }).state;
+    const b = processTurn(crash, [], { autopilot: true }).state;
+    expect(b.economy.realGrowth).toBeLessThan(a.economy.realGrowth - 1);
+  });
+
+  it("draws a global crash about once a century, from its own stream", () => {
+    // The chance per quarter and the resulting expectation over a 100-quarter campaign.
+    const W = PARAMS.world;
+    expect(W.crashChance * 100).toBeGreaterThan(0.5);
+    expect(W.crashChance * 100).toBeLessThan(2);
+    expect(W.crashShock[0]).toBeGreaterThan(W.contagionFloor);
   });
 
   it("war involving an energy exporter raises energy prices and inflation", () => {

@@ -223,7 +223,7 @@ describe("mergers", () => {
     expect(lapsing.parties.wp).toBeDefined();
   });
 
-  it("refuses parties too far apart, or on opposite sides of a government where both sit", () => {
+  it("refuses parties too far apart, or on opposite sides of the federal government", () => {
     const g = newGame("p11-far");
     expect(mergerProblem(g, "wp", "nrp")).toMatch(/too far apart/);
     const gov = g.federal.government!;
@@ -367,9 +367,9 @@ describe("NPC reshuffles", () => {
 });
 
 describe("long autopilot runs through a merger and a walkout", () => {
-  // Seeds where, on autopilot, the Workers' Party merges into the SDP (s5, quarter 17) and the SDP's Social Left
-  // walks out (s6, quarter 31). Every quarter stays consistent, before, during and after.
-  for (const [seed, quarters, kind] of [["s5", 20, "partiesMerged"], ["s6", 33, "partySplit"]] as const) {
+  // Seeds where, on autopilot, two parties merge (s5, quarter 15) and a faction walks out (s4, quarter 24).
+  // Every quarter stays consistent, before, during and after.
+  for (const [seed, quarters, kind] of [["s5", 20, "partiesMerged"], ["s4", 27, "partySplit"]] as const) {
     it(`${seed}: ${kind === "partiesMerged" ? "a merger" : "a walkout"} on autopilot`, async () => {
       let g = newGame(seed);
       for (let q = 0; q < quarters; q++) {

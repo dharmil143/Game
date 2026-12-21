@@ -35,7 +35,7 @@ import { PARAMS } from "../../config/parameters.js";
 import { canActOn, portfoliosFor } from "../../config/powers.js";
 import { clamp, must, round } from "../../core/math.js";
 import { streamFor } from "../../core/rng.js";
-import type { AgreementTerms, GameState, JurisdictionId, PartyId, PolicyArea } from "../../model/types.js";
+import type { AgreementTerms, GameState, JurisdictionId, PartyId } from "../../model/types.js";
 import {
   formationOf,
   ideologicalCentre,
