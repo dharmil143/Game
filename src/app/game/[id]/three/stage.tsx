@@ -28,7 +28,7 @@ export function StageToggle({ mode, choose, label, names, className = "stage-tog
   mode: StageMode | null;
   choose: (m: StageMode) => void;
   label: string;
-  names: Record<StageMode, string>;
+  names: Readonly<Record<StageMode, string>>;
   className?: string;
 }) {
   return (

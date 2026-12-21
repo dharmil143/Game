@@ -7,6 +7,7 @@
 import { Suspense, lazy, type ReactNode } from "react";
 import Link from "next/link";
 import type { Map3DView, MapView } from "../../../../presentation/index";
+import { STAGE_WORDS } from "../../../../presentation/stage3d";
 import { StageToggle, useStageMode } from "./stage";
 
 const MapScene = lazy(() => import("./MapScene"));
@@ -25,7 +26,7 @@ export function MapStage({ map, relief, hrefs, selected, title, children }: {
 
   return (
     <div className="map-stage">
-      {canDraw && <StageToggle mode={mode} choose={choose} label="Map style" names={{ "3d": "Relief", flat: "Flat" }} className="stage-toggle map-mode" />}
+      {canDraw && <StageToggle mode={mode} choose={choose} label={STAGE_WORDS.map.label} names={STAGE_WORDS.map} className="stage-toggle map-mode" />}
       {mode === "3d" ? (
         <>
           <Suspense fallback={children}>
@@ -33,7 +34,7 @@ export function MapStage({ map, relief, hrefs, selected, title, children }: {
               <MapScene map={map} relief={relief} hrefs={hrefs} selected={selected} />
             </div>
           </Suspense>
-          <nav className="visually-hidden" aria-label="States">
+          <nav className="visually-hidden" aria-label={STAGE_WORDS.map.states}>
             <ul>{map.states.map((s) => <li key={s.id}><Link href={hrefs[s.id]!}>{s.name}: {s.caption}</Link></li>)}</ul>
           </nav>
         </>

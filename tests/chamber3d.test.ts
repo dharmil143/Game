@@ -5,7 +5,7 @@
  * chamberView, so parties that split or merge are just different blocks: tested with made-up chambers too.
  */
 import { describe, expect, it } from "vitest";
-import { chamber3dView, chamberOrder, chamberView, benchRows, type ChamberView, type SeatBlock } from "../src/presentation/index.js";
+import { chamber3dView, chamberOrder, chamberView, benchRows, divisionStage, type ChamberView, type DivisionView, type SeatBlock } from "../src/presentation/index.js";
 import { newGame, setFederalSeats } from "./helpers.js";
 
 function check(c: ChamberView): void {
@@ -61,5 +61,87 @@ describe("the chamber in 3D", () => {
     expect(chamber3dView(vacancies).seats.filter((s) => s.partyId === null)).toHaveLength(4);
     check({ ...base, totalSeats: 1, blocks: [block("solo", 1, "lead", 1)] });
     check({ ...base, totalSeats: 0, blocks: [] });
+  });
+});
+
+describe("a division in the chamber", () => {
+  const chamber = chamberView(newGame(), "federal");
+  const party = (b: SeatBlock, whip: "yes" | "no" | "abstain", yes: number, no: number, abstain: number) =>
+    ({ partyId: b.partyId, party: b.shortName, slot: b.slot, whip, yes, no, abstain, rebels: yes + no + abstain - { yes, no, abstain }[whip], isPlayer: b.isPlayer });
+  // Government parties vote aye with a few rebels; the opposition votes no, one party splitting three ways.
+  const parties = chamber.blocks.map((b, i) =>
+    b.side !== "opposition" ? party(b, "yes", b.seats - 2, 1, 1)
+    : i % 2 ? party(b, "no", 0, b.seats, 0)
+    : party(b, "no", 2, b.seats - 3, 1));
+  const sum = (k: "yes" | "no" | "abstain") => parties.reduce((s, p) => s + p[k], 0);
+  const division: DivisionView = { yes: sum("yes"), no: sum("no"), abstain: sum("abstain"), passed: sum("yes") > sum("no"), parties };
+
+  it("casts each party's votes from its own members, the same every time", () => {
+    const stage = divisionStage(chamber, division, "bill-1");
+    for (const p of parties) {
+      const mine = stage.view.seats.map((s, i) => (s.partyId === p.partyId ? stage.votes[i] : null)).filter((v) => v !== null);
+      expect(mine.filter((v) => v === "yes"), p.party).toHaveLength(p.yes);
+      expect(mine.filter((v) => v === "no"), p.party).toHaveLength(p.no);
+      expect(mine.filter((v) => v === "abstain"), p.party).toHaveLength(p.abstain);
+    }
+    expect(divisionStage(chamber, division, "bill-1")).toEqual(stage);
+    // Which members rebel depends on the division, not on chance. (The fixture has parties with several possible
+    // arrangements of their rebels; a division where every party votes as one would look the same under any key.)
+    expect(divisionStage(chamber, division, "bill-2").votes).not.toEqual(stage.votes);
+  });
+
+  it("sends ayes to the Speaker's right, noes to the left, each to a place of their own behind the chair", () => {
+    const stage = divisionStage(chamber, division, "bill-1");
+    const taken = new Set<string>();
+    stage.votes.forEach((v, i) => {
+      const at = stage.lobbies[i];
+      if (v === "yes" || v === "no") {
+        expect(at).not.toBeNull();
+        expect(Math.sign(at![0])).toBe(v === "yes" ? 1 : -1);
+        expect(at![1]).toBeGreaterThan(stage.view.speaker[1]);
+        expect(at![1]).toBeLessThanOrEqual(stage.maxZ);
+        expect(taken.has(at!.join(","))).toBe(false);
+        taken.add(at!.join(","));
+      } else expect(at).toBeNull();
+    });
+    expect(taken.size).toBe(division.yes + division.no);
+  });
+
+  it("seats a vote taken before the house changed with the members who cast it", () => {
+    const gone = { partyId: "merged-away", party: "OLD", slot: 6, whip: "no" as const, yes: 0, no: 7, abstain: 0, rebels: 0, isPlayer: false };
+    const before: DivisionView = { ...division, no: division.no + 7, parties: [...parties, gone] };
+    const stage = divisionStage(chamber, before, "old-bill");
+    expect(stage.view.seats).toHaveLength(division.yes + division.no + division.abstain + 7);
+    expect(stage.view.seats.filter((s) => s.partyId === "merged-away")).toHaveLength(7);
+    expect(stage.chamber.blocks.find((b) => b.partyId === "merged-away")?.side).toBe("opposition");
+  });
+
+  it("steps every member down onto the floor of the house, in front of their own bench", () => {
+    const view = chamber3dView(chamber);
+    for (const s of view.seats) {
+      // Inside the front bench's line: on the arms (z > 0) nearer the middle than the bench; on the curve, nearer its centre.
+      expect(Math.abs(s.aisle[0])).toBeLessThan(view.radius);
+      if (s.z > 0) {
+        expect(Math.abs(s.aisle[0]), `seat at ${s.x},${s.z}`).toBeLessThan(Math.abs(s.x));
+        expect(Math.sign(s.aisle[0])).toBe(Math.sign(s.x));
+      } else {
+        expect(Math.hypot(...s.aisle), `seat at ${s.x},${s.z}`).toBeLessThan(Math.hypot(s.x, s.z));
+        expect(Math.hypot(...s.aisle)).toBeLessThan(view.radius);
+      }
+    }
+  });
+
+  it("seats the division with the lead party nearest the Speaker and the largest opposition party opposite", () => {
+    const stage = divisionStage(chamber, division, "bill-1");
+    const front = (id: string) => stage.view.seats.filter((s) => s.partyId === id && s.row === 0).sort((a, b) => b.z - a.z)[0]!;
+    const lead = stage.chamber.blocks.find((b) => b.side === "lead")!;
+    const largest = stage.chamber.blocks.filter((b) => b.side === "opposition").sort((a, b) => b.seats - a.seats)[0]!;
+    expect(lead).toBeDefined();
+    const [l, o] = [front(lead.partyId), front(largest.partyId)];
+    expect(l.x).toBeGreaterThan(0);
+    expect(o.x).toBeLessThan(0);
+    // Both hold the front bench seat nearest the Speaker on their side.
+    expect(l.z).toBe(Math.max(...stage.view.seats.filter((s) => s.row === 0 && s.x > 0).map((s) => s.z)));
+    expect(o.z).toBe(Math.max(...stage.view.seats.filter((s) => s.row === 0 && s.x < 0).map((s) => s.z)));
   });
 });
