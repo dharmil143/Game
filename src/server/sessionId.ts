@@ -11,5 +11,9 @@ export const SESSION_COOKIE = "veridia_session";
 /** A year: the session lasts as long as the visitor keeps the cookie. */
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 365;
 
+/** A UUID as `crypto.randomUUID` writes it (lower-case hex, 8-4-4-4-12). Session and save ids are both. */
+export const isUuid = (id: string | undefined | null): id is string =>
+  typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
+
 /** Session ids are server-made UUIDs; anything else in the cookie is ignored and replaced. */
-export const isSessionId = (id: string | undefined | null): id is string => typeof id === "string" && /^[a-f0-9-]{36}$/.test(id);
+export const isSessionId = isUuid;

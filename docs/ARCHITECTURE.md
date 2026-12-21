@@ -842,14 +842,22 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   SameSite=Lax cookie, Secure over HTTPS, kept a year) on the first request, and puts it on that request too.
   Every page and server action reads it (`server/session.ts`) and passes it to the game service as the owner; it
   never comes from an action's arguments, and a test checks that every action touching a game reads it. The store
-  keys every save by owner and id, so another session's game id is simply not found. A session keeps at most
-  `VERIDIA_MAX_GAMES` games (default 10); full, the home page says so and Start is disabled. Clearing the cookie
-  loses the games (there is nothing to sign back in to). Saves from before sessions, loose in the top folder,
-  belong to nobody and are ignored.
+  keys every save by owner and id, so another session's game id is simply not found. Session and game ids must be
+  strict UUIDs (`isUuid`), which also keeps them safe as folder and file names. A session keeps at most
+  `VERIDIA_MAX_GAMES` games (default 10), checked and created under a per-session lock so parallel starts cannot
+  overshoot; full, the home page says so and Start is disabled. Unreadable saves are listed as damaged, so they
+  count and can be deleted. Clearing the cookie loses the games (there is nothing to sign back in to). Saves from
+  before sessions, loose in the top folder, belong to nobody: they are not listed, and the home page counts them.
+- **Disk.** New sessions cost nothing, so the per-session cap alone does not bound disk use. The server also keeps
+  at most `VERIDIA_MAX_TOTAL_GAMES` (default 5000, `ServerFullError`), and `sweep` removes sessions with no save in
+  `VERIDIA_SESSION_DAYS` (default 180). The sweep runs at most hourly, when a game is created, and recounts the
+  total, which creations and deletions keep up to date in between.
 - **Hosting.** One long-running Node server (`npm run build && npm start`) with a persistent disk for
   `VERIDIA_SAVE_DIR`: a VPS, or a container host with a mounted volume. Not serverless (Vercel and the like): the
   parsed-game cache and per-game locks live in the process, and the file store needs a disk that outlives a request.
-  Put it behind HTTPS (the session cookie is then Secure) and a request rate limit at the proxy or host.
+  Put it behind HTTPS (the session cookie is then Secure) and a request rate limit at the proxy or host. The proxy
+  reads HTTPS from `x-forwarded-proto`, which is only trustworthy when the front proxy overwrites it;
+  `VERIDIA_SECURE_COOKIE=1` forces Secure.
 - **Saves.** One folder per session and one file per game: the metadata (party, turn, date, seed) as a JSON line, then `serializeGame`'s
   JSON, written to a temporary file and renamed into place, so the list and the game never disagree. Saving is
   compare-and-set on the turn (`save(meta, json, expectedTurn)`, `StaleSaveError`). The file store checks and

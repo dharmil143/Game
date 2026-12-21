@@ -3,7 +3,7 @@
  * turn, a quarter is played once per page, the queue check and predictions follow processTurn's rules, and the
  * catalogue view carries every option the engine offers. Every game belongs to one session, and no other reaches it.
  */
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -21,6 +21,7 @@ import {
 } from "../src/simulation/index.js";
 import { CATEGORY_ORDER, readableReason } from "../src/presentation/index.js";
 import { FileStore, StaleSaveError, type SaveMeta } from "../src/server/store.js";
+import { isSessionId } from "../src/server/sessionId.js";
 import { NOT_YOURS, checkQueue, predictFor } from "../src/server/queue.js";
 import { catalogueView } from "../src/server/views.js";
 import { newGame } from "./helpers.js";
@@ -128,16 +129,17 @@ describe("saves and quarters", () => {
     }).toThrow();
   });
 
-  it("reports a damaged save with the engine's SaveError, and leaves unreadable files out of the list", async () => {
+  it("reports a damaged save with the engine's SaveError, lists unreadable saves as damaged and ignores other files", async () => {
     const store = new FileStore(dir);
     const id = "00000000-0000-4000-8000-000000000001";
     await store.save(ME, { id, partyId: "sdp", partyName: "Damaged", turn: 3, date: "Q4 2027", seed: "x", savedAt: new Date().toISOString() }, "{not json", null);
     await expect(games.loadGame(ME, id)).rejects.toBeInstanceOf(SaveError);
     writeFileSync(join(dir, ME, "00000000-0000-4000-8000-000000000002.json"), "garbage with no header");
     writeFileSync(join(dir, ME, "notes.json"), "{}\n{}");
-    const listed = (await games.listGames(ME)).map((m) => m.id);
-    expect(listed).toContain(id);
-    expect(listed).not.toContain("00000000-0000-4000-8000-000000000002");
+    const listed = await games.listGames(ME);
+    expect(listed.map((m) => m.id)).toContain(id);
+    expect(listed.find((m) => m.id === "00000000-0000-4000-8000-000000000002")).toMatchObject({ damaged: true });
+    expect(listed.map((m) => m.id)).not.toContain("notes");
   });
 });
 
@@ -185,6 +187,62 @@ describe("sessions", () => {
       expect(await games.createGame(owner, "web", "cu")).toBeTruthy();
     } finally {
       delete process.env.VERIDIA_MAX_GAMES;
+    }
+  });
+
+  it("holds the cap when one session starts several games at once", async () => {
+    const owner = "00000000-0000-4000-8000-0000000000c1";
+    process.env.VERIDIA_MAX_GAMES = "2";
+    try {
+      const results = await Promise.allSettled(["sdp", "lib", "cu", "sdp", "lib"].map((p) => games.createGame(owner, "race", p)));
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+      for (const r of results.filter((r) => r.status === "rejected")) expect(r.reason).toBeInstanceOf(games.TooManyGamesError);
+      expect(await games.listGames(owner)).toHaveLength(2);
+    } finally {
+      delete process.env.VERIDIA_MAX_GAMES;
+    }
+  });
+
+  it("lists a damaged save, counts it toward the cap and lets the session delete it", async () => {
+    const owner = "00000000-0000-4000-8000-0000000000c2";
+    const broken = "00000000-0000-4000-8000-0000000000e1";
+    mkdirSync(join(dir, owner), { recursive: true });
+    writeFileSync(join(dir, owner, `${broken}.json`), "not a save");
+    process.env.VERIDIA_MAX_GAMES = "1";
+    try {
+      expect(await games.listGames(owner)).toEqual([expect.objectContaining({ id: broken, damaged: true })]);
+      await expect(games.createGame(owner, "web", "sdp")).rejects.toBeInstanceOf(games.TooManyGamesError);
+      await games.deleteGame(owner, broken);
+      expect(existsSync(join(dir, owner, `${broken}.json`))).toBe(false);
+      expect(await games.createGame(owner, "web", "sdp")).toBeTruthy();
+    } finally {
+      delete process.env.VERIDIA_MAX_GAMES;
+    }
+  });
+
+  it("accepts only real UUIDs as session ids", () => {
+    expect(isSessionId(ME)).toBe(true);
+    expect(isSessionId(crypto.randomUUID())).toBe(true);
+    for (const odd of ["-".repeat(36), "0".repeat(36), "00000000-0000-4000-8000-0000000000A1", "00000000-0000-4000-8000-0000000000a1x", "../../00000000-0000-4000-8000-00000000", "", undefined, null]) {
+      expect(isSessionId(odd), String(odd)).toBe(false);
+    }
+  });
+
+  it("refuses new games once the server keeps its most, and sweeps sessions left unsaved too long", async () => {
+    const stale = "00000000-0000-4000-8000-0000000000f1";
+    const staleSave = await games.createGame(stale, "web", "sdp");
+    const old = new Date(Date.now() - (games.sessionDays() + 1) * 24 * 60 * 60 * 1000);
+    utimesSync(join(dir, stale, `${staleSave}.json`), old, old);
+    expect(await games.sweep(true)).toBe(1);
+    expect(existsSync(join(dir, stale))).toBe(false);
+    expect(await games.listGames(ME)).not.toHaveLength(0); // recent sessions stay
+
+    const kept = (await Promise.all([ME, OTHER].map((o) => games.listGames(o)))).flat().length;
+    process.env.VERIDIA_MAX_TOTAL_GAMES = String(kept); // at most this many, and more than this are kept already
+    try {
+      await expect(games.createGame("00000000-0000-4000-8000-0000000000f2", "web", "sdp")).rejects.toBeInstanceOf(games.ServerFullError);
+    } finally {
+      delete process.env.VERIDIA_MAX_TOTAL_GAMES;
     }
   });
 });

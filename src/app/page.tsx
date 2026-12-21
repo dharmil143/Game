@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { deleteGameAction, newGameAction } from "./actions";
-import { listGames, maxGames, playableParties } from "../server/games";
+import { listGames, maxGames, orphanedSaves, playableParties, sessionDays } from "../server/games";
 import { currentSession } from "../server/session";
 import { FOUNDING_AREAS, STRATEGY_LABELS, FOUNDING_STRATEGY_IDS, GOVERNING_GUIDE, GOVERNING_GUIDE_INTRO } from "../presentation/index";
 import { getScenario } from "../simulation/index";
@@ -13,7 +13,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
   const [games, parties] = [session ? await listGames(session) : [], playableParties()];
   const max = maxGames();
   const full = games.length >= max;
-  const turnedAway = (await searchParams).full === "1" && full;
+  const { full: refused } = await searchParams;
+  const turnedAway = refused === "1" && full;
+  const serverFull = refused === "server";
+  const orphans = await orphanedSaves();
   return (
     <main className="page">
       <header className="title-hero grained">
@@ -52,7 +55,17 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
               <h2>Saved games</h2>
               {!session && <p className="error">Your browser is not keeping this site&apos;s cookie, so games cannot be kept. Allow cookies for this site and reload.</p>}
               {turnedAway && <p className="error">You already have {max} saved {max === 1 ? "game" : "games"}, the most one browser can keep. Delete one to start another.</p>}
-              <p className="note">Kept on this server for this browser only ({games.length} of {max}). Clearing this site&apos;s cookies loses them.</p>
+              {serverFull && <p className="error">The server is keeping as many games as it can right now. Try again later.</p>}
+              <p className="note">
+                Kept on this server for this browser only ({games.length} of {max}). Clearing this site&apos;s cookies loses them, and games
+                not saved for {sessionDays()} days are removed.
+              </p>
+              {orphans > 0 && (
+                <p className="note">
+                  {orphans} {orphans === 1 ? "game" : "games"} saved before games were kept per browser {orphans === 1 ? "is" : "are"} still
+                  on this server but not listed here. The README explains how to bring one back.
+                </p>
+              )}
               {games.length === 0 ? (
                 <p className="muted">No saved games yet.</p>
               ) : (
@@ -60,12 +73,21 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
                   {games.map((g) => (
                     <li key={g.id}>
                       <div>
-                        <Link className="save-name" href={`/game/${g.id}`}>{g.partyName}</Link>
-                        <dl className="save-facts">
-                          <div><dt>Date</dt><dd>{g.date}</dd></div>
-                          <div><dt>Turn</dt><dd>{g.turn}</dd></div>
-                          <div><dt>Seed</dt><dd>“{g.seed}”</dd></div>
-                        </dl>
+                        {g.damaged ? (
+                          <>
+                            <span className="save-name">{g.partyName}</span>
+                            <p className="muted small">This save cannot be read. It still counts toward the {max}; delete it to free the space.</p>
+                          </>
+                        ) : (
+                          <>
+                            <Link className="save-name" href={`/game/${g.id}`}>{g.partyName}</Link>
+                            <dl className="save-facts">
+                              <div><dt>Date</dt><dd>{g.date}</dd></div>
+                              <div><dt>Turn</dt><dd>{g.turn}</dd></div>
+                              <div><dt>Seed</dt><dd>“{g.seed}”</dd></div>
+                            </dl>
+                          </>
+                        )}
                       </div>
                       <form action={deleteGameAction}>
                         <input type="hidden" name="id" value={g.id} />

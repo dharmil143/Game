@@ -10,7 +10,7 @@
  */
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { TooManyGamesError, advanceGame, createFoundedGame, createGame, deleteGame, loadGame } from "../server/games.js";
+import { ServerFullError, TooManyGamesError, advanceGame, createFoundedGame, createGame, deleteGame, loadGame } from "../server/games.js";
 import { requireSession } from "../server/session.js";
 import { foundingPreview, type FoundingPreview } from "../presentation/index.js";
 import { checkQueue, predictFor, type PredictionResult, type QueueCheck } from "../server/queue.js";
@@ -26,6 +26,7 @@ async function start(create: () => Promise<string>): Promise<never> {
     id = await create();
   } catch (e) {
     if (e instanceof TooManyGamesError) redirect("/?full=1");
+    if (e instanceof ServerFullError) redirect("/?full=server");
     throw e;
   }
   redirect(`/game/${id}`);
