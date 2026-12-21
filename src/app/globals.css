@@ -522,3 +522,8 @@ details > .stack-sm { margin: var(--space-sm) 0 var(--space-xs); }
 .chamber3d { position: relative; height: clamp(320px, 46dvh, 480px); margin-bottom: var(--space-md); border-radius: var(--radius-control); overflow: hidden; background: var(--color-well); touch-action: none; }
 .chamber3d-caption { position: absolute; left: var(--space-sm); bottom: var(--space-sm); margin: 0; padding: var(--space-2xs) var(--space-sm); max-width: calc(100% - 2 * var(--space-sm)); background: color-mix(in oklab, var(--color-well) 82%, transparent); border-radius: var(--radius-control); color: var(--color-ink-2); pointer-events: none; }
 .chamber3d-caption strong { color: var(--color-ink); }
+
+/* A division acted out in the 3D chamber (three/DivisionChamber). */
+.division-chamber { margin-top: var(--space-md); }
+.division-chamber .stage-bar { justify-content: space-between; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.division-chamber .stage-bar .stage-toggle { margin-left: auto; }

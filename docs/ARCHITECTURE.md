@@ -811,6 +811,12 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   splits and mergers need nothing special. Benches and members are two instanced meshes; pointing at either names
   the party. The seat strip stays under the scene in both modes, since it carries the majority line. Both 3D
   stages share `three/stage.tsx` (WebGL check, the 3D / flat switch, remembered per browser).
+- **Divisions in 3D** (`divisionStage` in presentation/chamber3d.ts, played by `three/DivisionChamber.tsx` on the
+  bill screen, for the forecast and the result). The house is seated from the division itself (each party's votes
+  add up to the seats it held then), so a vote from before an election, split or merger is drawn with the members
+  who cast it. Which members rebelled is not recorded, so rebels are picked by a hash of the division and the
+  seat. On play, members step down to the floor and walk to the aye lobby (Speaker's right) or the no lobby
+  (left); abstainers stay seated. Reduced motion shows the end state.
 - **Server actions are the only way in** (`src/app/actions.ts`), and treat their input as untrusted: save ids
   must be server-made UUIDs, a queue must parse with `ActionSchema` or is refused whole, and `processTurn`
   then checks ownership and validity as for any player. `advanceGame` takes the turn the page showed and
