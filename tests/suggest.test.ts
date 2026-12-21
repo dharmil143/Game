@@ -7,7 +7,7 @@ import {
   availableActions, isInstanceOf, partiesOf, processTurn, suggestedMoves, validateActions,
   type Action, type ActionOption, type GameState,
 } from "../src/simulation/index.js";
-import { movesView } from "../src/server/views.js";
+import { movesView } from "../src/browser/views.js";
 import { breathe, canonical, newGame } from "./helpers.js";
 
 const QUARTERS = 30;

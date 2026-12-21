@@ -1,11 +1,12 @@
 "use client";
 /**
  * Found a party: identity, position, priorities, reach, how the founders build it, and its leader. The charter on
- * the right is the engine's own reading of the draft (the party founded in a preview world, on the server).
+ * the right is the engine's own reading of the draft (the party founded in a preview world, in the browser).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import type { FoundingPreview } from "../presentation/founding";
-import { foundPartyAction, previewFoundingAction } from "./actions";
+import { foundPartyAction, previewFoundingAction } from "./client";
 
 interface Props {
   states: Array<{ id: string; name: string }>;
@@ -34,6 +35,9 @@ export function FoundingWizard({ states, areas, strategies }: Props) {
   const [seed, setSeed] = useState("veridia");
   const [preview, setPreview] = useState<FoundingPreview | null>(null);
   const [pending, setPending] = useState(false);
+  const [founding, startFounding] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
   const seq = useRef(0);
 
   const party = useMemo(() => ({
@@ -65,8 +69,20 @@ export function FoundingWizard({ states, areas, strategies }: Props) {
   const toggle = (a: string) => setPriorities((p) => (p.includes(a) ? p.filter((x) => x !== a) : p.length >= 5 ? p : [...p, a]));
 
   return (
-    <form action={foundPartyAction} className="founding">
-      <input type="hidden" name="party" value={JSON.stringify(party)} />
+    <form
+      className="founding"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setError(null);
+        startFounding(async () => {
+          try {
+            router.push(`/game/?id=${await foundPartyAction(seed, party)}`);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          }
+        });
+      }}
+    >
       <div className="founding-steps">
         <fieldset>
           <legend><span className="step">1</span> Name</legend>
@@ -171,7 +187,8 @@ export function FoundingWizard({ states, areas, strategies }: Props) {
             <ul className="bullets small">{preview.consequences.map((c, i) => <li key={i}>{c}</li>)}</ul>
           </div>
         )}
-        <button type="submit" disabled={!preview?.ok || pending}>Found the party and begin</button>
+        <button type="submit" disabled={!preview?.ok || pending || founding}>{founding ? "Founding…" : "Found the party and begin"}</button>
+        {error && <p className="error">{error}</p>}
       </aside>
     </form>
   );

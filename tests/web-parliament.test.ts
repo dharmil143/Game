@@ -8,7 +8,7 @@ import {
   billRows, billView, chamberView, coalitionView, formationView, negotiationView, oppositionView, orderPaper, parliamentAlerts, recentlyDecided, describePrediction,
 } from "../src/presentation/index.js";
 import { predictAction } from "../src/simulation/index.js";
-import { negotiate } from "../src/server/negotiation.js";
+import { negotiate } from "../src/browser/negotiation.js";
 import { newGame, installFederal, openFederalFormation, setFederalSeats } from "./helpers.js";
 
 const hung = () => {
