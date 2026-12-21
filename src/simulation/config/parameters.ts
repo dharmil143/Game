@@ -118,7 +118,7 @@ export const PARAMS = {
     portfolioQuarters: 8,
     voteShare: 0.1,
     ratings: ["Legend", "Statesman", "Reformer", "Contender", "Footnote"],
-    ratingFloors: [90, 70, 50, 20],
+    ratingFloors: [90, 70, 50, 22],
   },
   /** Bond markets (modules/economy/markets.ts). */
   markets: {

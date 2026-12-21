@@ -156,8 +156,54 @@ describe("an outsider's route to its objectives", () => {
     expect(win()).toBe(act!.enactedTurn);
   });
 
-  it("rates a score of 20 a contender and nothing at all a footnote", () => {
-    expect(ratingFor(20)).toBe("Contender");
-    expect(ratingFor(19)).toBe("Footnote");
+  it("rates 22 a contender, and the 20 a party can reach by drift alone (largest party plus a little legacy) a footnote", () => {
+    expect(ratingFor(22)).toBe("Contender");
+    expect(ratingFor(20)).toBe("Footnote");
+  });
+});
+
+describe("winning office, not keeping it", () => {
+  // Take power and state power count only governments taken over from another party: re-forming a government a
+  // party already led at the start is keeping office. One rule for every party.
+  const game = () => newGame("winning", { kind: "existing", partyId: "sdp" });
+  const record = (g: GameState, j: string, lead: string, formedTurn: number, endedTurn: number | null) => {
+    const base = g.governmentHistory.find((x) => x.jurisdictionId === j)!;
+    return { ...base, governmentId: `test-${j}-${lead}-${formedTurn}`, leadPartyId: lead, partyIds: [lead], formedTurn, endedTurn };
+  };
+  const power = (g: GameState, p: string) => objectivesOf(g, g.parties[p]!).find((o) => o.id === "power")!.achievedTurn;
+
+  it("does not count re-forming the government a party led at the start as taking power", () => {
+    const g = game();
+    const lead = g.federal.government!.leadPartyId;
+    const opening = g.governmentHistory.find((x) => x.jurisdictionId === "federal" && x.leadPartyId === lead)!;
+    opening.endedTurn = 12;
+    g.governmentHistory.push(record(g, "federal", lead, 13, null));
+    g.turn = 20;
+    expect(power(g, lead)).toBeNull();
+  });
+
+  it("counts taking the government back from another party", () => {
+    const g = game();
+    const lead = g.federal.government!.leadPartyId;
+    const rival = Object.keys(g.parties).sort().find((p) => p !== lead && objectivesOf(g, g.parties[p]!).some((o) => o.id === "power"))!;
+    g.governmentHistory.find((x) => x.jurisdictionId === "federal" && x.leadPartyId === lead)!.endedTurn = 12;
+    g.governmentHistory.push(record(g, "federal", rival, 13, 30), record(g, "federal", lead, 31, null));
+    g.turn = 40;
+    expect(power(g, rival)).toBe(13);
+    expect(power(g, lead)).toBe(31);
+  });
+
+  it("counts only states won from another party towards state power, for as long as the party keeps them", () => {
+    const g = game();
+    const p = "lib";
+    const states = Object.keys(g.states).sort().slice(0, 3);
+    for (const s of states) {
+      g.governmentHistory.find((x) => x.jurisdictionId === s && x.formedTurn <= 0)!.endedTurn = 4;
+      g.governmentHistory.push(record(g, s, "cu", 5, 9), record(g, s, p, 10, 20), record(g, s, p, 21, null));
+    }
+    g.turn = 30;
+    const states3 = () => objectivesOf(g, g.parties[p]!).find((o) => o.id === "states")!;
+    expect(states3().achievedTurn).toBe(10);
+    expect(states3().progress).toBe("best 3/3");
   });
 });

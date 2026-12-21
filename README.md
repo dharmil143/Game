@@ -62,7 +62,8 @@ your moves.
   table. Invite parties into cabinet or as support, choose the head of government, share out posts, set the
   programme, budget and duration, and see how each party reads the terms (its signal, how clear it is, its
   stated reasons and demands) and the forecast investiture vote. Concede a demand with one click; the proposal
-  is only made when you queue it. Lead parties renegotiate here too, and partners can walk out.
+  is only made when you queue it. Lead parties renegotiate here too, and partners can walk out. An offer you leave
+  unanswered is answered by your advisers (accept or decline, as your party's own rules decide); the offer says which.
 - **Government:** each government's head, cabinet (performance, popularity, experience), posts against seats
   for each party, programme, approval, pending bills and its acts. Reshuffle the ministers in your party's posts.
 - **Opposition:** your shadow cabinet against the ministers (pick each spokesperson), where the government is
@@ -149,7 +150,9 @@ The main menu's **Economy, budgets, services and policies** item shows:
 **Objectives and legacy** shows what your party is playing for over the 25-year
 campaign: national parties aim to be largest, take power, serve a full term,
 enact a flagship reform, steer through a recession, leave sound finances and win
-the states; regional parties aim to govern at home and become kingmakers. Legacy
+the states (power, terms, finances and states count only when won from another party
+during the campaign: keeping office you held at the start is not winning it); regional
+parties aim to govern at home and become kingmakers. Legacy
 counts the manifesto priorities you have delivered with acts still in force. Every
 party is scored the same way, and a scoreboard ranks the rivals. When the campaign
 ends, a final report rates your record from Footnote to Legend; play can continue.

@@ -411,3 +411,17 @@ describe("decades of crises on several seeds", () => {
     expect(g.crises.filter((c) => c.status !== "resolved").length).toBeLessThanOrEqual(7);
   });
 });
+
+describe("a sovereign debt crisis", () => {
+  // marketStress = 50 − bond-market confidence: the crisis becomes possible once confidence falls into junk territory.
+  const debt = EVENT_DEFINITIONS.find((d) => d.id === "debt-crisis")!;
+  const chanceAt = (confidence: number) => chanceOf(debt.trigger!, pressureOf(debt.trigger!, 50 - confidence));
+
+  it("can break out once confidence falls below 50, rarely at first and almost surely in a collapse", () => {
+    expect(chanceAt(55)).toBe(0);
+    expect(chanceAt(50)).toBe(0);
+    expect(chanceAt(48)).toBeGreaterThan(0.15);
+    expect(chanceAt(48)).toBeLessThan(0.3);
+    expect(chanceAt(25)).toBeCloseTo(0.9);
+  });
+});

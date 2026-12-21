@@ -136,7 +136,8 @@ export const EVENT_DEFINITIONS: readonly EventDefinition[] = [
   {
     id: "debt-crisis", category: "economic", title: "Sovereign debt crisis", scope: "national", area: "nationalTaxation",
     description: "Investors dump federal bonds. Borrowing costs soar and the country's credit is in question.",
-    trigger: t("marketStress", 10, 25, [0.4, 0.9]), severity: { base: 0.4, perPressure: 0.4 }, escalation: 0.1, decay: 0.05,
+    // From confidence 50 (junk territory, a BB rating) rather than 40: at 40 a century-long run never saw one.
+    trigger: t("marketStress", 0, 25, [0.15, 0.9]), severity: { base: 0.4, perPressure: 0.4 }, escalation: 0.1, decay: 0.05,
     cooldown: 12, maxQuarters: 12, newsworthiness: 1.3, blame: 0.8, major: true,
     impacts: { targets: { investment: -1.0, consumption: -0.4 } }, department: null,
     responses: { emergencyLegislation: 0.6, regulation: 0.2 },

@@ -104,16 +104,22 @@ export function challengeImpact(game: GameState, partyId: PartyId, stateId: Stat
   return grievance(game, partyId, stateId, policyId).credible ? 1 + (50 - game.federal.approval) / 50 : -0.6;
 }
 
+/** What a challenge does to approval: the state government's change and the federal government's (the turn and predictions alike). */
+export function challengeApprovalEffects(game: GameState, partyId: PartyId, stateId: StateId, policyId: string | null): { state: number; federal: number } {
+  const impact = challengeImpact(game, partyId, stateId, policyId);
+  return { state: S.challengeApproval * impact, federal: -S.challengeFederalApproval * 4 * must(populationWeights(game), stateId) * Math.max(0, impact) };
+}
+
 /** Intergovernmental phase, part 2: this quarter's challenges. */
 export function processChallenges(ctx: TurnContext): void {
-  const weights = populationWeights(ctx.prev as GameState);
   for (const a of ctx.accepted) {
     if (a.type !== "challengeFederal") continue;
     const prev = ctx.prev as GameState;
     const { credible } = grievance(prev, a.partyId, a.stateId, a.policyId);
     const impact = challengeImpact(prev, a.partyId, a.stateId, a.policyId);
-    addApproval(ctx, a.stateId, S.challengeApproval * impact);
-    addApproval(ctx, FEDERAL, -S.challengeFederalApproval * 4 * must(weights, a.stateId) * Math.max(0, impact));
+    const effects = challengeApprovalEffects(prev, a.partyId, a.stateId, a.policyId);
+    addApproval(ctx, a.stateId, effects.state);
+    addApproval(ctx, FEDERAL, effects.federal);
     const state = must(ctx.next.states, a.stateId);
     state.federalRelations = clamp(state.federalRelations + (a.policyId ? S.resistanceRelations : S.challengeRelations), -100, 100);
     if (a.policyId) {

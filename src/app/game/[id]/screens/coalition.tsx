@@ -69,6 +69,7 @@ export function Coalition({ game, gameId, options, place }: MoveScreenProps & { 
                       <span className="small muted">Made {o.made}; waiting on {o.awaiting.join(", ")}</span>
                     </div>
                     <TermsCard t={o.terms} />
+                    {o.ifUnanswered && <p className="small muted">{o.ifUnanswered}</p>}
                     {o.awaitingYou && answer && <AnswerMove option={answer} yes="Accept this offer" no="Decline" />}
                   </div>
                 );

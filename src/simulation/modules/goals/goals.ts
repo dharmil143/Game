@@ -6,12 +6,14 @@
  *
  * A national party's objectives:
  *   largest party     win the most federal seats at an election
- *   take power        lead a federal government formed during the campaign
- *   full term         lead the federal government for fullTerm quarters in all
+ *   take power        take the federal government from another party (lead one that replaces another party's)
+ *   full term         lead the federal government for fullTerm quarters in all, in governments it won (as below)
  *   flagship          enact a federal act it sponsored in its first manifesto priority
  *   recession         be in the federal government when a recession starts and still be when it ends
- *   sound finances    lead the federal government for soundSpell quarters in a row and leave debt lower than it found it
- *   state power       lead stateGovernments state governments at once, each formed during the campaign
+ *   sound finances    lead a federal government it won for soundSpell quarters in a row and leave debt lower than it found it
+ *   state power       lead stateGovernments state governments at once, each won from another party during the campaign
+ *                     (a run of the party's governments counts from the one that took over; keeping office held at
+ *                     the start is not winning it)
  * A minor national party's (under majorShare of the opening federal seats, or founded in play):
  *   breakthrough    win max(minorSeats, ⌈opening seats × (1 + breakthroughGain)⌉) federal seats at an election
  *   kingmaker       join a federal government formed during the campaign (partner or support)
@@ -30,7 +32,7 @@
  */
 import { PARAMS } from "../../config/parameters.js";
 import { must, sortedKeys, sum } from "../../core/math.js";
-import { FEDERAL, type GameState, type JurisdictionId, type Party, type PartyId } from "../../model/types.js";
+import { FEDERAL, type GameState, type GovernmentRecord, type JurisdictionId, type Party, type PartyId } from "../../model/types.js";
 import { prioritiesIn, statesOf } from "../../selectors.js";
 import { isLive } from "../policies/effects.js";
 
@@ -97,6 +99,35 @@ function tookPower(game: GameState, partyId: PartyId, j: JurisdictionId): number
   return g?.formedTurn ?? null;
 }
 
+/**
+ * Governments the party led in a jurisdiction that belong to a spell it won: a run of its governments (a government
+ * re-formed after an election continues the run) that began during the campaign by taking over from another party.
+ * Keeping office it already held at the start is not winning it.
+ */
+function wonGovernments(game: GameState, partyId: PartyId, j: JurisdictionId): GovernmentRecord[] {
+  const govs = game.governmentHistory.filter((x) => x.jurisdictionId === j).map((x, i) => ({ x, i })).sort((a, b) => a.x.formedTurn - b.x.formedTurn || a.i - b.i).map((e) => e.x);
+  const out: GovernmentRecord[] = [];
+  let won = false;
+  for (let k = 0; k < govs.length; k++) {
+    const g = govs[k]!;
+    if (g.leadPartyId !== partyId) { won = false; continue; }
+    const before = govs[k - 1];
+    if (!before || before.leadPartyId !== partyId) won = g.formedTurn > 0; // the opening government was formed before turn 1
+    if (won) out.push(g);
+  }
+  return out;
+}
+
+/** Quarters of each government in a won spell (as ledQuarters, but only office the party won). */
+function wonQuarters(game: GameState, partyId: PartyId, j: JurisdictionId): Array<[number, number]> {
+  return wonGovernments(game, partyId, j).map((g) => [Math.max(1, g.formedTurn), g.endedTurn ?? game.turn + 1] as [number, number]).filter(([a, b]) => b > a);
+}
+
+/** The first quarter the party took a jurisdiction's government from another party, or null. */
+function tookOver(game: GameState, partyId: PartyId, j: JurisdictionId): number | null {
+  return wonGovernments(game, partyId, j)[0]?.formedTurn ?? null;
+}
+
 /** A sponsored act in the given area enacted during the campaign in the jurisdiction: its enactment quarter. */
 function flagship(game: GameState, partyId: PartyId, j: JurisdictionId, area: string | undefined): number | null {
   if (!area) return null;
@@ -117,7 +148,7 @@ function debtAt(game: GameState, turn: number): number {
 }
 
 function soundFinances(game: GameState, partyId: PartyId): number | null {
-  for (const [a, b] of ledQuarters(game, partyId, FEDERAL)) {
+  for (const [a, b] of wonQuarters(game, partyId, FEDERAL)) {
     if (b - a < G.soundSpell) continue;
     const end = Math.min(b, game.turn);
     if (debtAt(game, end) < debtAt(game, Math.max(0, a - 1))) return end;
@@ -127,7 +158,7 @@ function soundFinances(game: GameState, partyId: PartyId): number | null {
 
 /** Most state governments the party led at once, and the first quarter it led `n`. */
 function statePower(game: GameState, partyId: PartyId, n: number): { most: number; turn: number | null } {
-  const spans = statesOf(game).flatMap((s) => ledQuarters(game, partyId, s.id, true));
+  const spans = statesOf(game).flatMap((s) => wonQuarters(game, partyId, s.id));
   let most = 0;
   let turn: number | null = null;
   for (let t = 1; t <= game.turn; t++) {
@@ -238,17 +269,17 @@ export function objectivesOf(game: GameState, party: Party): Objective[] {
       objective("double-digits", "Double digits", `Win ${Math.round(G.voteShare * 100)}% of the federal vote at an election.`, P.states, federalVote(game, party.id, G.voteShare)),
     ];
   }
-  const spans = ledQuarters(game, party.id, FEDERAL);
+  const spans = wonQuarters(game, party.id, FEDERAL);
   const states = statePower(game, party.id, G.stateGovernments);
   return [
     objective("largest", "Largest party", "Win the most federal seats at an election.", P.largest, largestAt(game, party.id, FEDERAL)),
-    objective("power", "Take power", "Lead a federal government formed during the campaign.", P.power, tookPower(game, party.id, FEDERAL)),
-    objective("term", "A full term", `Lead the federal government for ${G.fullTerm} quarters in all.`, P.term, reachedAfter(spans, G.fullTerm), `${total(spans)}/${G.fullTerm} quarters`),
+    objective("power", "Take power", "Take the federal government from another party: lead one that replaces another party's.", P.power, tookOver(game, party.id, FEDERAL)),
+    objective("term", "A full term", `Lead federal governments you won for ${G.fullTerm} quarters in all.`, P.term, reachedAfter(spans, G.fullTerm), `${total(spans)}/${G.fullTerm} quarters`),
     objective("flagship", "Flagship reform", `Enact a federal act you sponsored on your first priority (${party.manifesto.priorities[0] ?? "none"}).`, P.flagship,
       flagship(game, party.id, FEDERAL, party.manifesto.priorities[0])),
     objective("recession", "Steady hands", "Be in the federal government when a recession (domestic or global) starts, and still be there when it ends.", P.recession, survivedRecession(game, party.id)),
-    objective("finances", "Sound finances", `Lead the federal government for ${G.soundSpell} quarters in a row and leave debt lower than you found it.`, P.finances, soundFinances(game, party.id)),
-    objective("states", "State power", `Lead ${G.stateGovernments} state governments at once, each formed during the campaign.`, P.states, states.turn, `best ${states.most}/${G.stateGovernments}`),
+    objective("finances", "Sound finances", `Lead a federal government you won for ${G.soundSpell} quarters in a row and leave debt lower than you found it.`, P.finances, soundFinances(game, party.id)),
+    objective("states", "State power", `Lead ${G.stateGovernments} state governments at once, each won from another party during the campaign.`, P.states, states.turn, `best ${states.most}/${G.stateGovernments}`),
   ];
 }
 
