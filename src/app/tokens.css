@@ -56,6 +56,21 @@
   --s1: oklch(66% 0.16 255); --s2: oklch(72% 0.17 45); --s3: oklch(72% 0.14 172); --s4: oklch(80% 0.15 80);
   --s5: oklch(76% 0.13 355); --s6: oklch(68% 0.16 145); --s7: oklch(66% 0.17 290); --s8: oklch(66% 0.19 25);
 
+  /* The land on the 3D map, by moonlight: muted, so the layer's tint and the party colours lead. */
+  --terrain-grass: oklch(50% 0.065 138);
+  --terrain-forest: oklch(41% 0.06 150);
+  --terrain-tree: oklch(36% 0.07 152);
+  --terrain-field-1: oklch(63% 0.085 92);
+  --terrain-field-2: oklch(54% 0.085 128);
+  --terrain-field-3: oklch(47% 0.05 62);
+  --terrain-sand: oklch(74% 0.045 85);
+  --terrain-rock: oklch(53% 0.015 70);
+  --terrain-snow: oklch(92% 0.012 240);
+  --terrain-seabed: oklch(31% 0.04 225);
+  --terrain-water: oklch(47% 0.075 232);
+  --terrain-town: oklch(82% 0.02 85);
+  --terrain-pier: oklch(46% 0.03 60);
+
   --font-display: var(--font-serif), "Source Serif 4", ui-serif, Georgia, serif;
   --font-body: var(--font-sans), "Public Sans", ui-sans-serif, system-ui, sans-serif;
   --font-outlier: var(--font-body);

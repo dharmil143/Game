@@ -24,5 +24,6 @@ export * from "./founding.js";
 export * from "./guide.js";
 export * from "./map.js";
 export * from "./map3d.js";
+export * from "./terrain.js";
 export * from "./chamber3d.js";
 export * from "./stage3d.js";
