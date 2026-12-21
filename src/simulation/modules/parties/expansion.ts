@@ -34,7 +34,7 @@ import { streamFor } from "../../core/rng.js";
 import { FEDERAL, type GameState, type Party, type PartyBranch, type PartyId, type Politician, type StateId } from "../../model/types.js";
 import { contestsState, governmentOf, jurisdictionIds, populationWeights, statesOf } from "../../selectors.js";
 import type { TurnContext } from "../../turn/context.js";
-import { anchorsWithNewParty, brandOf, currentPolicyShares, issuesIn, policyShares, positionsIn } from "../opinion/appeal.js";
+import { anchorsWithNewParty, brandOf, currentPolicyShares, policyShares, positionsIn } from "../opinion/appeal.js";
 import { headIdFor } from "../coalition/agreement.js";
 import { nextIndex, refillCabinet } from "../politicians/careers.js";
 import { recruitPolitician, standing } from "../politicians/generate.js";

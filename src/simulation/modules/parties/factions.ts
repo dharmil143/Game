@@ -23,7 +23,7 @@
  * Concessions (negotiateFaction): adopting a faction's priority, or consulting it.
  */
 import { PARAMS } from "../../config/parameters.js";
-import { clamp, must, sortedKeys } from "../../core/math.js";
+import { clamp, must } from "../../core/math.js";
 import { FEDERAL, type Faction, type FactionConcession, type GameState, type Ideology, type Party, type PartyId, type PolicyArea, type WhipRegime } from "../../model/types.js";
 import { governmentOf, ideologicalCentre, jurisdictionIds } from "../../selectors.js";
 import { ideologyDistance } from "../../core/ideology.js";

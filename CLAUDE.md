@@ -24,5 +24,5 @@
 - Player-facing words come from `src/presentation` with `READABLE` names; never show an engine id. `RAW` names are the plain default used by tests and logs. Moves are titled by `describeMove`.
 - A party stands where it has a branch (`contestsState`); never test `scope`/`homeStateId` for that. Saves are migrated step by step in `persistence/migrate.ts`: bump `SCHEMA_VERSION` with a migration, never refuse a recent save.
 - Parties come and go (parties/splits.ts, parties/mergers.ts): never assume the set of parties is fixed. Look up a party that may have merged away with `short`/`partyName` (they fall back to `formerParties`), and colours with `partySlot`. A split or merger must leave `checkInvariants` empty (seat entries for every party, governments reclassified).
-- Before finishing: `npm run typecheck && npm test` (and `npm run build` after web changes). `checkInvariants` must stay empty.
+- Before finishing: `npm run lint && npm run typecheck && npm test` (and `npm run build` after web changes). CI runs all four. `checkInvariants` must stay empty.
 - See `docs/ARCHITECTURE.md` for the pipeline, equations and decisions.

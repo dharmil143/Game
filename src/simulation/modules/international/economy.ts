@@ -2,7 +2,10 @@
  * The world economy, updated before Veridia's (so Veridian exports respond to
  * this quarter's foreign demand). All growth and inflation figures are annual %.
  *
- * Global cycle:  c' = ρ_c·c + ε_c (shared by every economy and the rest of the world)
+ * Global cycle:  c' = ρ_c·c + ε_c − crash (shared by every economy and the rest of the world)
+ *   crash = U(crashShock) with probability crashChance a quarter, else 0: the rare deep global
+ *   bust (a financial panic abroad) that a normal cycle never produces. Its own stream, so it
+ *   does not move the ordinary cycle's draws.
  *
  * Commodities (real price indices, 100 at the start):
  *   ln p' = ln p + κ·(ln(100·(1 + premium)) − ln p) + commodityCycle·c/100 + ε_k
@@ -167,9 +170,17 @@ function updateTrade(ctx: TurnContext): void {
   reweigh("importWeight", importGrowth);
 }
 
+/** This quarter's global crash, pp off the cycle (0 in almost every quarter). */
+function globalCrash(ctx: TurnContext): number {
+  const rng = ctx.rng("world", "crash");
+  if (rng.next() >= W.crashChance) return 0;
+  const [lo, hi] = W.crashShock;
+  return lo + (hi - lo) * rng.next();
+}
+
 /** Phase step: global cycle, commodity prices, foreign economies, Veridia's trade links. */
 export function updateWorldEconomy(ctx: TurnContext): void {
-  ctx.next.world.cycle = W.cyclePersistence * ctx.prev.world.cycle + ctx.rng("world", "cycle").normal(0, W.cycleShockSd);
+  ctx.next.world.cycle = W.cyclePersistence * ctx.prev.world.cycle + ctx.rng("world", "cycle").normal(0, W.cycleShockSd) - globalCrash(ctx);
   updateCommodities(ctx);
   updateCountries(ctx);
   updateTrade(ctx);
@@ -182,13 +193,19 @@ export interface WorldImpulse {
   sectors: Record<SectorId, number>;
 }
 
-/** World prices' effect on Veridia's demand and sectors this quarter (same in every state). */
+/**
+ * World prices' effect on Veridia's demand and sectors this quarter (same in every state).
+ * Financial contagion: a global bust deeper than contagionFloor (well beyond an ordinary cycle) also hits
+ * domestic investment and consumption, by contagion× its depth past the floor (annual pp of growth).
+ */
 export function worldImpulse(prev: GameState, next: GameState): WorldImpulse {
   const energy = commodityChange(prev, next, "energy");
   const food = commodityChange(prev, next, "food");
   const targets = Object.fromEntries(POLICY_TARGETS.map((k) => [k, 0])) as Record<PolicyTarget, number>;
   const sectors = Object.fromEntries(SECTORS.map((k) => [k, 0])) as Record<SectorId, number>;
-  targets.consumption = -0.03 * energy;
+  const panic = Math.max(0, -W.contagionFloor - next.world.cycle);
+  targets.consumption = -0.03 * energy - W.contagionConsumption * panic;
+  targets.investment = -W.contagionInvestment * panic;
   sectors.energy = W.energySector * energy;
   sectors.agriculture = W.agricultureSector * food;
   return { targets, sectors };

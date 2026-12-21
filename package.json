@@ -13,7 +13,8 @@
     "start": "next start",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.engine.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.engine.json",
+    "lint": "oxlint"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
@@ -29,6 +30,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
+    "oxlint": "^1.99.0",
     "typescript": "^7.0.2",
     "vitest": "^3.2.7"
   }

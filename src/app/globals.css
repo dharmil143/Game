@@ -231,6 +231,12 @@ input[type="checkbox"], input[type="radio"] { min-height: 0; accent-color: var(-
 .option-head > :first-child { flex: 1; min-width: 0; }
 .option-head select { width: 100%; }
 .option-head button { white-space: nowrap; }
+.move-group details { margin-top: var(--space-2xs); }
+.move-group summary { cursor: pointer; color: var(--color-ink-2); }
+.move-group details ul.plain { margin: var(--space-2xs) 0 0 var(--space-md); }
+.move-group details ul.plain > li { padding: var(--space-2xs) 0; }
+.first-quarter { display: grid; gap: var(--space-sm); margin: 0; padding-left: var(--space-lg); max-width: 80ch; }
+.first-quarter li::marker { color: var(--color-accent); font-weight: 600; }
 .option .title { display: block; font-weight: 600; }
 .option .variant { display: grid; gap: var(--space-3xs); margin-top: var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); }
 .option .why { margin: var(--space-2xs) 0; font-size: var(--text-sm); color: var(--color-ink-2); }

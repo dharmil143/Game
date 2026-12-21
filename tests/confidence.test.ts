@@ -46,10 +46,8 @@ describe("no-confidence motions", () => {
   it("bring down a minority government that has lost the house", () => {
     const game = unpopular(minorityGovernment());
     const r1 = processTurn(game, [{ type: "tableMotion", partyId: "lib", jurisdictionId: "federal", kind: "noConfidence", area: null }]);
-    const r2 = processTurn(r1.state, [
-      ...Object.values(r1.state.motions).filter((m) => m.status === "tabled" && m.partyId === "lib")
-        .map((m) => ({ type: "setWhip" as const, partyId: "lib", target: { kind: "motion" as const, motionId: m.id }, choice: "yes" as const })),
-    ]);
+    const r2 = processTurn(r1.state, Object.values(r1.state.motions).filter((m) => m.status === "tabled" && m.partyId === "lib")
+      .map((m) => ({ type: "setWhip" as const, partyId: "lib", target: { kind: "motion" as const, motionId: m.id }, choice: "yes" as const })));
     const vote = r2.record.events.find((e) => e.kind === "motionVote");
     expect(vote?.kind === "motionVote" && vote.result.yes).toBeGreaterThanOrEqual(101);
     expect(fellOn(r2.record.events)?.reason).toBe("noConfidence");

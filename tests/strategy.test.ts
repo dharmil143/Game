@@ -81,7 +81,10 @@ describe("temperament", () => {
   it("is derived for every party alike, in 0..1, and differs between parties", () => {
     const g = fresh();
     const all = partiesOf(g).map((p) => temperamentOf(g, p));
-    for (const t of all) for (const v of Object.values(t)) expect(v).toBeGreaterThanOrEqual(0), expect(v).toBeLessThanOrEqual(1);
+    for (const t of all) for (const v of Object.values(t)) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
     expect(new Set(all.map((t) => temperamentLabel(t))).size).toBeGreaterThan(2);
   });
 

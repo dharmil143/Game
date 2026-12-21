@@ -105,7 +105,7 @@ export function Organisation({ game, gameId, options }: MoveScreenProps) {
 
       <Panel
         title="Merging with another party"
-        lede="Two parties can become one. They must not be on opposite sides of a government where both sit, and their views must not be too far apart. The other party answers within two quarters; how it decides is its own business. An agreed merger waits for any coalition talks involving the two to end."
+        lede="Two parties can become one. They must not be on opposite sides of the federal government, and their views must not be too far apart. The other party answers within two quarters; how it decides is its own business. An agreed merger waits for any coalition talks involving the two to end."
       >
         {m.outgoing.length > 0 && <p className="note">Waiting for an answer: {m.outgoing.map((x) => `${x.to} (${x.expires})`).join(", ")}.</p>}
         {m.agreed.length > 0 && <p className="note">Agreed, and waiting for coalition talks involving the parties to end: {m.agreed.map((x) => `${x.from} with ${x.to}`).join(", ")}.</p>}

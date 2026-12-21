@@ -63,7 +63,6 @@ import {
 import {
   approvalOf,
   areaSalience,
-  contestsState,
   demographicsOf,
   formationOf,
   governmentOf,
@@ -77,7 +76,6 @@ import {
   officialOpposition,
   prioritiesIn,
   seatsOf,
-  statesOf,
   pollIn,
 } from "../../selectors.js";
 import { bestProposal } from "../coalition/formation.js";

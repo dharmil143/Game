@@ -521,7 +521,8 @@ relations, organisations and disputes in `config/world.ts`.
 - **Foreign politics** follows the system: elections in democracies, managed votes,
   party congresses, royal succession, unrest, coalition collapses, coups and
   revolutions when stability breaks down. Changes of ruling group change policy.
-- **World economy.** A shared cycle, commodity prices with supply premiums
+- **World economy.** A shared cycle (with a rare deep crash, about one a century, that spreads to Veridian
+  investment and consumption once it is deeper than any ordinary downturn), commodity prices with supply premiums
   (wars and sanctions on exporters), foreign growth, inflation and unemployment.
   Veridia's X and M stay in its own demand model; the world sets foreign demand
   growth and splits the totals by partner, so GDP = C + I + G + X − M is untouched
@@ -989,8 +990,8 @@ player's party follows the same rules.
   handled in proposer-id order.
 - **Mergers (parties/mergers.ts).** `proposeMerger` in quarter t; the other party answers in t + 1 or t + 2
   (`answerMerger`, free) or the offer lapses. The rule (`mergerProblem`): lines at most `maxDistance` apart, not on
-  opposite sides of a government in any legislature where both sit, no leadership contest, no other offer
-  involving either. Each party decides with `assessMerger` (closeness, relations, its own weakness; the absorber
+  opposite sides of the federal government if both sit in parliament (in a state the merged party governs where
+  either governed), no leadership contest, no other offer involving either. Each party decides with `assessMerger` (closeness, relations, its own weakness; the absorber
   gains the other's voters, less dilution); NPCs answer through the same action. An accepted merger completes
   once no coalition talks involve the parties (at most `maxWait` quarters, the rule checked again). The national
   party absorbs a regional one, otherwise the larger: it keeps id, name, leader, manifesto and offices; the other's
@@ -1010,6 +1011,28 @@ player's party follows the same rules.
   `formerParties`. Colour slots follow the party (`partySlots`): opening parties keep theirs and a party founded
   in play takes one freed by a merger. Screens: factions table and breakaway editor (Leadership and factions),
   mergers panel (Organisation), alerts (Briefing), "How the parties have changed" (Objectives and legacy).
+
+### Balance from long runs (Phase 12)
+
+An audit ran 1,200 autopilot quarters (seeds × parties × autopilot or a passive player) and found four problems,
+each fixed with a measured change (8 seeds × 100 quarters after, `PARAMS` comments name the levers):
+
+- **Minor parties no one governs with could not score.** NRP never joined a federal government in any run, so four
+  of its seven objectives were closed and it ended on 10–14 (Footnote). A minor party now has an outsider's route:
+  *policy win* also counts an act on its first priority passed with its votes, and *swing vote* (on the winning side
+  of a federal bill vote decided by fewer votes than it cast) replaces *steady hands*, which needed a seat in
+  government through a recession. The Contender floor moved from 25 to 20: a passive player still scores 0–5.
+- **The economy never went wrong.** Debt stayed at 51–69% of GDP and the rating at AA or A in every run, because
+  the world cycle is mild (sd ≈ 0.9 pp) and reaches Veridia only through exports. A global crash
+  (`world.crashChance`, `crashShock`, its own random stream) and financial contagion past `contagionFloor` now give
+  about one deep bust a century; in the runs it pushed debt to 75–90% and the rating to BBB or BB, and the bond
+  market spiral (markets.ts) finally comes into play.
+- **The party system never moved.** No walkout in 1,200 quarters (faction satisfaction below 20 for four quarters
+  running almost never happens) and mergers blocked by opposite sides in *any* of nine legislatures. Unrest now
+  starts below 28 and a walkout needs three quarters of it; the merger rule looks at the federal parliament only
+  (in a state the merged party governs where either did). Splits or mergers now happen in about seven of eight
+  centuries.
+- **Crises** were checked and left alone: 16–25 of the 70–110 a century are federal, the rest state-level.
 
 ### Gameplay clarity (Phase 8)
 
