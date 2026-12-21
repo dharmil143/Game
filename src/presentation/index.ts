@@ -25,3 +25,4 @@ export * from "./guide.js";
 export * from "./map.js";
 export * from "./map3d.js";
 export * from "./chamber3d.js";
+export * from "./stage3d.js";

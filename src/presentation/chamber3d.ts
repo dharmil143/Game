@@ -126,7 +126,10 @@ export function chamber3dView(c: ChamberView): Chamber3DView {
  *
  * The house is seated from the division itself (each party's ayes, noes and abstentions add up to the seats it held
  * when the vote was taken), with sides from the chamber as it stands now, so a vote taken before an election, a
- * split or a merger is still drawn with the members who cast it. Within a party, which members defied the whip is
+ * split or a merger is still drawn with the members who cast it. Only members are seated: seats vacant at the time
+ * were not part of the vote and are not drawn, so the house's size (and majority) here is the number who voted.
+ * divisionChamber lists the opposition largest first, as chamberView does; chamber3dView then seats it smallest
+ * first, which puts the largest opposition party opposite the lead party (tests/chamber3d.test.ts pins this). Within a party, which members defied the whip is
  * not recorded, so the rebels are picked by a hash of the division's key and the seat: the same every time, never
  * random. Members who vote aye go to the lobby on the Speaker's right (x > 0), noes to the left, both behind the
  * Speaker's chair, filling rows of LOBBY.columns from the chair outward in seat order (so parties keep together);

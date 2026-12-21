@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { billRows, billView, chamberOrder, chamberView, divisionStage, place as placeName, type BillRow } from "../../../../presentation/index";
+import { billRows, billView, chamberOrder, chamberView, divisionSceneWords, divisionStage, place as placeName, type BillRow, type DivisionView } from "../../../../presentation/index";
 import { DivisionChamber } from "../three/DivisionChamber";
 import { OptionMove, WhipChoice } from "../Moves";
 import { Badge, DivisionBar, Empty, Ledger, Panel, ScreenHead, StageTrack } from "../ui";
@@ -27,6 +27,11 @@ function BillDetail({ game, gameId, options, id }: MoveScreenProps & { id: strin
   const whip = b.pending ? whipOption(options, { kind: "bill", billId: b.id }) : undefined;
   const amend = optionsOf(options, "proposeAmendment", (a) => a.billId === b.id);
   const withdraw = optionsOf(options, "withdrawBill", (a) => a.billId === b.id)[0];
+  /** The division acted out in the 3D chamber, seated as the house voted (or is forecast to). */
+  const division = (d: DivisionView, forecast: boolean) => {
+    const stage = divisionStage(chamberView(game, b.jurisdictionId), d, forecast ? `${b.id}:forecast` : b.id);
+    return <DivisionChamber stage={stage} words={divisionSceneWords(b.title, stage, forecast)} />;
+  };
   return (
     <div className="stack">
       <p className="small"><Link href={`/game/${gameId}?view=bills&place=${b.jurisdictionId}`}>All bills in {b.place}</Link></p>
@@ -62,7 +67,7 @@ function BillDetail({ game, gameId, options, id }: MoveScreenProps & { id: strin
       {b.pending && (
         <Panel title="Next quarter's division" lede="The engine's forecast with every party voting its own view. Whips, amendments and events this quarter can change it.">
           {b.expected && <DivisionBar d={b.expected} expected />}
-          {b.expected && <DivisionChamber stage={divisionStage(chamberView(game, b.jurisdictionId), b.expected, `${b.id}:forecast`)} title={`The forecast division on ${b.title}`} forecast />}
+          {b.expected && division(b.expected, true)}
           <div style={{ marginTop: "0.75rem" }}>{whip ? <WhipChoice option={whip} /> : <p className="note">Your party has no vote in this legislature.</p>}</div>
           {withdraw && (
             <div style={{ marginTop: "0.75rem" }}>
@@ -75,7 +80,7 @@ function BillDetail({ game, gameId, options, id }: MoveScreenProps & { id: strin
       {b.division && (
         <Panel title="The division" lede={`Voted ${b.stages.find((s) => s.label === "Division")?.date ?? ""}.`}>
           <DivisionBar d={b.division} />
-          <DivisionChamber stage={divisionStage(chamberView(game, b.jurisdictionId), b.division, b.id)} title={`The division on ${b.title}`} />
+          {division(b.division, false)}
         </Panel>
       )}
 

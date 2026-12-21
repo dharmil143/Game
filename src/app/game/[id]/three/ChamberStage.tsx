@@ -6,6 +6,7 @@
  */
 import { Suspense, lazy, type ReactNode } from "react";
 import type { Chamber3DView, ChamberView } from "../../../../presentation/index";
+import { STAGE_WORDS, chamberSceneLabel } from "../../../../presentation/stage3d";
 import { StageToggle, useStageMode } from "./stage";
 
 const ChamberScene = lazy(() => import("./ChamberScene"));
@@ -16,12 +17,12 @@ export function ChamberStage({ chamber, view, children }: { chamber: ChamberView
     <div className="chamber-stage">
       {canDraw && (
         <div className="stage-bar">
-          <StageToggle mode={mode} choose={choose} label="Chamber style" names={{ "3d": "3D chamber", flat: "Seats only" }} />
+          <StageToggle mode={mode} choose={choose} label={STAGE_WORDS.chamber.label} names={STAGE_WORDS.chamber} />
         </div>
       )}
       {mode === "3d" && (
         <Suspense fallback={<div className="chamber3d" aria-hidden />}>
-          <div className="chamber3d" role="img" aria-label={`The ${chamber.title} in 3D: ${chamber.blocks.map((b) => `${b.shortName} ${b.seats}`).join(", ")}`}>
+          <div className="chamber3d" role="img" aria-label={chamberSceneLabel(chamber)}>
             <ChamberScene chamber={chamber} view={view} />
           </div>
         </Suspense>

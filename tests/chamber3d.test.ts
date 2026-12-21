@@ -85,7 +85,8 @@ describe("a division in the chamber", () => {
       expect(mine.filter((v) => v === "abstain"), p.party).toHaveLength(p.abstain);
     }
     expect(divisionStage(chamber, division, "bill-1")).toEqual(stage);
-    // Which members rebel depends on the division, not on chance.
+    // Which members rebel depends on the division, not on chance. (The fixture has parties with several possible
+    // arrangements of their rebels; a division where every party votes as one would look the same under any key.)
     expect(divisionStage(chamber, division, "bill-2").votes).not.toEqual(stage.votes);
   });
 
@@ -115,11 +116,32 @@ describe("a division in the chamber", () => {
     expect(stage.chamber.blocks.find((b) => b.partyId === "merged-away")?.side).toBe("opposition");
   });
 
-  it("steps every member down onto the floor of the house, inside the benches", () => {
+  it("steps every member down onto the floor of the house, in front of their own bench", () => {
     const view = chamber3dView(chamber);
     for (const s of view.seats) {
-      expect(Math.hypot(s.aisle[0], Math.min(0, s.aisle[1]))).toBeLessThan(view.radius);
+      // Inside the front bench's line: on the arms (z > 0) nearer the middle than the bench; on the curve, nearer its centre.
       expect(Math.abs(s.aisle[0])).toBeLessThan(view.radius);
+      if (s.z > 0) {
+        expect(Math.abs(s.aisle[0]), `seat at ${s.x},${s.z}`).toBeLessThan(Math.abs(s.x));
+        expect(Math.sign(s.aisle[0])).toBe(Math.sign(s.x));
+      } else {
+        expect(Math.hypot(...s.aisle), `seat at ${s.x},${s.z}`).toBeLessThan(Math.hypot(s.x, s.z));
+        expect(Math.hypot(...s.aisle)).toBeLessThan(view.radius);
+      }
     }
+  });
+
+  it("seats the division with the lead party nearest the Speaker and the largest opposition party opposite", () => {
+    const stage = divisionStage(chamber, division, "bill-1");
+    const front = (id: string) => stage.view.seats.filter((s) => s.partyId === id && s.row === 0).sort((a, b) => b.z - a.z)[0]!;
+    const lead = stage.chamber.blocks.find((b) => b.side === "lead")!;
+    const largest = stage.chamber.blocks.filter((b) => b.side === "opposition").sort((a, b) => b.seats - a.seats)[0]!;
+    expect(lead).toBeDefined();
+    const [l, o] = [front(lead.partyId), front(largest.partyId)];
+    expect(l.x).toBeGreaterThan(0);
+    expect(o.x).toBeLessThan(0);
+    // Both hold the front bench seat nearest the Speaker on their side.
+    expect(l.z).toBe(Math.max(...stage.view.seats.filter((s) => s.row === 0 && s.x > 0).map((s) => s.z)));
+    expect(o.z).toBe(Math.max(...stage.view.seats.filter((s) => s.row === 0 && s.x < 0).map((s) => s.z)));
   });
 });

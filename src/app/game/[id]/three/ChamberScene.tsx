@@ -13,6 +13,7 @@ import { OrbitControls } from "@react-three/drei";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Chamber3DView, ChamberSeat, ChamberView } from "../../../../presentation/index";
+import { STAGE_WORDS, seatBlockCaption } from "../../../../presentation/stage3d";
 import { prefersReducedMotion, resolveColour } from "./colours";
 
 const BENCH = { width: 0.36, depth: 0.34, height: 0.12 };
@@ -245,7 +246,8 @@ const VIEW = new THREE.Vector3(0, 0.78, -0.62).normalize();
  * beyond it, so the floor fades out behind the chamber instead of ending. */
 function FitCamera({ view, maxZ }: { view: Chamber3DView; maxZ: number }) {
   const { camera, size, controls, scene, invalidate } = useThree();
-  useEffect(() => {
+  // A layout effect: the camera and fog are set before the first frame is drawn, so it never shows unfogged.
+  useLayoutEffect(() => {
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
     const centre = new THREE.Vector3(0, 0, (view.minZ + maxZ) / 2);
     const vHalf = THREE.MathUtils.degToRad(camera.fov / 2);
@@ -294,18 +296,20 @@ function Lobbies({ division, colours }: { division: DivisionPlay; colours: Palet
   );
 }
 
-/** The background, and fog in the same colour (FitCamera sets how far away it starts). */
+/** The background, and fog in the same colour. FitCamera sets how far away the fog starts; a change of colour
+ * keeps that distance. */
 function Backdrop({ colour }: { colour: string }) {
   const { scene, invalidate } = useThree();
   useLayoutEffect(() => {
     scene.background = new THREE.Color(colour);
-    scene.fog = new THREE.Fog(colour, 100, 200);
+    if (scene.fog instanceof THREE.Fog) scene.fog.color.set(colour);
+    else scene.fog = new THREE.Fog(colour, 100, 200);
     invalidate();
   }, [scene, colour, invalidate]);
   return null;
 }
 
-export default function ChamberScene({ chamber, view, division = null, run = 0, onDone, idle = "Point at a member to see their party. Drag to look around." }: {
+export default function ChamberScene({ chamber, view, division = null, run = 0, onDone, idle = STAGE_WORDS.chamber.idle }: {
   chamber: ChamberView;
   view: Chamber3DView;
   /** A division to act out when `run` is positive. */
@@ -320,6 +324,7 @@ export default function ChamberScene({ chamber, view, division = null, run = 0, 
   const colours = useMemo(palette, []);
   const [hovered, setHovered] = useState<string | null>(null);
   const block = chamber.blocks.find((b) => b.partyId === hovered) ?? null;
+  const caption = block ? seatBlockCaption(block) : null;
 
   useEffect(() => () => { document.body.style.cursor = ""; }, []);
   const hover = (id: string | null) => {
@@ -352,7 +357,7 @@ export default function ChamberScene({ chamber, view, division = null, run = 0, 
         <FitCamera view={view} maxZ={maxZ} />
       </Canvas>
       <p className="chamber3d-caption small" aria-hidden>
-        {block ? <><strong>{block.shortName}</strong> {block.name}: {block.seats} {block.seats === 1 ? "seat" : "seats"}, {block.role.toLowerCase()}{block.isPlayer ? " (you)" : ""}</> : idle}
+        {caption ? <><strong>{caption.party}</strong> {caption.detail}</> : idle}
       </p>
     </>
   );
