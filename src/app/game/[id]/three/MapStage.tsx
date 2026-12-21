@@ -4,13 +4,12 @@
  * otherwise. The SVG arrives rendered by the server, so it shows first, stands in while three.js loads (lazily:
  * only this screen pays for it) and is what browsers without WebGL keep. The choice is remembered per browser.
  */
-import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
+import { Suspense, lazy, type ReactNode } from "react";
 import Link from "next/link";
 import type { Map3DView, MapView } from "../../../../presentation/index";
-import { webglAvailable } from "./colours";
+import { StageToggle, useStageMode } from "./stage";
 
 const MapScene = lazy(() => import("./MapScene"));
-const KEY = "veridia.mapMode";
 
 export function MapStage({ map, relief, hrefs, selected, title, children }: {
   map: MapView;
@@ -22,28 +21,11 @@ export function MapStage({ map, relief, hrefs, selected, title, children }: {
   /** The flat map. */
   children: ReactNode;
 }) {
-  const [mode, setMode] = useState<"3d" | "flat" | null>(null);
-  const [canDraw, setCanDraw] = useState(false);
-
-  useEffect(() => {
-    const can = webglAvailable();
-    setCanDraw(can);
-    setMode(can && localStorage.getItem(KEY) !== "flat" ? "3d" : "flat");
-  }, []);
-
-  const choose = (m: "3d" | "flat") => {
-    setMode(m);
-    localStorage.setItem(KEY, m);
-  };
+  const { mode, canDraw, choose } = useStageMode("veridia.mapMode");
 
   return (
     <div className="map-stage">
-      {canDraw && (
-        <div className="map-mode" role="group" aria-label="Map style">
-          <button type="button" aria-pressed={mode === "3d"} onClick={() => choose("3d")}>Relief</button>
-          <button type="button" aria-pressed={mode === "flat"} onClick={() => choose("flat")}>Flat</button>
-        </div>
-      )}
+      {canDraw && <StageToggle mode={mode} choose={choose} label="Map style" names={{ "3d": "Relief", flat: "Flat" }} className="stage-toggle map-mode" />}
       {mode === "3d" ? (
         <>
           <Suspense fallback={children}>
