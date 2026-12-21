@@ -817,6 +817,14 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   who cast it. Which members rebelled is not recorded, so rebels are picked by a hash of the division and the
   seat. On play, members step down to the floor and walk to the aye lobby (Speaker's right) or the no lobby
   (left); abstainers stay seated. Reduced motion shows the end state.
+- **3D look and handling** (`three/lighting.tsx`). Both scenes render without tone mapping (`flat`) under one
+  light rig summing to π on an upward face, so a top face shows its token colour (measured 4–11 from the flat
+  map's fill in RGB distance; the darkest fills come out a little lighter, about 23; walls and sides are shaded). OrbitControls turns touch scrolling off on its
+  element; `LetPageScroll` hands vertical drags back to the page, so a phone can scroll past a scene. The 3D
+  map's state links stay in the tab order and appear as a strip under the map when one has focus. Words for
+  the stages live in `presentation/stage3d.ts`, imported directly by the client components (never the index,
+  which would bring the engine into the browser). The 3D code is about 250 KB gzipped, loaded only on the map,
+  Parliament and bill screens.
 - **Server actions are the only way in** (`src/app/actions.ts`), and treat their input as untrusted: save ids
   must be server-made UUIDs, a queue must parse with `ActionSchema` or is refused whole, and `processTurn`
   then checks ownership and validity as for any player. `advanceGame` takes the turn the page showed and

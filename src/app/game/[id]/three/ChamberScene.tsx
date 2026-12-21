@@ -15,6 +15,7 @@ import * as THREE from "three";
 import type { Chamber3DView, ChamberSeat, ChamberView } from "../../../../presentation/index";
 import { STAGE_WORDS, seatBlockCaption } from "../../../../presentation/stage3d";
 import { prefersReducedMotion, resolveColour } from "./colours";
+import { LetPageScroll, Lighting } from "./lighting";
 
 const BENCH = { width: 0.36, depth: 0.34, height: 0.12 };
 const MEMBER = { radius: 0.095, length: 0.14 };
@@ -334,26 +335,15 @@ export default function ChamberScene({ chamber, view, division = null, run = 0, 
 
   return (
     <>
-      <Canvas frameloop="demand" shadows="percentage" dpr={[1, 2]} camera={{ position: [0, 8, -7], fov: 36, near: 0.1, far: 80 }} onPointerMissed={() => hover(null)}>
+      <Canvas frameloop="demand" flat shadows="percentage" dpr={[1, 2]} camera={{ position: [0, 8, -7], fov: 36, near: 0.1, far: 80 }} onPointerMissed={() => hover(null)}>
         <Backdrop colour={colours.well} />
-        <hemisphereLight args={["#f4f1ea", "#0b1a16", 1.1]} />
-        <directionalLight
-          position={[3, 9, -4]}
-          intensity={1.4}
-          color="#fff3de"
-          castShadow
-          shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-view.halfWidth - 1}
-          shadow-camera-right={view.halfWidth + 1}
-          shadow-camera-top={maxZ + 1}
-          shadow-camera-bottom={view.minZ - 1}
-          shadow-bias={-0.0005}
-        />
+        <Lighting reach={Math.max(view.halfWidth, -view.minZ, maxZ)} mirror />
         <Furniture view={view} colours={colours} />
         <Benches seats={view.seats} colours={colours} onHover={hover} />
         {division && <Lobbies division={division} colours={colours} />}
         <Members seats={view.seats} colours={colours} hovered={hovered} onHover={hover} division={division} run={run} snap={snap} onDone={() => onDone?.()} />
         <OrbitControls makeDefault enablePan={false} minPolarAngle={0.25} maxPolarAngle={1.25} minAzimuthAngle={Math.PI - 1} maxAzimuthAngle={-Math.PI + 1} enableDamping />
+        <LetPageScroll />
         <FitCamera view={view} maxZ={maxZ} />
       </Canvas>
       <p className="chamber3d-caption small" aria-hidden>
