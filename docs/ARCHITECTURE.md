@@ -775,10 +775,10 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
 - **NPC renegotiation (D7).** A lead party only puts revised coalition terms forward when `validateActions` accepts them (partners
   short of politicians for their portfolios, agreements it did not form). Four 30-year runs now have no rejected NPC actions.
 
-## Web front end (src/app, src/server)
+## Web front end (src/app, src/browser)
 
-- **Layers.** `src/simulation` (engine) ← `src/presentation` (text and view rows, framework-free) ← `src/server`
-  (games and saves, Node only) ← `src/app` (Next.js pages, server actions and a few client components for charts, the queue and the negotiating table). Nothing
+- **Layers.** `src/simulation` (engine) ← `src/presentation` (text and view rows, framework-free) ← `src/browser`
+  (games and saves in the browser, framework-free) ← `src/app` (Next.js pages, exported as a static site). Nothing
   below imports from above. The terminal CLI (`scripts/`) was removed; the web is the only front end. The CLI's overview tables (`render.ts`) read the same rows as the web
   (`indicatorRows`, `partyRows`, `legislatureView`, `stateRows`, `playerView` in presentation/overview.ts), so
   the two cannot drift; the CLI's output was checked byte for byte against the previous code.
@@ -786,7 +786,7 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   closed groups and their `problem`. Options of one `group` share a picker. Amounts are sliders over the
   catalogue's own ranges and choices are its own values; composed parts (`editable`: terms, packages,
   appointments, orders) are submitted as the engine drafted them for now. Predictions are `predictAction`
-  worded by `describePrediction`. `src/server/queue.ts` checks the queue after every change by the rules the
+  worded by `describePrediction`. `src/browser/queue.ts` checks the queue after every change by the rules the
   quarter will apply, in the same order: an item that does not parse blocks the whole queue (End the quarter is
   disabled), an action in another party's name is rejected (as `checkPlayerOwnership` does; predictions refuse
   it too), and the player's own actions get `validateQueue`'s verdicts: `validateActions`' outcomes, one per item
@@ -805,10 +805,10 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   it follows the live economy: farmland with agriculture's share, forest thinned by technology, towns sized by
   population, towers by technology. All of it comes from hashes of position, never random, and a feature appears
   under a threshold, so a larger share only adds. The land is built in the browser from a few numbers per state
-  (the server sends the facts, not the terrain; about 80 ms), which is why the map's pure geometry lives in
+  (from the facts, not stored terrain; about 80 ms), which is why the map's pure geometry lives in
   `mapShapes.ts` with no engine imports. Layers move off height: each tints the states as the flat map fills them,
   and scale layers stand a pillar beside each capital as tall as the reading (`pillarOf`). Land colours are tokens
-  (`--terrain-*`). `MapStage` shows the server-rendered SVG first, loads the scene lazily, and keeps the SVG when
+  (`--terrain-*`). `MapStage` shows the SVG map first, loads the scene lazily, and keeps the SVG when
   WebGL is missing or the player picks Flat (remembered per browser). Token colours are resolved in the browser
   (`three/colours.ts`), since three.js cannot read `color-mix()`. Labels are plain elements laid over the canvas and
   moved each frame, not drei's `<Html>` (a React root per label, which failed to fill and to unmount). Frames are
@@ -831,42 +831,33 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   map's fill in RGB distance; the darkest fills come out a little lighter, about 23; walls and sides are shaded). OrbitControls turns touch scrolling off on its
   element; `LetPageScroll` hands vertical drags back to the page, so a phone can scroll past a scene. The 3D
   map's state links stay in the tab order and appear as a strip under the map when one has focus. Words for
-  the stages live in `presentation/stage3d.ts`, imported directly by the client components (never the index,
-  which would bring the engine into the browser). The 3D code is about 250 KB gzipped, loaded only on the map,
+  the stages live in `presentation/stage3d.ts`, imported directly by the 3D components, so their lazily loaded
+  chunks stay small. The 3D code is about 250 KB gzipped, loaded only on the map,
   Parliament and bill screens.
-- **Server actions are the only way in** (`src/app/actions.ts`), and treat their input as untrusted: save ids
-  must be server-made UUIDs, a queue must parse with `ActionSchema` or is refused whole, and `processTurn`
-  then checks ownership and validity as for any player. `advanceGame` takes the turn the page showed and
-  refuses a stale one, and runs one quarter at a time per game, so a double click plays one quarter.
-- **Sessions, not accounts.** `src/proxy.ts` gives each visitor a random session id (a UUID in an httpOnly,
-  SameSite=Lax cookie, Secure over HTTPS, kept a year) on the first request, and puts it on that request too.
-  Every page and server action reads it (`server/session.ts`) and passes it to the game service as the owner; it
-  never comes from an action's arguments, and a test checks that every action touching a game reads it. The store
-  keys every save by owner and id, so another session's game id is simply not found. Session and game ids must be
-  strict UUIDs (`isUuid`), which also keeps them safe as folder and file names. A session keeps at most
-  `VERIDIA_MAX_GAMES` games (default 10), checked and created under a per-session lock so parallel starts cannot
-  overshoot; full, the home page says so and Start is disabled. Unreadable saves are listed as damaged, so they
-  count and can be deleted. Clearing the cookie loses the games (there is nothing to sign back in to). Saves from
-  before sessions, loose in the top folder, belong to nobody: they are not listed, and the home page counts them.
-- **Disk.** New sessions cost nothing, so the per-session cap alone does not bound disk use. The server also keeps
-  at most `VERIDIA_MAX_TOTAL_GAMES` (default 5000, `ServerFullError`), and `sweep` removes sessions with no save in
-  `VERIDIA_SESSION_DAYS` (default 180). The sweep runs at most hourly, when a game is created, and recounts the
-  total, which creations and deletions keep up to date in between.
-- **Hosting.** One long-running Node server (`npm run build && npm start`) with a persistent disk for
-  `VERIDIA_SAVE_DIR`: a VPS, or a container host with a mounted volume. Not serverless (Vercel and the like): the
-  parsed-game cache and per-game locks live in the process, and the file store needs a disk that outlives a request.
-  Put it behind HTTPS (the session cookie is then Secure) and a request rate limit at the proxy or host. The proxy
-  reads HTTPS from `x-forwarded-proto`, which is only trustworthy when the front proxy overwrites it;
-  `VERIDIA_SECURE_COOKIE=1` forces Secure.
-- **Saves.** One folder per session and one file per game: the metadata (party, turn, date, seed) as a JSON line, then `serializeGame`'s
-  JSON, written to a temporary file and renamed into place, so the list and the game never disagree. Saving is
-  compare-and-set on the turn (`save(meta, json, expectedTurn)`, `StaleSaveError`). The file store checks and
-  then renames, which is atomic only within one process; a database store must do both in one statement.
-- **Cache (one process).** The last few parsed games are cached on `globalThis` (which survives dev reloads),
-  since parsing and checking a late save costs more than a quarter. A cached game is used only while the store
-  holds the same turn (a cheap read of the metadata line). Cached games are shared between requests and never
-  changed; outside production they are deep-frozen so a stray write throws. Locks are per process too, so
-  several instances need a store with an atomic compare-and-set.
+- **It all runs in the browser.** The site is static (`output: "export"` in next.config.ts): two pages, the home
+  page and `/game/?id=<game>&view=<screen>&…`, which serves every game. The engine, the presentation layer and
+  the game service (`src/browser/games.ts`) run in the visitor's browser; a quarter takes about 0.1 s of engine
+  time, so no worker is needed. `src/app/client.ts` is the components' way in: thin async wrappers named as the
+  server actions were, returning view data and presentation text. Screens still take the game from the frame
+  (`GameScreen`) and draw from presentation; nothing else reads the state. Input is still checked as if it came
+  from outside, since the queue lives in localStorage: a queue must parse with `ActionSchema` or is refused
+  whole, and `processTurn` checks ownership and validity as for any player. Other parties' private valuations are
+  in the browser's memory now; the screens still show only the viewer's reading (`readAssessment`), which is a
+  rule of the interface, not a secret.
+- **Saves.** In IndexedDB (`IdbStore`, database "veridia": a "meta" store for the list and a "games" store for
+  `serializeGame`'s JSON, keyed by a UUID made with `crypto.randomUUID`). Each browser has its own games; there are
+  no accounts, and clearing the site's data loses them (games.ts asks for persistent storage, which browsers may
+  grant). Saving is compare-and-set on the turn (`save(meta, json, expectedTurn)`, `StaleSaveError`) in one
+  readwrite transaction, which IndexedDB runs one at a time, so a quarter played in a second tab is never
+  overwritten. `advanceGame` also takes the turn the page showed and runs one quarter at a time per game, so a
+  double click plays one quarter. `MemoryStore` serves the tests (`useStore`) and browsers without IndexedDB.
+- **The game in play.** games.ts keeps the last game parsed and uses it only while the store holds the same turn
+  (a cheap read of its metadata). A saved quarter is announced (`onGameSaved`) and the frame redraws with it.
+  Games handed out are shared and never changed; outside production they are deep-frozen so a stray write throws.
+- **Hosting.** GitHub Pages, at no cost: `.github/workflows/pages.yml` builds after CI passes on main, with
+  `PAGES_BASE_PATH` from `actions/configure-pages` (the site lives under the repository's name), and publishes
+  `out/`. Links go through `next/link` and the router, which add the base path. `npm start` serves `out/` the way
+  Pages does (scripts/serve.mjs). A test checks that the front end uses nothing that needs a server.
 - **Framework-free layers, checked twice.** `tsconfig.engine.json` type-checks src/simulation and
   src/presentation with ES2022 only (no DOM or Node types; `structuredClone` is the one host global, declared in
   types/engine-globals.d.ts), and the purity test bans framework, Node and browser globals there.
@@ -893,7 +884,7 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   stated demands. Never `assessTerms`' value or reservation, never `counterProposal` (it reads the true
   assessment), and partner satisfaction only as a mood word. `describePrediction` no longer prints a party's
   valuation.
-- **Negotiation** (`src/server/negotiation.ts`, `negotiateAction`): `open` starts from the catalogue's own
+- **Negotiation** (`src/browser/negotiation.ts`, `negotiateAction`): `open` starts from the catalogue's own
   proposal or the agreement in force, `draft` calls `draftTerms`, `assess` returns `negotiationView`, and
   `concede` applies the party's stated demand with `applyDemand`. Terms from the browser must parse as a
   `proposeGovernment`/`renegotiate` action in the player's name; `validateTerms` flags anything out of bounds,
@@ -1090,8 +1081,8 @@ A second audit (10 seeds × autopilot and passive, 2,000 quarters, `checkInvaria
 - **History.** Charts read `history[].indicators` (national figures), `nationalSupport`, `groupResponses` and
   `partyFinances`. Turn records hold no per-state or per-tax history, so state budgets show the latest quarter
   only; recording more would change the save format.
-- **Screens.** `src/app/game/[id]/page.tsx` is the frame (rail, dispatch bar); each screen is a server component
-  in `screens/`, built from `ui.tsx` (panels, ledgers, financial tables, bars, badges, timelines, empty states)
+- **Screens.** `src/app/game/GameScreen.tsx` is the frame (rail, dispatch bar); each screen is a component
+  in `screens/`, rendered in the browser and built from `ui.tsx` (panels, ledgers, financial tables, bars, badges, timelines, empty states)
   and `Chart.tsx`, the one other client component: an SVG line chart with a crosshair tooltip (mouse, touch and
   arrow keys), end labels, a legend and a table of the figures. Party colours are fixed by party id.
   `?view=actions&category=…` opens Act at a category, so screens link to their moves.
@@ -1132,13 +1123,12 @@ A second audit (10 seeds × autopilot and passive, 2,000 quarters, `checkInvaria
 7. **Coalition talks converge.** Formation pressure and a widening partner search
    let grand coalitions or tolerated minorities form against a dominant but
    isolated party, instead of repeated snap elections.
-8. **The engine runs on the server.** The web interface (Next.js, `src/app`) keeps
-   the game state on the server and sends the browser only view data and text;
-   a late game is ~5 MB, and the engine and its config stay out of the bundle.
-   Saves go through a `SaveStore` (`src/server/store.ts`); the file store is for
-   local play, and a Supabase store can implement the same interface (the save is
-   a JSON string, which fits a `jsonb` column). Supabase and Playwright aren't
-   installed yet.
+8. **The engine runs in the browser.** The web interface (Next.js, `src/app`) is a
+   static site on GitHub Pages, free to host: the engine plays each quarter in the
+   visitor's browser and saves go to IndexedDB (`src/browser/store.ts`). An earlier
+   version kept games on a Node server with per-browser sessions; it needed a paid
+   host with a disk, so it was dropped. A server store could come back behind the
+   same `SaveStore` interface.
 9. **Individual MPs aren't tracked.** Legislatures store seats per party. Votes are
    counted per party, with faction rebels. Each party has a pool of notable
    politicians who fill leadership, cabinet and shadow posts. Their competence and

@@ -17,7 +17,7 @@ npm run dev                               # web interface at http://localhost:30
 npm test                                  # engine, parliament and determinism tests
 npm run typecheck
 npm run lint                              # oxlint (TypeScript 7 has no JS API, so no typescript-eslint)
-npm run build && npm start                # the same, production build
+npm run build && npm start                # the static site in out/, served at http://localhost:3000
 ```
 
 ## The web interface
@@ -85,29 +85,21 @@ your moves.
   scoreboard, your record (time in each role, governments, elections and laws) and how the parties have changed
   (splits, breakaways and mergers, which are rare).
 
-Games are saved after every quarter in `saves/web/<session>/` (set `VERIDIA_SAVE_DIR` to put them elsewhere).
-There are no accounts: each browser gets its own session (a cookie), sees only its own games and keeps up to
-`VERIDIA_MAX_GAMES` (default 10). Clearing the site's cookies loses that browser's games, and a browser's games
-are removed once none has been saved for `VERIDIA_SESSION_DAYS` (default 180). A save that cannot be read is
-listed as "Damaged save" so it can be deleted.
+The whole game runs in your browser, and games are saved there (IndexedDB) after every quarter. There are no
+accounts and no server: each browser keeps its own games, and clearing the site's data loses them. Games saved
+by an earlier, server-hosted version are not carried over.
 
-Games saved before saves were kept per browser sit loose in `saves/web/` and are not listed (the home page says
-how many). To bring one back, find your session id (the `veridia_session` cookie, in the browser's developer
-tools), then move the file into that session's folder: `mv saves/web/<game>.json saves/web/<session>/`.
+### Hosting it (free, on GitHub Pages)
 
-### Hosting it
+The site is static (`next build` writes plain files to `out/`), so GitHub Pages serves it at no cost.
+`.github/workflows/pages.yml` publishes it after CI passes on `main`. To set it up once:
 
-Run one Node server with a persistent disk: `npm ci && npm run build && npm start` (port 3000, or `-p`), with
-`VERIDIA_SAVE_DIR` on a volume that survives restarts and deploys. A VPS or a container host with a mounted volume
-works; a serverless host such as Vercel does not (games are cached and locked in the server process, and saved to
-disk). Serve it over HTTPS and add a rate limit at your proxy or host.
+1. Make the repository public (Pages on a free account serves public repositories).
+2. In the repository's **Settings > Pages > Build and deployment**, set **Source** to **GitHub Actions**.
+3. Merge to `main`, or run **Deploy to GitHub Pages** from the Actions tab. The game appears at
+   `https://<user>.github.io/<repository>/`.
 
-- **Disk:** besides the per-browser limit, the server keeps at most `VERIDIA_MAX_TOTAL_GAMES` games (default
-  5000) and removes browsers' games after `VERIDIA_SESSION_DAYS` without a save (default 180). A visitor can
-  always clear the cookie for a fresh session, so the server-wide limit and a rate limit are what bound disk use.
-- **Secure cookie:** the session cookie is marked Secure when the request is HTTPS or carries
-  `x-forwarded-proto: https`. Trust that header only if your proxy sets it (overwriting what clients send); if TLS
-  ends at a proxy that does not send it, set `VERIDIA_SECURE_COOKIE=1` to mark the cookie Secure always.
+To try a Pages build locally: `PAGES_BASE_PATH=/Game npm run build && PAGES_BASE_PATH=/Game npm start`.
 
 Moves chosen on any screen (a whip on the order paper, a question from the opposition bench, a coalition
 proposal) join one queue for the quarter; the button at the top shows how many are queued and whether the
@@ -236,6 +228,6 @@ the country.
 
 - `src/simulation/`: standalone engine, no UI, database or network dependencies. Import from `src/simulation/index.ts`.
 - `src/presentation/`: plain-language text and view rows for the web interface.
-- `src/app/`: the Next.js web interface. `src/server/`: its server-side access to the engine and saves.
+- `src/app/`: the Next.js web interface. `src/browser/`: its access to the engine and to the saves in the browser.
 - `tests/`: Vitest suites.
 - `docs/ARCHITECTURE.md`: design, turn pipeline, parliamentary rules, equations and decisions.
