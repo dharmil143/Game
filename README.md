@@ -85,8 +85,16 @@ your moves.
   scoreboard, your record (time in each role, governments, elections and laws) and how the parties have changed
   (splits, breakaways and mergers, which are rare).
 
-Games are saved after every quarter in `saves/web/` (set `VERIDIA_SAVE_DIR` to put them elsewhere).
-The web interface is for local play: there are no accounts yet, so don't host it for others.
+Games are saved after every quarter in `saves/web/<session>/` (set `VERIDIA_SAVE_DIR` to put them elsewhere).
+There are no accounts: each browser gets its own session (a cookie), sees only its own games and keeps up to
+`VERIDIA_MAX_GAMES` (default 10). Clearing the site's cookies loses that browser's games.
+
+### Hosting it
+
+Run one Node server with a persistent disk: `npm ci && npm run build && npm start` (port 3000, or `-p`), with
+`VERIDIA_SAVE_DIR` on a volume that survives restarts and deploys. A VPS or a container host with a mounted volume
+works; a serverless host such as Vercel does not (games are cached and locked in the server process, and saved to
+disk). Serve it over HTTPS and add a rate limit at your proxy or host.
 Moves chosen on any screen (a whip on the order paper, a question from the opposition bench, a coalition
 proposal) join one queue for the quarter; the button at the top shows how many are queued and whether the
 engine will reject any. Readings of other parties are your judgment, not certainties: the game never shows a

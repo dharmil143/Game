@@ -1,14 +1,19 @@
 import Link from "next/link";
 import { deleteGameAction, newGameAction } from "./actions";
-import { listGames, playableParties } from "../server/games";
+import { listGames, maxGames, playableParties } from "../server/games";
+import { currentSession } from "../server/session";
 import { FOUNDING_AREAS, STRATEGY_LABELS, FOUNDING_STRATEGY_IDS, GOVERNING_GUIDE, GOVERNING_GUIDE_INTRO } from "../presentation/index";
 import { getScenario } from "../simulation/index";
 import { FoundingWizard } from "./FoundingWizard";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
-  const [games, parties] = [await listGames(), playableParties()];
+export default async function Home({ searchParams }: { searchParams: Promise<{ full?: string }> }) {
+  const session = await currentSession();
+  const [games, parties] = [session ? await listGames(session) : [], playableParties()];
+  const max = maxGames();
+  const full = games.length >= max;
+  const turnedAway = (await searchParams).full === "1" && full;
   return (
     <main className="page">
       <header className="title-hero grained">
@@ -36,7 +41,7 @@ export default async function Home() {
                   Seed
                   <input name="seed" defaultValue="veridia" maxLength={64} />
                 </label>
-                <button type="submit" className="brass">Start</button>
+                <button type="submit" className="brass" disabled={full}>Start</button>
               </form>
               <p className="note">
                 The same seed and the same decisions always give the same history; a different seed gives a different world.
@@ -45,6 +50,9 @@ export default async function Home() {
 
             <section className="continue">
               <h2>Saved games</h2>
+              {!session && <p className="error">Your browser is not keeping this site&apos;s cookie, so games cannot be kept. Allow cookies for this site and reload.</p>}
+              {turnedAway && <p className="error">You already have {max} saved {max === 1 ? "game" : "games"}, the most one browser can keep. Delete one to start another.</p>}
+              <p className="note">Kept on this server for this browser only ({games.length} of {max}). Clearing this site&apos;s cookies loses them.</p>
               {games.length === 0 ? (
                 <p className="muted">No saved games yet.</p>
               ) : (

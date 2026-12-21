@@ -11,6 +11,10 @@
  *
  * Cached games are shared between requests and must never be changed: the engine reads its input and returns a
  * new state. Outside production every cached game is deep-frozen, so a stray write throws in development and tests.
+ *
+ * OWNERS. Every function takes `owner`, the visitor's session id (session.ts; never from the browser's input), and
+ * reaches only that session's games: another session's game id is "no such game". A session may keep at most
+ * `maxGames()` games at once (VERIDIA_MAX_GAMES, default 10), so one visitor cannot fill the disk.
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -46,10 +50,13 @@ function deepFreeze(value: unknown): void {
   for (const v of Object.values(value)) deepFreeze(v);
 }
 
-function remember(id: string, game: GameState): void {
+/** Cache and lock key: a game is only ever found under its owner. */
+const keyOf = (owner: string, id: string) => `${owner}/${id}`;
+
+function remember(key: string, game: GameState): void {
   if (process.env.NODE_ENV !== "production") deepFreeze(game);
-  cache.delete(id);
-  cache.set(id, game);
+  cache.delete(key);
+  cache.set(key, game);
   while (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
 }
 
@@ -59,12 +66,33 @@ function metaOf(id: string, game: GameState): SaveMeta {
 }
 
 /** Save the game if the stored one is still at `expectedTurn` (null: a new game); throws StaleSaveError otherwise. */
-async function persist(id: string, game: GameState, expectedTurn: number | null): Promise<void> {
-  await store.save(metaOf(id, game), serializeGame(game), expectedTurn);
-  remember(id, game);
+async function persist(owner: string, id: string, game: GameState, expectedTurn: number | null): Promise<void> {
+  await store.save(owner, metaOf(id, game), serializeGame(game), expectedTurn);
+  remember(keyOf(owner, id), game);
 }
 
-export const listGames = (): Promise<SaveMeta[]> => store.list();
+/** The session's games, newest first; none without a valid session. */
+export const listGames = (owner: string): Promise<SaveMeta[]> => (isSaveId(owner) ? store.list(owner) : Promise.resolve([]));
+
+/** Most games one session may keep at once. */
+export function maxGames(): number {
+  const n = Number(process.env.VERIDIA_MAX_GAMES);
+  return Number.isInteger(n) && n > 0 ? n : 10;
+}
+
+export class TooManyGamesError extends Error {
+  constructor(readonly max: number) {
+    super(`You already have ${max} saved ${max === 1 ? "game" : "games"}, the most one browser can keep. Delete one to start another.`);
+    this.name = "TooManyGamesError";
+  }
+}
+
+/** Refuse a new game when the session already keeps the most it may. */
+async function roomFor(owner: string): Promise<void> {
+  if (!isSaveId(owner)) throw new Error("No session.");
+  const max = maxGames();
+  if ((await store.list(owner)).length >= max) throw new TooManyGamesError(max);
+}
 
 export interface PlayableParty {
   id: string;
@@ -85,19 +113,21 @@ export function playableParties(): readonly PlayableParty[] {
   return playable;
 }
 
-export async function createGame(seed: string, partyId: string): Promise<string> {
+export async function createGame(owner: string, seed: string, partyId: string): Promise<string> {
   if (!playableParties().some((p) => p.id === partyId)) throw new Error(`Unknown party: ${partyId}`);
+  await roomFor(owner);
   const id = randomUUID();
-  await persist(id, initializeWorld({ seed: seed.trim() || "veridia", player: { kind: "existing", partyId } }), null);
+  await persist(owner, id, initializeWorld({ seed: seed.trim() || "veridia", player: { kind: "existing", partyId } }), null);
   return id;
 }
 
 /** A new game as a party the player founds. The input is untrusted: it must parse with the engine's NewPartySchema. */
-export async function createFoundedGame(seed: string, raw: unknown): Promise<string> {
+export async function createFoundedGame(owner: string, seed: string, raw: unknown): Promise<string> {
   const parsed = NewPartySchema.safeParse(raw);
   if (!parsed.success) throw new Error("The new party's details are not valid.");
+  await roomFor(owner);
   const id = randomUUID();
-  await persist(id, initializeWorld({ seed: seed.trim() || "veridia", player: { kind: "new", party: parsed.data } }), null);
+  await persist(owner, id, initializeWorld({ seed: seed.trim() || "veridia", player: { kind: "new", party: parsed.data } }), null);
   return id;
 }
 
@@ -105,28 +135,29 @@ export async function createFoundedGame(seed: string, raw: unknown): Promise<str
  * The game, or null if there is no such save. A damaged save throws the engine's SaveError. A cached game is used
  * only while the store still holds the same turn (a cheap metadata read), so another process's quarter is seen.
  */
-export async function loadGame(id: string): Promise<GameState | null> {
-  if (!isSaveId(id)) return null;
-  const cached = cache.get(id);
+export async function loadGame(owner: string, id: string): Promise<GameState | null> {
+  if (!isSaveId(owner) || !isSaveId(id)) return null;
+  const key = keyOf(owner, id);
+  const cached = cache.get(key);
   if (cached) {
-    const head = await store.head(id);
+    const head = await store.head(owner, id);
     if (head?.turn === cached.turn) {
-      remember(id, cached);
+      remember(key, cached);
       return cached;
     }
-    cache.delete(id);
+    cache.delete(key);
   }
-  const json = await store.load(id);
+  const json = await store.load(owner, id);
   if (json === null) return null;
   const game = deserializeGame(json);
-  remember(id, game);
+  remember(key, game);
   return game;
 }
 
-export async function deleteGame(id: string): Promise<void> {
-  if (!isSaveId(id)) return;
-  cache.delete(id);
-  await store.remove(id);
+export async function deleteGame(owner: string, id: string): Promise<void> {
+  if (!isSaveId(owner) || !isSaveId(id)) return;
+  cache.delete(keyOf(owner, id));
+  await store.remove(owner, id);
 }
 
 /**
@@ -135,23 +166,24 @@ export async function deleteGame(id: string): Promise<void> {
  * ownership and validates each one, and records any it rejects. Refused if the game has moved on since the page
  * was drawn (checked here, and again by the store's compare-and-set), so a double click cannot play two quarters.
  */
-export async function advanceGame(id: string, expectedTurn: number, actions: readonly unknown[]): Promise<GameState> {
+export async function advanceGame(owner: string, id: string, expectedTurn: number, actions: readonly unknown[]): Promise<GameState> {
   const parsed = ActionSchema.array().safeParse(actions);
   if (!parsed.success) throw new Error("The queue holds an action the engine does not recognise.");
   const run = async (): Promise<GameState> => {
-    const game = await loadGame(id);
+    const game = await loadGame(owner, id);
     if (!game) throw new Error("No such game.");
     if (game.turn !== expectedTurn) throw new Error(`This game is already at turn ${game.turn}.`);
     const next = processTurn(game, parsed.data).state;
-    await persist(id, next, expectedTurn);
+    await persist(owner, id, next, expectedTurn);
     return next;
   };
-  const previous = locks.get(id) ?? Promise.resolve();
+  const key = keyOf(owner, id);
+  const previous = locks.get(key) ?? Promise.resolve();
   const current = previous.catch(() => undefined).then(run);
-  locks.set(id, current);
+  locks.set(key, current);
   try {
     return await current;
   } finally {
-    if (locks.get(id) === current) locks.delete(id);
+    if (locks.get(key) === current) locks.delete(key);
   }
 }

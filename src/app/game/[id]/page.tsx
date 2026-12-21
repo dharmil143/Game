@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { SaveError, type GameState } from "../../../simulation/index";
 import { coalitionPlaces, coalitionView, crisesView, date, formationView, goalsView, orderPaper, playerView } from "../../../presentation/index";
 import { loadGame } from "../../../server/games";
+import { currentSession } from "../../../server/session";
 import { movesView } from "../../../server/views";
 import { ActionsPanel } from "./ActionsPanel";
 import { QueueBadge, QueueProvider } from "./QueueContext";
@@ -47,7 +48,8 @@ export default async function GamePage({ params, searchParams }: { params: Promi
 
   let game: GameState | null;
   try {
-    game = await loadGame(id);
+    const session = await currentSession();
+    game = session ? await loadGame(session, id) : null;
   } catch (e) {
     return (
       <main className="page">

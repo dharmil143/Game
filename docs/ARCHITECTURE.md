@@ -838,9 +838,19 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   must be server-made UUIDs, a queue must parse with `ActionSchema` or is refused whole, and `processTurn`
   then checks ownership and validity as for any player. `advanceGame` takes the turn the page showed and
   refuses a stale one, and runs one quarter at a time per game, so a double click plays one quarter.
-- **Local play only, for now.** There are no accounts: any visitor can list, play and delete any game. Before
-  hosting, saves need an owner (a Supabase user id) checked by every server action.
-- **Saves.** One file per game: the metadata (party, turn, date, seed) as a JSON line, then `serializeGame`'s
+- **Sessions, not accounts.** `src/proxy.ts` gives each visitor a random session id (a UUID in an httpOnly,
+  SameSite=Lax cookie, Secure over HTTPS, kept a year) on the first request, and puts it on that request too.
+  Every page and server action reads it (`server/session.ts`) and passes it to the game service as the owner; it
+  never comes from an action's arguments, and a test checks that every action touching a game reads it. The store
+  keys every save by owner and id, so another session's game id is simply not found. A session keeps at most
+  `VERIDIA_MAX_GAMES` games (default 10); full, the home page says so and Start is disabled. Clearing the cookie
+  loses the games (there is nothing to sign back in to). Saves from before sessions, loose in the top folder,
+  belong to nobody and are ignored.
+- **Hosting.** One long-running Node server (`npm run build && npm start`) with a persistent disk for
+  `VERIDIA_SAVE_DIR`: a VPS, or a container host with a mounted volume. Not serverless (Vercel and the like): the
+  parsed-game cache and per-game locks live in the process, and the file store needs a disk that outlives a request.
+  Put it behind HTTPS (the session cookie is then Secure) and a request rate limit at the proxy or host.
+- **Saves.** One folder per session and one file per game: the metadata (party, turn, date, seed) as a JSON line, then `serializeGame`'s
   JSON, written to a temporary file and renamed into place, so the list and the game never disagree. Saving is
   compare-and-set on the turn (`save(meta, json, expectedTurn)`, `StaleSaveError`). The file store checks and
   then renames, which is atomic only within one process; a database store must do both in one statement.

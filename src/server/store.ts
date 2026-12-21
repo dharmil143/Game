@@ -1,7 +1,8 @@
 /**
  * Where saved games live. A save is the engine's own JSON (`serializeGame`) plus a little metadata for the list
- * of games. `FileStore` keeps them under saves/web (gitignored) for local play; a Supabase store can implement
- * the same interface later (the JSON fits a `jsonb` column), and nothing else needs to change.
+ * of games. Every save belongs to one session (sessionId.ts): each method takes the owner, and a game is only
+ * ever found under the session that started it. `FileStore` keeps them under saves/web (gitignored), one folder
+ * per session; a database store can implement the same interface (owner and id as the key, the JSON in a column).
  *
  * Saving is compare-and-set on the turn: `save(meta, json, expectedTurn)` writes only if the stored game is still
  * at `expectedTurn` (null: only if there is none), and throws StaleSaveError otherwise. That is what makes "one
@@ -24,15 +25,16 @@ export interface SaveMeta {
   savedAt: string;
 }
 
+/** Every method is scoped to `owner`, the session that started the game: another session's id finds nothing. */
 export interface SaveStore {
-  list(): Promise<SaveMeta[]>;
-  /** The save's metadata alone (cheap), or null if there is none. */
-  head(id: string): Promise<SaveMeta | null>;
-  /** The save's game JSON, or null if there is none. */
-  load(id: string): Promise<string | null>;
+  list(owner: string): Promise<SaveMeta[]>;
+  /** The save's metadata alone (cheap), or null if this owner has none with that id. */
+  head(owner: string, id: string): Promise<SaveMeta | null>;
+  /** The save's game JSON, or null if this owner has none with that id. */
+  load(owner: string, id: string): Promise<string | null>;
   /** Write the save if the stored one is at `expectedTurn` (null: if there is none); else throw StaleSaveError. */
-  save(meta: SaveMeta, json: string, expectedTurn: number | null): Promise<void>;
-  remove(id: string): Promise<void>;
+  save(owner: string, meta: SaveMeta, json: string, expectedTurn: number | null): Promise<void>;
+  remove(owner: string, id: string): Promise<void>;
 }
 
 export class StaleSaveError extends Error {
@@ -58,16 +60,22 @@ function parseMeta(line: string): SaveMeta | null {
 }
 
 /**
- * One file per game, `<id>.json`: the metadata as one JSON line, a newline, then the game. Compact JSON has no raw
+ * One folder per session and one file per game, `<owner>/<id>.json` (saves from before sessions, loose in the
+ * top folder, belong to nobody and are never listed or loaded): the metadata as one JSON line, a newline, then the game. Compact JSON has no raw
  * newlines, so the first newline ends the metadata. The file is written whole to a temporary name and renamed into
  * place, so the listing and the game can never disagree.
  */
 export class FileStore implements SaveStore {
   constructor(private readonly dir: string) {}
 
-  private path(id: string): string {
+  private folder(owner: string): string {
+    if (!isSaveId(owner)) throw new Error("Not a session id");
+    return join(this.dir, owner);
+  }
+
+  private path(owner: string, id: string): string {
     if (!isSaveId(id)) throw new Error(`Not a save id: ${id}`);
-    return join(this.dir, `${id}.json`);
+    return join(this.folder(owner), `${id}.json`);
   }
 
   private async readHead(path: string): Promise<SaveMeta | null> {
@@ -88,25 +96,26 @@ export class FileStore implements SaveStore {
     }
   }
 
-  async list(): Promise<SaveMeta[]> {
+  async list(owner: string): Promise<SaveMeta[]> {
+    const folder = this.folder(owner);
     let files: string[];
     try {
-      files = await readdir(this.dir);
+      files = await readdir(folder);
     } catch {
       return [];
     }
-    const metas = await Promise.all(files.filter((f) => isSaveId(f.replace(/\.json$/, "")) && f.endsWith(".json")).map((f) => this.readHead(join(this.dir, f))));
+    const metas = await Promise.all(files.filter((f) => isSaveId(f.replace(/\.json$/, "")) && f.endsWith(".json")).map((f) => this.readHead(join(folder, f))));
     return metas.filter((m): m is SaveMeta => m !== null).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   }
 
-  head(id: string): Promise<SaveMeta | null> {
-    return this.readHead(this.path(id));
+  head(owner: string, id: string): Promise<SaveMeta | null> {
+    return this.readHead(this.path(owner, id));
   }
 
-  async load(id: string): Promise<string | null> {
+  async load(owner: string, id: string): Promise<string | null> {
     let text: string;
     try {
-      text = await readFile(this.path(id), "utf8");
+      text = await readFile(this.path(owner, id), "utf8");
     } catch {
       return null;
     }
@@ -114,16 +123,16 @@ export class FileStore implements SaveStore {
     return end < 0 ? text : text.slice(end + 1);
   }
 
-  async save(meta: SaveMeta, json: string, expectedTurn: number | null): Promise<void> {
-    const path = this.path(meta.id);
+  async save(owner: string, meta: SaveMeta, json: string, expectedTurn: number | null): Promise<void> {
+    const path = this.path(owner, meta.id);
     const stored = await this.readHead(path);
     if ((stored?.turn ?? null) !== expectedTurn) throw new StaleSaveError(meta.id, stored?.turn ?? null);
-    await mkdir(this.dir, { recursive: true });
+    await mkdir(this.folder(owner), { recursive: true });
     await writeFile(`${path}.tmp`, `${JSON.stringify(meta)}\n${json}`);
     await rename(`${path}.tmp`, path);
   }
 
-  async remove(id: string): Promise<void> {
-    await rm(this.path(id), { force: true });
+  async remove(owner: string, id: string): Promise<void> {
+    await rm(this.path(owner, id), { force: true });
   }
 }
