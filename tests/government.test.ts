@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  advisersAnswer,
   assessTerms,
   bestProposal,
+  deserializeGame,
+  serializeGame,
+  type AgreementTerms,
   checkInvariants,
   confidenceSeats,
   draftTerms,
@@ -10,6 +14,8 @@ import {
   type GameState,
 } from "../src/simulation/index.js";
 import { newGame, openFederalFormation, setFederalSeats } from "./helpers.js";
+
+const clone = (g: GameState): GameState => deserializeGame(serializeGame(g));
 
 /** Advance until the federal government is active again (at most `limit` quarters). */
 function formFederal(game: GameState, actions: (g: GameState) => Parameters<typeof processTurn>[1] = () => [], autopilot = true, limit = 4) {
@@ -177,20 +183,32 @@ describe("the player in coalition talks", () => {
     expect(r.state.federal.government?.partyIds ?? []).not.toContain("lib");
   });
 
-  it("does not let a silent player stall the talks", () => {
-    // The player never answers: CU stops courting LIB, and talks move on.
+  it("answers for a silent player as its advisers would (assessTerms), so the talks are not stalled", () => {
     const { state } = talks();
-    let g = state;
-    const events = [];
-    for (let i = 0; i < 4 && g.federal.government?.status !== "active"; i++) {
-      const r = processTurn(g, []);
-      g = r.state;
-      events.push(...r.record.events.filter((e) => "jurisdictionId" in e && e.jurisdictionId === "federal"));
+    const offer = state.federal.formation!.pendingOffers[0]!;
+    const verdict = advisersAnswer(state, offer.agreement as AgreementTerms, "lib");
+    expect(verdict.accepts).toBe(assessTerms(state, offer.agreement as AgreementTerms, "lib").accepts);
+    const r = processTurn(state, []);
+    if (verdict.accepts) {
+      expect(r.record.events).toContainEqual(expect.objectContaining({ kind: "investitureVote", agreementId: offer.agreement.id }));
+    } else {
+      const declined = r.record.events.find((e) => e.kind === "offerDeclined" && e.partyId === "lib");
+      expect(declined && "reason" in declined && declined.reason).toMatch(/^did not respond, and its advisers turned the terms down/);
     }
-    expect(events).toContainEqual(expect.objectContaining({ kind: "offerDeclined", partyId: "lib", reason: "did not respond" }));
-    expect(events.filter((e) => e.kind === "offerMade" && e.formateurId === "cu")).toHaveLength(0);
-    expect(g.federal.government?.status === "active" || events.some((e) => e.kind === "snapElectionCalled")).toBe(true);
-    expect(g.federal.government?.partyIds ?? []).not.toContain("lib");
+  });
+
+  it("follows the advisers both ways: a silent player declines terms its advisers reject", () => {
+    const { state } = talks();
+    const g = clone(state);
+    const offer = g.federal.formation!.pendingOffers[0]!;
+    // Leave the player a single post: valid terms, but its advisers turn them down.
+    const terms = offer.agreement as AgreementTerms;
+    const posts = Object.keys(terms.portfolios) as Array<keyof typeof terms.portfolios>;
+    posts.forEach((k, i) => { terms.portfolios[k] = i === posts.length - 1 ? "lib" : terms.formateurId; });
+    expect(advisersAnswer(g, terms, "lib").accepts).toBe(false);
+    const r = processTurn(g, []);
+    expect(r.record.events).toContainEqual(expect.objectContaining({ kind: "offerDeclined", partyId: "lib" }));
+    expect(r.state.federal.government?.partyIds ?? []).not.toContain("lib");
   });
 
   it("rejects answers to offers made to someone else", () => {

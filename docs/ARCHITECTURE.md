@@ -178,7 +178,8 @@ After an election or a fall the outgoing government is caretaker. Each quarter
 any party may propose a government. Proposals are ranked by the formateur's
 seats, so the largest party gets the first chance but is not guaranteed the
 government. Every partner must accept: NPCs answer with `assessTerms`, and a
-human answers next quarter. Then comes the investiture: yes > no is enough, so a
+human answers next quarter (left unanswered, its advisers answer with `assessTerms`: a passive player had made
+talks fail into 15–55 snap elections a century, against 2–11 on autopilot). Then comes the investiture: yes > no is enough, so a
 minority government can take office if others abstain. MPs judge a proposed government by everyone in it (their
 seat-weighted relations with its governing parties, and its seat-weighted centre), not by its head party alone, so a
 small, inoffensive party fronting a large party's government gains nothing at investiture; and a party much larger than
@@ -1021,7 +1022,7 @@ each fixed with a measured change (8 seeds × 100 quarters after, `PARAMS` comme
   of its seven objectives were closed and it ended on 10–14 (Footnote). A minor party now has an outsider's route:
   *policy win* also counts an act on its first priority passed with its votes, and *swing vote* (on the winning side
   of a federal bill vote decided by fewer votes than it cast) replaces *steady hands*, which needed a seat in
-  government through a recession. The Contender floor moved from 25 to 20: a passive player still scores 0–5.
+  government through a recession. The Contender floor moved from 25 to 22: a passive player scores 0–20 (20 when it drifts to largest party), a Footnote.
 - **The economy never went wrong.** Debt stayed at 51–69% of GDP and the rating at AA or A in every run, because
   the world cycle is mild (sd ≈ 0.9 pp) and reaches Veridia only through exports. A global crash
   (`world.crashChance`, `crashShock`, its own random stream) and financial contagion past `contagionFloor` now give
@@ -1033,6 +1034,22 @@ each fixed with a measured change (8 seeds × 100 quarters after, `PARAMS` comme
   (in a state the merged party governs where either did). Splits or mergers now happen in about seven of eight
   centuries.
 - **Crises** were checked and left alone: 16–25 of the 70–110 a century are federal, the rest state-level.
+
+A second audit (10 seeds × autopilot and passive, 2,000 quarters, `checkInvariants` every quarter: no violations) led to:
+
+- **Winning office, not keeping it.** The SDP scored 78–100 in every run, mostly from objectives it met by holding
+  the government it led at the start (state power at quarter 7, a full term by 17). Take power, a full term, sound
+  finances and state power now count only governments the party won from another party during the campaign (a run
+  of its governments counts from the one that took over: `wonGovernments` in goals/goals.ts). One rule for every
+  party; the SDP now scores 41–100 (mean 80, was 92), the others are unchanged.
+- **Advisers answer for a silent player** in coalition talks (`advisersAnswer` = `assessTerms`, formation.ts), shown
+  on the Coalition screen before the deadline. Snap elections with a passive player fell from 15–55 to 2–31 a
+  century. The trade-off: a passive party now joins governments its advisers accept, so it can score (5–50).
+- **The Contender floor is 22**: a party that drifts to largest without a move scores 20 (largest + some legacy).
+- **The sovereign debt crisis** can start at confidence 50 (a junk rating), not 40, at 15% a quarter rising to 90%;
+  confidence stays above 50 in most centuries, so it remains rare.
+- **A state challenge is forecast as approval** (`challengeApprovalEffects`, used by the turn and `predictAction`),
+  not as "impact", which reads as pressure on the government and had the opposite sign for this move.
 
 ### Gameplay clarity (Phase 8)
 

@@ -13,7 +13,9 @@
  *     against the previous-quarter snapshot; a human party's answer is
  *     awaited for one quarter, and lower-ranked proposals wait with it.
  *     Every partner that refuses is recorded (an offerDeclined event each; opinion/challengers.ts reads them).
- *     A human party that declines (or does not answer) is recorded as having
+ *     A human party that does not answer is answered for by its advisers: `assessTerms`, the rule an NPC (and the
+ *     party on autopilot) uses, so a player who misses a round of talks does not stall them into a snap election.
+ *     A human party that declines (or whose advisers decline for it) is recorded as having
  *     rebuffed that formateur, which then does not court it again in the same
  *     talks. (NPC refusals need no record: NPCs predict them exactly.) Each formation round also lowers every party's
  *     reservation value (formation pressure, see negotiation.ts) and widens
@@ -226,7 +228,11 @@ function partnerVerdict(ctx: TurnContext, c: Candidate, answers: ReadonlyMap<str
     if (ctx.humanPartyIds.has(p)) {
       if (c.awaiting?.includes(p)) {
         const answer = answers.get(`${p}|${c.offerId}`);
-        if (answer !== true) refusals.push({ partyId: p, reason: answer === false ? "declined the offer" : "did not respond" });
+        if (answer === false) refusals.push({ partyId: p, reason: "declined the offer" });
+        else if (answer === undefined) {
+          const a = advisersAnswer(ctx.prev, c.terms, p);
+          if (!a.accepts) refusals.push({ partyId: p, reason: `did not respond, and its advisers turned the terms down: ${a.reason}` });
+        }
       } else awaiting.push(p);
       continue;
     }
@@ -235,6 +241,15 @@ function partnerVerdict(ctx: TurnContext, c: Candidate, answers: ReadonlyMap<str
   }
   if (refusals.length) return { status: "declined", refusals };
   return awaiting.length ? { status: "awaiting", partyIds: awaiting } : { status: "accepted" };
+}
+
+/**
+ * The answer a party's advisers give for it when it leaves an offer unanswered: its own `assessTerms` verdict, as an
+ * NPC (or the party on autopilot) would answer. Shown to that party only, before the deadline.
+ */
+export function advisersAnswer(game: GameState, terms: AgreementTerms, partyId: PartyId): { accepts: boolean; reason: string } {
+  const a = assessTerms(game, terms, partyId);
+  return { accepts: a.accepts, reason: a.reasons[0] ?? "the terms are not good enough" };
 }
 
 function rebuffedBy(formation: { rebuffs: Array<{ formateurId: PartyId; partyId: PartyId }> }, formateurId: PartyId, partyId: PartyId): boolean {

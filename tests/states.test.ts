@@ -4,8 +4,11 @@ import {
   answerProblem,
   assessTerms,
   budgetOf,
+  challengeApprovalEffects,
   challengeImpact,
   challengeProblem,
+  PARAMS,
+  predictAction,
   checkInvariants,
   deserializeGame,
   draftTerms,
@@ -325,6 +328,31 @@ describe("federal-state relations", () => {
     fine.states[state.id]!.budget.accounts.deficit = 0;
     fine.states[state.id]!.budget.accounts.transfers = fine.federal.budget.accounts.transfers;
     expect(challengeImpact(fine, lead, state.id, null)).toBeLessThan(0);
+  });
+
+  it("forecasts a challenge as approval: up for the challenging state government, down for the federation", () => {
+    const g = newGame();
+    const state = statesOf(g).find((s) => s.government && !g.federal.government!.partyIds.includes(s.government.leadPartyId))!;
+    const lead = state.government!.leadPartyId;
+    const weak = structuredClone(g);
+    weak.federal.approval = 25;
+    weak.states[state.id]!.budget.accounts.deficit = weak.states[state.id]!.economy.gdp * 0.04 / 4;
+    const action: Action = { type: "challengeFederal", partyId: lead, stateId: state.id, policyId: null };
+    const effects = predictAction(weak, action).effects;
+    expect(effects.map((e) => e.measure)).toEqual(["approval", "approval"]); // never "impact", which reads as pressure on the government
+    const expected = challengeApprovalEffects(weak, lead, state.id, null);
+    expect(effects.find((e) => e.target === state.id)!.value).toBeCloseTo(expected.state);
+    expect(effects.find((e) => e.target === "federal")!.value).toBeCloseTo(expected.federal);
+    expect(expected.state).toBeCloseTo(PARAMS.states.challengeApproval * challengeImpact(weak, lead, state.id, null));
+    expect(expected.state).toBeGreaterThan(0);
+    expect(expected.federal).toBeLessThan(0);
+    // Without a case the state government pays and the federation loses nothing, so only one line is shown.
+    const fine = structuredClone(g);
+    fine.states[state.id]!.budget.accounts.deficit = 0;
+    fine.states[state.id]!.budget.accounts.transfers = fine.federal.budget.accounts.transfers;
+    const backfire = predictAction(fine, action).effects;
+    expect(backfire).toHaveLength(1);
+    expect(backfire[0]!.value).toBeLessThan(0);
   });
 
   it("refuses a challenge to a federal policy that expires in the quarter it would be decided", () => {

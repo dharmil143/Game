@@ -25,7 +25,7 @@ export {
   assessTerms, assessAll, applyDemand, counterProposal, disproportion, readAssessment, startNegotiation, responses, acceptCounter, endNegotiation,
   type Assessment, type Demand, type NegotiationSession, type Reading,
 } from "./modules/coalition/negotiation.js";
-export { bestProposal, investitureVote, investitureThreshold, toleranceStance, confidenceSeats } from "./modules/coalition/formation.js";
+export { advisersAnswer, bestProposal, investitureVote, investitureThreshold, toleranceStance, confidenceSeats } from "./modules/coalition/formation.js";
 export { responsibleMinister, billStance, billMerit, createBill, createBudgetBill, createRepealBill, amendedBill, packageEffects, packageStance, packageDirection } from "./modules/parliament/bills.js";
 export { supplyStance } from "./modules/parliament/legislation.js";
 export { conductVote, rebelsIn } from "./modules/parliament/voting.js";
@@ -55,7 +55,7 @@ export { transferShares } from "./modules/federal-state/transfers.js";
 export {
   PROGRAMME_AREAS, answerProblem, commitment, findProgramme, isRunningProgramme, programmeGrants, programmeStance, proposeProblem,
 } from "./modules/federal-state/programmes.js";
-export { challengeImpact, challengeProblem, grievance, relationsBase } from "./modules/federal-state/relations.js";
+export { challengeApprovalEffects, challengeImpact, challengeProblem, grievance, relationsBase } from "./modules/federal-state/relations.js";
 export { intergovernmentalDecisions } from "./modules/federal-state/npc.js";
 export { fundsInState, organizationFactor, statePriorities } from "./modules/parties/branches.js";
 export { stateReputation, partyReach } from "./modules/parties/organization.js";

@@ -67,7 +67,7 @@ export function LineChart({ title, series, unit, digits = 1, height = 190, zero 
   const H = height;
   const x = (i: number) => PAD.left + (i / (n - 1)) * (W - PAD.left - PAD.right);
   const y = (v: number) => PAD.top + (1 - (v - lo) / (hi - lo || 1)) * (H - PAD.top - PAD.bottom);
-  const colour = (s: ChartSeries) => (s.slot ? `var(--s${s.slot})` : "var(--chamber)");
+  const colour = (s: ChartSeries) => (s.slot ? `var(--s${s.slot})` : "var(--color-accent)");
 
   // End labels, nudged apart so they don't collide (only when there are few enough series to read).
   const labelled = series.length <= 4 || series.some((s) => s.yours);

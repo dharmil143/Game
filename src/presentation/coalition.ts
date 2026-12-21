@@ -22,6 +22,7 @@ import {
   portfolioCount,
   portfoliosFor,
   readAssessment,
+  advisersAnswer,
   validateTerms,
   levelOf,
   type AgreementTerms,
@@ -271,8 +272,12 @@ export interface FormationView {
   /** Talks end in a snap election after this many failed rounds (unless an election is due soon). */
   roundsBeforeElection: number;
   caretaker: string | null;
-  offers: Array<{ id: string; from: string; awaitingYou: boolean; awaiting: string[]; terms: TermsView; made: string }>;
+  /** `ifUnanswered`: what your advisers answer for you if you let the offer lapse (your own party's verdict only). */
+  offers: Array<{ id: string; from: string; awaitingYou: boolean; awaiting: string[]; terms: TermsView; made: string; ifUnanswered: string | null }>;
 }
+
+const unansweredText = (g: GameState, a: { accepts: boolean; reason: string }) =>
+  a.accepts ? "If you don't answer this quarter, your advisers will accept it for you." : `If you don't answer this quarter, your advisers will decline it for you. Their reason: ${readableReason(g, a.reason)}.`;
 
 export function formationView(g: GameState, j: JurisdictionId): FormationView | null {
   const f = formationOf(g, j);
@@ -288,6 +293,7 @@ export function formationView(g: GameState, j: JurisdictionId): FormationView | 
     offers: f.pendingOffers.map((o) => ({
       id: o.agreement.id, from: short(g, o.agreement.formateurId), awaitingYou: o.awaiting.includes(g.playerPartyId),
       awaiting: o.awaiting.map((p) => short(g, p)), terms: termsView(g, o.agreement), made: date(g, o.madeTurn),
+      ifUnanswered: o.awaiting.includes(g.playerPartyId) ? unansweredText(g, advisersAnswer(g, o.agreement, g.playerPartyId)) : null,
     })),
   };
 }

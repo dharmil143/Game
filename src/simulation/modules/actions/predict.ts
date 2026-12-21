@@ -42,7 +42,7 @@ import { investitureVote } from "../coalition/formation.js";
 import { proportionalChanges, fiscalImpact } from "../economy/fiscal.js";
 import { crisisMoveImpact, findCrisis, responseProblem, responseSpending } from "../events/crises.js";
 import { draftProgramme, programmeStance } from "../federal-state/programmes.js";
-import { challengeImpact } from "../federal-state/relations.js";
+import { challengeApprovalEffects } from "../federal-state/relations.js";
 import { actImpact, actOf, agreementVerdicts, ratificationVote, draftAgreement } from "../international/diplomacy.js";
 import { courtOutcome } from "../interests/interests.js";
 import { campaignFit, campaignReach, campaignShift, priorityApproval } from "../opinion/update.js";
@@ -81,7 +81,7 @@ export type EffectMeasure =
   | "spending" // a government's spending, pp of its GDP (target: jurisdiction id)
   | "budgetBalance" // annual change in a government's balance, $ (negative: worse; target: jurisdiction id)
   | "delivery" // share of an act's effect its government can deliver (0..1)
-  | "impact" // an opposition or crisis move's impact (positive: it lands on the government)
+  | "impact" // an opposition, question or crisis move's impact (positive: it lands on the government; never a state challenge)
   | "factionMood" // a faction's satisfaction, points (target: faction id)
   | "discipline" // share of MPs who follow the whip
   | "standing" // standing with an organised interest, points (target: interest id)
@@ -332,8 +332,13 @@ function predictParts(game: GameState, a: Action): Parts {
       const stance = programmeStance(game, config, p, a.stateId, a.partyId);
       return { ...NONE, certainty: "estimate", verdicts: [{ id: a.stateId, kind: "state", accepts: stance > 0, value: round(stance), needed: 0, reasons: [] }] };
     }
-    case "challengeFederal":
-      return { ...NONE, certainty: "estimate", effects: [effect("impact", a.stateId, challengeImpact(game, a.partyId, a.stateId, a.policyId), "index", "now")] };
+    case "challengeFederal": {
+      // Approval, not "impact": a positive impact helps the challenging state government, the opposite of an opposition move's.
+      const e = challengeApprovalEffects(game, a.partyId, a.stateId, a.policyId);
+      const effects = [effect("approval", a.stateId, e.state, "points", "now")];
+      if (e.federal < 0) effects.push(effect("approval", FEDERAL, e.federal, "points", "now")); // a challenge without a case costs the federation nothing
+      return { ...NONE, certainty: "estimate", effects };
+    }
 
     // --- Foreign affairs -------------------------------------------------------------------------------------
     case "proposeAgreement": {

@@ -19,7 +19,7 @@ export function Legacy({ game }: ScreenProps) {
 
       <div className="cols">
         <Panel title="Your score" yours lede={g.campaignOver ? "The campaign is over: this is the final record." : `${g.quartersLeft} quarters of the ${g.campaignYears}-year campaign remain.`}>
-          <p style={{ fontFamily: "var(--serif)", fontSize: "2.4rem", fontWeight: 600, margin: "0.2rem 0", lineHeight: 1 }}>
+          <p style={{ fontFamily: "var(--font-display)", fontSize: "2.4rem", fontWeight: 600, margin: "0.2rem 0", lineHeight: 1 }}>
             {g.score} <span style={{ fontSize: "1rem", fontWeight: 400 }} className="muted">of 100</span>
           </p>
           <p><Badge tone="brass">{g.rating}</Badge>{next && <span className="small muted"> {next.from - g.score} points to {next.name}</span>}</p>
