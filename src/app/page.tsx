@@ -1,14 +1,22 @@
 import Link from "next/link";
 import { deleteGameAction, newGameAction } from "./actions";
-import { listGames, playableParties } from "../server/games";
+import { listGames, maxGames, orphanedSaves, playableParties, sessionDays } from "../server/games";
+import { currentSession } from "../server/session";
 import { FOUNDING_AREAS, STRATEGY_LABELS, FOUNDING_STRATEGY_IDS, GOVERNING_GUIDE, GOVERNING_GUIDE_INTRO } from "../presentation/index";
 import { getScenario } from "../simulation/index";
 import { FoundingWizard } from "./FoundingWizard";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
-  const [games, parties] = [await listGames(), playableParties()];
+export default async function Home({ searchParams }: { searchParams: Promise<{ full?: string }> }) {
+  const session = await currentSession();
+  const [games, parties] = [session ? await listGames(session) : [], playableParties()];
+  const max = maxGames();
+  const full = games.length >= max;
+  const { full: refused } = await searchParams;
+  const turnedAway = refused === "1" && full;
+  const serverFull = refused === "server";
+  const orphans = await orphanedSaves();
   return (
     <main className="page">
       <header className="title-hero grained">
@@ -36,7 +44,7 @@ export default async function Home() {
                   Seed
                   <input name="seed" defaultValue="veridia" maxLength={64} />
                 </label>
-                <button type="submit" className="brass">Start</button>
+                <button type="submit" className="brass" disabled={full}>Start</button>
               </form>
               <p className="note">
                 The same seed and the same decisions always give the same history; a different seed gives a different world.
@@ -45,6 +53,19 @@ export default async function Home() {
 
             <section className="continue">
               <h2>Saved games</h2>
+              {!session && <p className="error">Your browser is not keeping this site&apos;s cookie, so games cannot be kept. Allow cookies for this site and reload.</p>}
+              {turnedAway && <p className="error">You already have {max} saved {max === 1 ? "game" : "games"}, the most one browser can keep. Delete one to start another.</p>}
+              {serverFull && <p className="error">The server is keeping as many games as it can right now. Try again later.</p>}
+              <p className="note">
+                Kept on this server for this browser only ({games.length} of {max}). Clearing this site&apos;s cookies loses them, and games
+                not saved for {sessionDays()} days are removed.
+              </p>
+              {orphans > 0 && (
+                <p className="note">
+                  {orphans} {orphans === 1 ? "game" : "games"} saved before games were kept per browser {orphans === 1 ? "is" : "are"} still
+                  on this server but not listed here. The README explains how to bring one back.
+                </p>
+              )}
               {games.length === 0 ? (
                 <p className="muted">No saved games yet.</p>
               ) : (
@@ -52,12 +73,21 @@ export default async function Home() {
                   {games.map((g) => (
                     <li key={g.id}>
                       <div>
-                        <Link className="save-name" href={`/game/${g.id}`}>{g.partyName}</Link>
-                        <dl className="save-facts">
-                          <div><dt>Date</dt><dd>{g.date}</dd></div>
-                          <div><dt>Turn</dt><dd>{g.turn}</dd></div>
-                          <div><dt>Seed</dt><dd>“{g.seed}”</dd></div>
-                        </dl>
+                        {g.damaged ? (
+                          <>
+                            <span className="save-name">{g.partyName}</span>
+                            <p className="muted small">This save cannot be read. It still counts toward the {max}; delete it to free the space.</p>
+                          </>
+                        ) : (
+                          <>
+                            <Link className="save-name" href={`/game/${g.id}`}>{g.partyName}</Link>
+                            <dl className="save-facts">
+                              <div><dt>Date</dt><dd>{g.date}</dd></div>
+                              <div><dt>Turn</dt><dd>{g.turn}</dd></div>
+                              <div><dt>Seed</dt><dd>“{g.seed}”</dd></div>
+                            </dl>
+                          </>
+                        )}
                       </div>
                       <form action={deleteGameAction}>
                         <input type="hidden" name="id" value={g.id} />
