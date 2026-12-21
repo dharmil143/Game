@@ -510,7 +510,7 @@ details > .stack-sm { margin: var(--space-sm) 0 var(--space-xs); }
 .stage-toggle button:hover { background: var(--color-paper-3); color: var(--color-ink); }
 .stage-toggle button[aria-pressed="true"] { background: var(--color-paper-3); color: var(--color-accent); font-weight: 600; }
 .map-mode { position: absolute; top: 0; right: 0; z-index: var(--z-raised); }
-.map3d { position: relative; height: min(640px, 66dvh); border-radius: var(--radius-control); overflow: hidden; touch-action: none; }
+.map3d { position: relative; height: min(640px, 66dvh); border-radius: var(--radius-control); overflow: hidden; touch-action: pan-y; }
 .map3d-labels { position: absolute; inset: 0; pointer-events: none; }
 .map3d-label { position: absolute; top: 0; left: 0; display: grid; justify-items: center; gap: 1px; white-space: nowrap; text-align: center; user-select: none; text-shadow: 0 1px 3px var(--color-well), 0 0 8px var(--color-well); }
 .map3d-label .state-name { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-sm); color: var(--color-ink); }
@@ -519,7 +519,7 @@ details > .stack-sm { margin: var(--space-sm) 0 var(--space-xs); }
 
 /* The chamber in 3D (three/ChamberStage, three/ChamberScene). */
 .stage-bar { display: flex; justify-content: flex-end; margin-bottom: var(--space-sm); }
-.chamber3d { position: relative; height: clamp(320px, 46dvh, 480px); margin-bottom: var(--space-md); border-radius: var(--radius-control); overflow: hidden; background: var(--color-well); touch-action: none; }
+.chamber3d { position: relative; height: clamp(320px, 46dvh, 480px); margin-bottom: var(--space-md); border-radius: var(--radius-control); overflow: hidden; background: var(--color-well); touch-action: pan-y; }
 .chamber3d-caption { position: absolute; left: var(--space-sm); bottom: var(--space-sm); margin: 0; padding: var(--space-2xs) var(--space-sm); max-width: calc(100% - 2 * var(--space-sm)); background: color-mix(in oklab, var(--color-well) 82%, transparent); border-radius: var(--radius-control); color: var(--color-ink-2); pointer-events: none; }
 .chamber3d-caption strong { color: var(--color-ink); }
 
@@ -527,3 +527,7 @@ details > .stack-sm { margin: var(--space-sm) 0 var(--space-xs); }
 .division-chamber { margin-top: var(--space-md); }
 .division-chamber .stage-bar { justify-content: space-between; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
 .division-chamber .stage-bar .stage-toggle { margin-left: auto; }
+
+/* The 3D map's state links, for keyboards and screen readers: hidden until one has focus, then a strip under the map. */
+.map3d-keys:not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.map3d-keys ul { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-sm); margin: var(--space-sm) 0 0; padding: 0; list-style: none; font-size: var(--text-sm); }

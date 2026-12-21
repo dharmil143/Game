@@ -34,7 +34,7 @@ export function MapStage({ map, relief, hrefs, selected, title, children }: {
               <MapScene map={map} relief={relief} hrefs={hrefs} selected={selected} />
             </div>
           </Suspense>
-          <nav className="visually-hidden" aria-label={STAGE_WORDS.map.states}>
+          <nav className="map3d-keys" aria-label={STAGE_WORDS.map.states}>
             <ul>{map.states.map((s) => <li key={s.id}><Link href={hrefs[s.id]!}>{s.name}: {s.caption}</Link></li>)}</ul>
           </nav>
         </>

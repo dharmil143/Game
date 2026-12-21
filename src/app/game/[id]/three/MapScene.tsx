@@ -17,6 +17,7 @@ import * as THREE from "three";
 import type { Map3DState, Map3DView, MapState, MapView } from "../../../../presentation/index";
 import { fillOf } from "../VeridiaMap";
 import { prefersReducedMotion, resolveColour } from "./colours";
+import { LetPageScroll, Lighting } from "./lighting";
 
 type Palette = Record<"well" | "sea" | "shore" | "ink" | "accent" | "warn" | "no", string>;
 /** Each state's height as drawn this frame, shared by the slabs (which write it) and the labels (which read it). */
@@ -167,26 +168,6 @@ function Sea({ coast, colours }: { coast: Map3DView["coast"]; colours: Palette }
   );
 }
 
-function Lights() {
-  return (
-    <>
-      <hemisphereLight args={["#f4f1ea", "#0b1a16", 1.1]} />
-      <directionalLight
-        position={[-4, 9, 5]}
-        intensity={1.5}
-        color="#fff3de"
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-7}
-        shadow-camera-right={7}
-        shadow-camera-top={6}
-        shadow-camera-bottom={-6}
-        shadow-bias={-0.0005}
-      />
-    </>
-  );
-}
-
 /** The background and fog, from the tokens. */
 function Backdrop({ colour }: { colour: string }) {
   const { scene, invalidate } = useThree();
@@ -246,13 +227,14 @@ export default function MapScene({ map, relief, hrefs, selected }: { map: MapVie
     <>
       <Canvas
         frameloop="demand"
+        flat
         shadows="percentage"
         dpr={[1, 2]}
         camera={{ position: [0, 8, 7.4], fov: 36, near: 0.1, far: 80 }}
         onPointerMissed={() => hover(null)}
       >
         <Backdrop colour={colours.well} />
-        <Lights />
+        <Lighting reach={Math.hypot(relief.width, relief.depth) / 2} />
         <Sea coast={relief.coast} colours={colours} />
         {relief.states.map((s) => (
           <StateSlab
@@ -271,6 +253,7 @@ export default function MapScene({ map, relief, hrefs, selected }: { map: MapVie
         ))}
         <LabelTracker relief={relief} heights={heights} labels={labels} />
         <OrbitControls makeDefault enablePan={false} minPolarAngle={0.2} maxPolarAngle={1.15} minAzimuthAngle={-0.9} maxAzimuthAngle={0.9} enableDamping />
+        <LetPageScroll />
         <FitCamera relief={relief} />
       </Canvas>
       <div className="map3d-labels" aria-hidden>
