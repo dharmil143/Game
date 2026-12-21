@@ -803,7 +803,14 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   when WebGL is missing or the player picks Flat (remembered per browser). Token colours are resolved in the
   browser (`three/colours.ts`), since three.js cannot read `color-mix()`. Labels are plain elements laid over the
   canvas and moved each frame, not drei's `<Html>` (a React root per label, which failed to fill and to unmount).
-  Frames are drawn on demand; reduced motion snaps layer changes. Plan for the chamber: `docs/plans/3d.md`.
+  Frames are drawn on demand; reduced motion snaps layer changes. Plan: `docs/plans/3d.md`.
+- **The chamber in 3D** (`presentation/chamber3d.ts`, drawn by `three/ChamberScene.tsx` on the Parliament
+  screen). `chamber3dView(chamberView)` seats one member per seat on a horseshoe facing the Speaker: the
+  government side in chamberView's order from the Speaker's right, vacancies on the curve, then the opposition
+  smallest first, so the largest opposition party faces the lead party. It reads only the chamber's blocks, so
+  splits and mergers need nothing special. Benches and members are two instanced meshes; pointing at either names
+  the party. The seat strip stays under the scene in both modes, since it carries the majority line. Both 3D
+  stages share `three/stage.tsx` (WebGL check, the 3D / flat switch, remembered per browser).
 - **Server actions are the only way in** (`src/app/actions.ts`), and treat their input as untrusted: save ids
   must be server-made UUIDs, a queue must parse with `ActionSchema` or is refused whole, and `processTurn`
   then checks ownership and validity as for any player. `advanceGame` takes the turn the page showed and

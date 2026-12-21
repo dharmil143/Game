@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { billRows, chamberOrder, chamberView, orderPaper, type BusinessItem, type ChamberView } from "../../../../presentation/index";
+import { billRows, chamber3dView, chamberOrder, chamberView, orderPaper, type BusinessItem, type ChamberView } from "../../../../presentation/index";
+import { ChamberStage } from "../three/ChamberStage";
 import type { WhipTarget } from "../../../../simulation/index";
 import type { OptionView } from "../../../../server/views";
 import { WhipChoice } from "../Moves";
@@ -86,8 +87,10 @@ export function Parliament({ game, gameId, options, place }: MoveScreenProps & {
         aside={<span className="muted">{c.totalSeats} seats</span>}
         lede={c.formation ? <><Badge tone="warn">Coalition talks</Badge> Round {c.formation.round}, since {c.formation.since}; {c.formation.offers} {c.formation.offers === 1 ? "offer" : "offers"} on the table. <Link href={href(`coalition&place=${j}`)}>Go to the talks</Link></> : undefined}
       >
-        <SeatStrip blocks={c.blocks} total={c.totalSeats} majority={c.majority} label={`Seats in the ${c.title}`} />
-        <p className="note">Government side first, underlined in dark; opposition parties are paler. The brass line marks a majority.</p>
+        <ChamberStage chamber={c} view={chamber3dView(c)}>
+          <SeatStrip blocks={c.blocks} total={c.totalSeats} majority={c.majority} label={`Seats in the ${c.title}`} />
+          <p className="note">Government side first, underlined in dark; opposition parties are paler. The brass line marks a majority.</p>
+        </ChamberStage>
         <div className="table-wrap">
           <table>
             <caption className="sr-only">Seats by party</caption>
