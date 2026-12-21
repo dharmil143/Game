@@ -796,6 +796,14 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   single point, as the neighbour lists require. Borders are roughened from a hash of their id, never at random.
   `mapView(game, layer)` fills the states for one layer (who governs, your vote, unemployment, crises) and gives
   each state's facts from `stateRows`; the engine never reads the shapes.
+- **The map in relief** (`presentation/map3d.ts`, drawn by `three/MapScene.tsx` with three.js through
+  @react-three/fiber). `map3dView(mapView)` gives the same outlines centred and scaled to scene units, and a height
+  per state from its fill (`reliefOf`: a scale layer raises a state as far as it colours it). `MapStage` shows the
+  server-rendered SVG first, loads the scene lazily (three.js ships only to the Map screen), and keeps the SVG
+  when WebGL is missing or the player picks Flat (remembered per browser). Token colours are resolved in the
+  browser (`three/colours.ts`), since three.js cannot read `color-mix()`. Labels are plain elements laid over the
+  canvas and moved each frame, not drei's `<Html>` (a React root per label, which failed to fill and to unmount).
+  Frames are drawn on demand; reduced motion snaps layer changes. Plan for the chamber: `docs/plans/3d.md`.
 - **Server actions are the only way in** (`src/app/actions.ts`), and treat their input as untrusted: save ids
   must be server-made UUIDs, a queue must parse with `ActionSchema` or is refused whole, and `processTurn`
   then checks ownership and validity as for any player. `advanceGame` takes the turn the page showed and

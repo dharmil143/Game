@@ -8,7 +8,7 @@ import Link from "next/link";
 import type { MapFill, MapView } from "../../../presentation/index";
 
 /** A fill as CSS, through the tokens: party slots toned toward the ground, scales mixed from the ground up. */
-function fillOf(f: MapFill): string {
+export function fillOf(f: MapFill): string {
   if (f.kind === "party") return `color-mix(in oklab, var(--s${f.slot}) 72%, var(--color-paper))`;
   if (f.kind === "scale") {
     const share = Math.round(8 + f.value * 78);
