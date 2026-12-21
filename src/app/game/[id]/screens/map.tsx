@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { MAP_LAYERS, isMapLayer, map3dView, mapView } from "../../../../presentation/index";
+import { MAP_LAYERS, isMapLayer, map3dView, mapView, terrainFacts } from "../../../../presentation/index";
 import { Badge, Ledger, ScreenHead } from "../ui";
 import { MapLegend, VeridiaMap } from "../VeridiaMap";
 import { MapStage } from "../three/MapStage";
@@ -26,7 +26,7 @@ export function MapScreen({ game, gameId, layer, place }: ScreenProps & { layer?
 
       <div className="map-layout">
         <section className="panel map-panel" aria-label="Map">
-          <MapStage map={map} relief={map3dView(map)} hrefs={Object.fromEntries(map.states.map((s) => [s.id, select(s.id)]))} selected={chosen?.id ?? null} title={title}>
+          <MapStage map={map} relief={map3dView(map)} facts={terrainFacts(game)} hrefs={Object.fromEntries(map.states.map((s) => [s.id, select(s.id)]))} selected={chosen?.id ?? null} title={title}>
             <VeridiaMap map={map} title={title} selected={chosen?.id} hrefFor={select} />
           </MapStage>
           <MapLegend legend={map.legend} />

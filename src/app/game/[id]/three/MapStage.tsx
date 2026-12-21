@@ -6,15 +6,17 @@
  */
 import { Suspense, lazy, type ReactNode } from "react";
 import Link from "next/link";
-import type { Map3DView, MapView } from "../../../../presentation/index";
+import type { Map3DView, MapView, TerrainFacts } from "../../../../presentation/index";
 import { STAGE_WORDS } from "../../../../presentation/stage3d";
 import { StageToggle, useStageMode } from "./stage";
 
 const MapScene = lazy(() => import("./MapScene"));
 
-export function MapStage({ map, relief, hrefs, selected, title, children }: {
+export function MapStage({ map, relief, facts, hrefs, selected, title, children }: {
   map: MapView;
   relief: Map3DView;
+  /** What the land is built from (terrainFacts): built here in the browser, not sent whole. */
+  facts: TerrainFacts;
   /** Where selecting each state leads. */
   hrefs: Record<string, string>;
   selected: string | null;
@@ -31,7 +33,7 @@ export function MapStage({ map, relief, hrefs, selected, title, children }: {
         <>
           <Suspense fallback={children}>
             <div className="map3d" role="img" aria-label={title}>
-              <MapScene map={map} relief={relief} hrefs={hrefs} selected={selected} />
+              <MapScene map={map} relief={relief} facts={facts} hrefs={hrefs} selected={selected} />
             </div>
           </Suspense>
           <nav className="map3d-keys" aria-label={STAGE_WORDS.map.states}>

@@ -1,34 +1,33 @@
 /**
- * The map of Veridia in relief, as plain numbers for a 3D front end: each state's outline on the ground plane and
- * how high it stands, with the coast and the label points, all in scene units.
+ * The 3D map's data for one layer, as plain numbers: each state's outline on the ground plane (for borders and for
+ * finding the state under the pointer) and, on a scale layer, how tall a pillar stands at its capital. The land
+ * itself is built by terrain.ts from `terrainFacts`, in the browser.
  *
  * Ground coordinates are the 2D drawing's, centred and scaled: x = (svgX − 500) · UNIT runs east, z = (svgY − 380)
- * · UNIT runs south, so north is away from a camera placed to the south. Heights are read from the layer's fill:
+ * · UNIT runs south, so north is away from a camera placed to the south. A pillar stands
  *
- *   relief(fill) = BASE                          no data (no government, no branch, no crisis)
- *                = PARTY                         a party's colour (who governs: every governed state the same)
- *                = BASE + (TOP − BASE) · value   a scale (your vote, unemployment, the worst crisis)
+ *   PILLAR.base + (PILLAR.top − PILLAR.base) · value     on a scale layer (your vote, unemployment, a crisis)
  *
- * so on a scale layer height and colour say the same thing. Derived from mapView; nothing is stored, and the
- * shapes are the same every time.
+ * and not at all on "who governs" or where a state has no reading, so height and the tint say the same thing.
+ * Derived from mapView; nothing is stored.
  */
-import { mapCoastline, mapLabelPoints, mapOutlines, type MapFill, type MapPoint, type MapView } from "./map.js";
+import { statesOf, type GameState } from "../simulation/index.js";
+import { mapCoastline, mapOutlines, type MapFill, type MapPoint, type MapView } from "./map.js";
+import type { TerrainFacts } from "./terrain.js";
 
 /** Scene units per unit of the 2D drawing: the country is 10 units wide. */
 export const MAP3D_UNIT = 0.01;
 const CENTRE: MapPoint = [500, 380];
 
-/** Heights in scene units. */
-export const RELIEF = { base: 0.06, party: 0.18, top: 0.5 } as const;
+/** Pillar heights in scene units. */
+export const PILLAR = { base: 0.04, top: 0.7 } as const;
 
 export interface Map3DState {
   id: string;
   /** The outline on the ground plane, [x, z], open (the last point is not repeated). */
   outline: Array<readonly [number, number]>;
-  /** Where the name and capital marker stand, [x, z]. */
-  label: readonly [number, number];
-  /** Height of the state's top in scene units. */
-  height: number;
+  /** Height of the pillar at the capital in scene units, or null for none. */
+  pillar: number | null;
 }
 
 export interface Map3DView {
@@ -45,17 +44,26 @@ const ground = ([x, y]: MapPoint): readonly [number, number] =>
 
 const open = (pts: MapPoint[]) => (pts.length > 1 && pts[0]![0] === pts.at(-1)![0] && pts[0]![1] === pts.at(-1)![1] ? pts.slice(0, -1) : pts);
 
-/** How high a state stands for its fill. */
-export function reliefOf(fill: MapFill): number {
-  if (fill.kind === "party") return RELIEF.party;
-  if (fill.kind === "scale") return RELIEF.base + (RELIEF.top - RELIEF.base) * Math.min(1, Math.max(0, fill.value));
-  return RELIEF.base;
+/** How tall a state's pillar stands for its fill: only scale layers have pillars. */
+export function pillarOf(fill: MapFill): number | null {
+  return fill.kind === "scale" ? PILLAR.base + (PILLAR.top - PILLAR.base) * Math.min(1, Math.max(0, fill.value)) : null;
 }
 
-/** The relief for one layer of the map. */
+/** What the land is built from this quarter: each state's farming and technology shares and its population. */
+export function terrainFacts(g: GameState): TerrainFacts {
+  return {
+    states: statesOf(g).map((s) => ({
+      id: s.id,
+      agriculture: s.economy.sectors.agriculture?.share ?? 0,
+      technology: s.economy.sectors.technology?.share ?? 0,
+      population: s.economy.population,
+    })),
+  };
+}
+
+/** The 3D map for one layer. */
 export function map3dView(map: MapView): Map3DView {
   const outlines = mapOutlines();
-  const labels = mapLabelPoints();
   return {
     width: 1000 * MAP3D_UNIT,
     depth: 760 * MAP3D_UNIT,
@@ -63,8 +71,7 @@ export function map3dView(map: MapView): Map3DView {
     states: map.states.map((s) => ({
       id: s.id,
       outline: open(outlines[s.id]!).map(ground),
-      label: ground(labels[s.id]!),
-      height: reliefOf(s.fill),
+      pillar: pillarOf(s.fill),
     })),
   };
 }

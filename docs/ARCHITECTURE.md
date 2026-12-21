@@ -796,14 +796,21 @@ to it, quarterly funds and its own crisis. Organised interests are not demograph
   single point, as the neighbour lists require. Borders are roughened from a hash of their id, never at random.
   `mapView(game, layer)` fills the states for one layer (who governs, your vote, unemployment, crises) and gives
   each state's facts from `stateRows`; the engine never reads the shapes.
-- **The map in relief** (`presentation/map3d.ts`, drawn by `three/MapScene.tsx` with three.js through
-  @react-three/fiber). `map3dView(mapView)` gives the same outlines centred and scaled to scene units, and a height
-  per state from its fill (`reliefOf`: a scale layer raises a state as far as it colours it). `MapStage` shows the
-  server-rendered SVG first, loads the scene lazily (three.js ships only to the Map screen), and keeps the SVG
-  when WebGL is missing or the player picks Flat (remembered per browser). Token colours are resolved in the
-  browser (`three/colours.ts`), since three.js cannot read `color-mix()`. Labels are plain elements laid over the
-  canvas and moved each frame, not drei's `<Html>` (a React root per label, which failed to fill and to unmount).
-  Frames are drawn on demand; reduced motion snaps layer changes. Plan: `docs/plans/3d.md`.
+- **The map as a landscape** (`presentation/map3d.ts` and `presentation/terrain.ts`, drawn by
+  `three/MapScene.tsx` with three.js through @react-three/fiber). `buildTerrain(terrainFacts(game))` makes the
+  land: a heightfield with biomes, a river, lakes, forests, farmland and the capitals with their ports. The
+  geography (ranges, the river's course, lakes, town sites) is placed by hand like the map's borders. What grows on
+  it follows the live economy: farmland with agriculture's share, forest thinned by technology, towns sized by
+  population, towers by technology. All of it comes from hashes of position, never random, and a feature appears
+  under a threshold, so a larger share only adds. The land is built in the browser from a few numbers per state
+  (the server sends the facts, not the terrain; about 80 ms), which is why the map's pure geometry lives in
+  `mapShapes.ts` with no engine imports. Layers move off height: each tints the states as the flat map fills them,
+  and scale layers stand a pillar beside each capital as tall as the reading (`pillarOf`). Land colours are tokens
+  (`--terrain-*`). `MapStage` shows the server-rendered SVG first, loads the scene lazily, and keeps the SVG when
+  WebGL is missing or the player picks Flat (remembered per browser). Token colours are resolved in the browser
+  (`three/colours.ts`), since three.js cannot read `color-mix()`. Labels are plain elements laid over the canvas and
+  moved each frame, not drei's `<Html>` (a React root per label, which failed to fill and to unmount). Frames are
+  drawn on demand; reduced motion snaps layer changes. Plans: `docs/plans/3d.md`, `docs/plans/terrain.md`.
 - **The chamber in 3D** (`presentation/chamber3d.ts`, drawn by `three/ChamberScene.tsx` on the Parliament
   screen). `chamber3dView(chamberView)` seats one member per seat on a horseshoe facing the Speaker: the
   government side in chamberView's order from the Speaker's right, vacancies on the curve, then the opposition
