@@ -1,26 +1,55 @@
 # Republic of Veridia
 
-A turn-based political strategy and governance simulation. You lead a political
-party in a fictional federal parliamentary democracy. You don't control the
-country. One turn is one quarter.
+**[Play it in your browser →](https://dharmil143.github.io/Game/)**
 
-Milestones 1 to 7: the simulation engine, parliamentary and coalition gameplay,
-an economy with sectors, budgets, public services and delayed policy
-consequences, crises and news, federalism and state politics, party internals,
-international relations with a simulated world, and a web interface (Next.js).
+A turn-based political strategy game. You lead a party in a fictional federal parliamentary democracy: eight
+states, a 200-seat federal parliament, coalitions, budgets, crises and elections, over a 25-year campaign. You
+don't control the country. You win votes, build coalitions and pass laws, and the economy, the voters and every
+other party respond on their own. One turn is one quarter.
 
-## Run it
+No sign-up and no install: the whole game runs in your browser and saves there.
 
-```bash
-npm install
-npm run dev                               # web interface at http://localhost:3000
-npm test                                  # engine, parliament and determinism tests
-npm run typecheck
-npm run lint                              # oxlint (TypeScript 7 has no JS API, so no typescript-eslint)
-npm run build && npm start                # the static site in out/, served at http://localhost:3000
-```
+![The briefing: where your party stands in every legislature, and what needs your attention](docs/images/briefing.jpg)
 
-## The web interface
+| | |
+|---|---|
+| ![The 3D map of Veridia's eight states, tinted by who governs each](docs/images/map.jpg) | ![The federal parliament in 3D, one member per seat](docs/images/chamber.jpg) |
+| ![The national economy with charts of every quarter](docs/images/economy.jpg) | |
+
+## What makes it interesting
+
+- **No scripted story.** Crises emerge from the state of the economy, public services and politics, plus each
+  state's exposure to floods, droughts and storms. Policies take effect after a delay, so today's law is felt a
+  year from now.
+- **Every party plays by the same rules.** Rival parties choose from the same moves as you, judge coalition offers
+  with the same rules, and are scored the same way. Your advisers can suggest what your own party would do on
+  autopilot.
+- **Coalition politics.** Negotiate cabinets, posts, a programme and a budget at the negotiating table, and see
+  how each party reads your terms. Partners can walk out, factions can break away and found new parties, and
+  parties can merge.
+- **A working economy.** GDP is built from consumption, investment, government spending and trade, with
+  sectors, state and federal budgets, public services, bond markets that punish high debt, and an electorate
+  that ages, urbanises and changes with migration.
+- **Imperfect information.** Parties act on polls, not the truth: three polling firms each lean a little, and you
+  read other parties' intentions as a range that sharpens with better relations.
+- **Deterministic.** The same seed and the same decisions always give the same history.
+
+## How to play
+
+1. Start as one of the established parties, or found your own: name, position, priorities, a home state or the
+   whole country, and a leader.
+2. Each quarter, choose up to four federal or party moves, plus two in each state. Your options depend on where
+   you stand: in coalition talks, leading a government, a junior partner, or in opposition.
+3. Before you commit, every move shows what the engine expects it to do, and the whole queue is checked as you
+   build it.
+4. End the quarter and read what happened: votes, rebellions, new governments, crises and how the country
+   changed.
+
+Major parties play for power, minor parties for a breakthrough and a place in government, and regional parties
+for their home state. When the campaign ends, a final report rates your record from Footnote to Legend, and you
+can keep playing.
+
+## Screens
 
 Start a game as any party and seed, found a party of your own (name, position, priorities, a founding state or
 the whole country, how the founders build it, and its leader, with a live charter of what it would start with),
@@ -85,144 +114,46 @@ your moves.
   scoreboard, your record (time in each role, governments, elections and laws) and how the parties have changed
   (splits, breakaways and mergers, which are rare).
 
-The whole game runs in your browser, and games are saved there (IndexedDB) after every quarter. There are no
-accounts and no server: each browser keeps its own games, and clearing the site's data loses them. Games saved
-by an earlier, server-hosted version are not carried over.
-
-### Hosting it (free, on GitHub Pages)
-
-The site is static (`next build` writes plain files to `out/`), so GitHub Pages serves it at no cost.
-`.github/workflows/pages.yml` publishes it after CI passes on `main`. To set it up once:
-
-1. Make the repository public (Pages on a free account serves public repositories).
-2. In the repository's **Settings > Pages > Build and deployment**, set **Source** to **GitHub Actions**.
-3. Merge to `main`, or run **Deploy to GitHub Pages** from the Actions tab. The game appears at
-   `https://<user>.github.io/<repository>/`.
-
-To try a Pages build locally: `PAGES_BASE_PATH=/Game npm run build && PAGES_BASE_PATH=/Game npm start`.
-
 Moves chosen on any screen (a whip on the order paper, a question from the opposition bench, a coalition
 proposal) join one queue for the quarter; the button at the top shows how many are queued and whether the
 engine will reject any. Readings of other parties are your judgment, not certainties: the game never shows a
 party's private valuation of a deal.
 The annual budget package is set on Budgets; partners' demands are answered on Coalition; a sponsor withdraws
-its bill from the bill's page. Not in the web interface yet: editing standing orders by hand (the web submits
-them as the engine drafts them).
+its bill from the bill's page. Not in the game yet: editing standing orders by hand (they run as the engine
+drafts them).
 
-## Playing
+Games are saved in your browser (IndexedDB) after every quarter. There are no accounts: each browser keeps its
+own games, and clearing the site's data deletes them.
 
-Each quarter you may take up to four federal or party actions, plus two in each
-state. Answering coalition offers and programme invitations and whipping your MPs
-are free. The menu lists what your party can do in each
-legislature where it holds seats. That depends on your position there:
+## Running it locally
 
-- **Coalition talks:** negotiate with other parties and see each party's verdict
-  on your terms as you change them. Propose a government, answer offers, and
-  whip the investiture vote.
-- **Leading a government:** introduce bills, set the priority, change a
-  department's spending or a tax rate, adjust the whole budget,
-  renegotiate the coalition agreement, call a confidence vote.
-- **Junior partner or confidence and supply:** whip, amend, or walk out.
-- **Opposition:** questions, spending scrutiny, criticism campaigns, opposition
-  motions, inquiries, no-confidence motions, amendments, private members' bills,
-  and a shadow cabinet.
-- **Party:** campaign and fundraise; organise branches (recruitment, engagement,
-  investment, leader visits); back or challenge the leader, endorse a candidate in
-  a contest, or resign; negotiate with factions; court an organised interest
-  (unions, business, farmers, climate groups, the energy industry, seniors); set
-  the whip regime; appoint the deputy and party officials; choose candidates
-  before elections. Screens show the party overview, leadership (national and
-  state), politicians and careers, factions, disputes, candidates, membership,
-  finances, organised interests (standing, money, endorsements, grievances) and
-  history. Each action
-  shows its expected cost and consequences first.
-- **Everything you can do this quarter** lists every open move by category and
-  says why each closed one is closed (the engine's own validation).
-- **Standing orders** (party menu, free): your routine campaigning (a share of
-  national cash each quarter, a reserve, chosen states or all, branch spending
-  before state elections) and question time run every quarter without using
-  action slots, until you change them.
-- **Objectives** depend on your party's size: major parties play for power,
-  minor national parties for a breakthrough and a place in government, regional
-  parties for their home state. Small parties grow on protest against unpopular
-  governments and when a crisis hits an issue they own.
-- Saves are compact JSON. A damaged or foreign save is refused with the reason.
+Requires Node.js 24.
 
-The main menu's **Economy, budgets, services and policies** item shows:
+```bash
+npm install
+npm run dev                               # the game at http://localhost:3000
+npm test                                  # engine, parliament, economy and determinism tests (Vitest)
+npm run typecheck
+npm run lint                              # oxlint
+npm run build && npm start                # the static site in out/, served at http://localhost:3000
+```
 
-- the national and state economies (GDP components, sectors, output gap), the
-  bond markets (confidence, what weighs on it, the credit rating and the federal
-  borrowing spread) and the changing electorate (group shares against the opening,
-  immigration and the inequality index);
-- budgets (taxes with rates, bases and yields; department spending; accounts and
-  debt);
-- public services by state;
-- enacted policies with their implementation progress, cost and consequences
-  since enactment;
-- how each demographic group reacted last quarter.
+## How it's built
 
-**Objectives and legacy** shows what your party is playing for over the 25-year
-campaign: national parties aim to be largest, take power, serve a full term,
-enact a flagship reform, steer through a recession, leave sound finances and win
-the states (power, terms, finances and states count only when won from another party
-during the campaign: keeping office you held at the start is not winning it); regional
-parties aim to govern at home and become kingmakers. Legacy
-counts the manifesto priorities you have delivered with acts still in force. Every
-party is scored the same way, and a scoreboard ranks the rivals. When the campaign
-ends, a final report rates your record from Footnote to Legend; play can continue.
+- **A framework-free engine** (`src/simulation`): plain TypeScript with no UI, network or storage dependencies.
+  Each quarter runs as a pipeline of phases that read the previous state and write the next one. All randomness
+  is drawn from seeded streams, which is what makes every game reproducible.
+- **A presentation layer** (`src/presentation`): every word and table the player sees, built from the game state
+  and kept out of both the engine and the components.
+- **A static Next.js site** (`src/app`, `src/browser`): React screens, an SVG map, and 3D scenes with three.js
+  and React Three Fiber. The engine runs in the browser and games are saved in IndexedDB, so the site needs no
+  server.
+- **Free hosting.** GitHub Pages serves the site. After CI (lint, typecheck, tests and build) passes on `main`,
+  `.github/workflows/pages.yml` builds and publishes it. To try a Pages build locally:
+  `PAGES_BASE_PATH=/Game npm run build && PAGES_BASE_PATH=/Game npm start`.
 
-If deficits and debt run high, bond markets lose confidence. The rating falls,
-borrowing costs rise and a sovereign debt crisis can break out. Over the decades
-the electorate ages and urbanises, and migration policy changes who lives in
-Veridia.
-
-Parties act on polls, not on the truth. Three polling firms publish every
-quarter; each leans a little for or against some parties, and the whole industry
-can drift away from the real figures between elections. The parties table shows
-the poll average with the firms' range, and each party's style (combative or
-constructive, bold or cautious, frugal or free-spending), which follows from its
-ideology, its leader, its size and its polls. In coalition talks you see other
-parties' likely answers as a range rather than exact scores; better relations and
-more rounds of talks sharpen your read. Big moves (a no-confidence motion, a
-repeal, a treaty proposal, a challenge to the federation or to a party leader)
-take two action slots. Junior partners are judged on the departments they run.
-
-The **States** menu shows each state's overview, the election calendar and
-polls, party standings (state and federal polls, branch organisation, cash and
-manifesto), the government and cabinet, legislative business, the budget and
-services, and federal relations. **Federal-state relations** lets a federal
-government offer states a joint programme (a conditional grant). A state
-government can join or decline it, or challenge federal funding or a federal
-policy, with the predicted impact shown first.
-
-**Foreign affairs** is open to the party leading the federal government (states
-have no foreign powers): propose trade agreements, strategic partnerships,
-treaties or membership of an organisation (each partner's verdict and parliament's
-predicted ratification are shown first), answer offers from abroad, open talks,
-pledge humanitarian aid, impose or lift sanctions, recall or restore ambassadors,
-and withdraw from agreements. Agreements are answered and ratified the following
-quarter. In opposition, question the government on foreign affairs and whip
-against agreements when they come to a vote. **The world** shows an overview of
-every country, country profiles, foreign governments, the international economy
-and commodity prices, Veridia's trade by partner, diplomatic relations, treaties
-and organisations, geopolitical events and international news.
-
-The **Crises, news and public attention** item lists running crises (where,
-status, severity, duration, attention, handling, responses), each crisis in full,
-the news, a political report and resolved events. **Respond to a crisis or take
-a stand** offers the responses your government can make, with each one's fit,
-cost and delay; in opposition it offers criticism, an alternative plan, a
-challenge to inadequate spending, or support, with the expected impact. Crises
-are never scripted: they emerge from the state of the economy, services and
-politics, plus each state's exposure to floods, droughts and storms.
-
-Policies take effect after a delay: a bill enacted in one quarter is prepared
-the next, starts the quarter after, and is felt from the one after that.
-
-Every queued action is checked by the engine's validator on entry, so you see
-immediately if it would be rejected. After each quarter you get a report of
-votes, rebellions, formations, collapses and scrutiny, followed by the state of
-the country.
+`docs/ARCHITECTURE.md` covers the turn pipeline, the parliamentary rules, the economic equations and the design
+decisions.
 
 ## Where things are
 
