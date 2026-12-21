@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { MAP_LAYERS, isMapLayer, mapView } from "../../../../presentation/index";
+import { MAP_LAYERS, isMapLayer, map3dView, mapView } from "../../../../presentation/index";
 import { Badge, Ledger, ScreenHead } from "../ui";
 import { MapLegend, VeridiaMap } from "../VeridiaMap";
+import { MapStage } from "../three/MapStage";
 import type { ScreenProps } from "./common";
 
 /** The country at a glance: the eight states under one layer of data, and the chosen state's facts beside them. */
@@ -10,6 +11,9 @@ export function MapScreen({ game, gameId, layer, place }: ScreenProps & { layer?
   const map = mapView(game, active);
   const chosen = map.states.find((s) => s.id === place) ?? null;
   const href = (l: string, p: string | null) => `/game/${gameId}?view=map&layer=${l}${p ? `&place=${p}` : ""}`;
+  /** Selecting the chosen state again clears the choice. */
+  const select = (id: string) => href(active, id === chosen?.id ? null : id);
+  const title = `Map of Veridia: ${MAP_LAYERS.find((l) => l.id === active)!.label.toLowerCase()}`;
 
   return (
     <div className="stack">
@@ -22,7 +26,9 @@ export function MapScreen({ game, gameId, layer, place }: ScreenProps & { layer?
 
       <div className="map-layout">
         <section className="panel map-panel" aria-label="Map">
-          <VeridiaMap map={map} title={`Map of Veridia: ${MAP_LAYERS.find((l) => l.id === active)!.label.toLowerCase()}`} selected={chosen?.id} hrefFor={(id) => href(active, id === chosen?.id ? null : id)} />
+          <MapStage map={map} relief={map3dView(map)} hrefs={Object.fromEntries(map.states.map((s) => [s.id, select(s.id)]))} selected={chosen?.id ?? null} title={title}>
+            <VeridiaMap map={map} title={title} selected={chosen?.id} hrefFor={select} />
+          </MapStage>
           <MapLegend legend={map.legend} />
         </section>
 

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { getScenario } from "../src/simulation/index.js";
-import { MAP_LAYERS, mapBorders, mapOutlines, mapView, type MapPoint } from "../src/presentation/index.js";
+import { MAP3D_UNIT, MAP_LAYERS, RELIEF, map3dView, mapBorders, mapOutlines, mapView, reliefOf, type MapPoint } from "../src/presentation/index.js";
 import { newGame } from "./helpers.js";
 
 const scenario = getScenario("veridia");
@@ -83,6 +83,44 @@ describe("the map of Veridia", () => {
         if (s.fill.kind === "scale") expect(s.fill.value).toBeLessThanOrEqual(1);
       }
       expect(mapView(g, id)).toEqual(view);
+    }
+  });
+});
+
+describe("the map in relief", () => {
+  const g = newGame();
+  const outlines = mapOutlines();
+
+  it("raises every state on its own outline, centred and scaled", () => {
+    for (const { id } of MAP_LAYERS) {
+      const relief = map3dView(mapView(g, id));
+      expect(relief.states.map((s) => s.id).sort()).toEqual(Object.keys(outlines).sort());
+      for (const s of relief.states) {
+        const flat = outlines[s.id]!;
+        expect(s.outline, s.id).toHaveLength(flat.length - 1);
+        s.outline.forEach(([x, z], i) => {
+          expect(x).toBeCloseTo((flat[i]![0] - 500) * MAP3D_UNIT, 2);
+          expect(z).toBeCloseTo((flat[i]![1] - 380) * MAP3D_UNIT, 2);
+        });
+        expect(Math.abs(s.label[0])).toBeLessThan(relief.width / 2);
+        expect(Math.abs(s.label[1])).toBeLessThan(relief.depth / 2);
+      }
+      expect(map3dView(mapView(g, id))).toEqual(relief);
+    }
+  });
+
+  it("stands each state as high as its fill says, within bounds", () => {
+    expect(reliefOf({ kind: "none" })).toBe(RELIEF.base);
+    expect(reliefOf({ kind: "party", slot: 3 })).toBe(RELIEF.party);
+    expect(reliefOf({ kind: "scale", value: 0, tone: "bad" })).toBe(RELIEF.base);
+    expect(reliefOf({ kind: "scale", value: 1, tone: "bad" })).toBeCloseTo(RELIEF.top, 9);
+    expect(reliefOf({ kind: "scale", value: 0.3, tone: "bad" })).toBeLessThan(reliefOf({ kind: "scale", value: 0.6, tone: "bad" }));
+    const economy = mapView(g, "economy");
+    const relief = map3dView(economy);
+    for (const s of economy.states) {
+      const h = relief.states.find((r) => r.id === s.id)!.height;
+      expect(h).toBeGreaterThanOrEqual(RELIEF.base);
+      expect(h).toBeLessThanOrEqual(RELIEF.top + 1e-9);
     }
   });
 });

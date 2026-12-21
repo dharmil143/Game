@@ -124,6 +124,18 @@ export function mapOutlines(): Record<string, MapPoint[]> {
   return Object.fromEntries(Object.entries(RINGS).map(([s, ring]) => [s, ringPoints(ring)]));
 }
 
+const COAST = ["coastN", "coastE", "coastCo", "coastR", "coastS", "coastW"];
+
+/** The coastline as points, closed (the last point is the first). */
+export function mapCoastline(): MapPoint[] {
+  return COAST.flatMap((id, i) => (i ? edgePoints[id]!.slice(1) : edgePoints[id]!));
+}
+
+/** Where each state's name and capital marker sit. */
+export function mapLabelPoints(): Record<string, MapPoint> {
+  return { ...LABELS };
+}
+
 // --- Layers -----------------------------------------------------------------------------------------
 
 export type MapLayer = "government" | "you" | "economy" | "crises";
@@ -233,8 +245,7 @@ export function mapView(g: GameState, layer: MapLayer = "government"): MapView {
     : layer === "economy" ? { kind: "scale", tone: "bad", title: "Unemployment", low: pct(uLow), high: pct(uHigh) }
     : { kind: "scale", tone: "bad", title: "Worst crisis", low: "Minor", high: "Severe" };
 
-  const coast = ["coastN", "coastE", "coastCo", "coastR", "coastS", "coastW"].flatMap((id, i) => (i ? edgePoints[id]!.slice(1) : edgePoints[id]!));
-  return { viewBox: MAP_VIEWBOX, coast: pathOf(coast), layer, states: list, legend };
+  return { viewBox: MAP_VIEWBOX, coast: pathOf(mapCoastline()), layer, states: list, legend };
 }
 
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

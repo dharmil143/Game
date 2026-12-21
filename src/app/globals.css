@@ -502,3 +502,16 @@ details > .stack-sm { margin: var(--space-sm) 0 var(--space-xs); }
   .map .crisis-ring:not(.still) { animation: crisis-pulse 1.6s var(--ease-out) 3; }
 }
 @media (max-width: 860px) { .map-panel .map { height: auto; } }
+
+/* The map in relief (three/MapStage, three/MapScene). */
+.map-stage { position: relative; }
+.map-mode { position: absolute; top: 0; right: 0; z-index: var(--z-raised); display: flex; gap: var(--space-3xs); padding: var(--space-3xs); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule-soft); border-radius: var(--radius-control); }
+.map-mode button { min-height: 28px; padding: 0 var(--space-sm); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-ink-2); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.map-mode button:hover { background: var(--color-paper-3); color: var(--color-ink); }
+.map-mode button[aria-pressed="true"] { background: var(--color-paper-3); color: var(--color-accent); font-weight: 600; }
+.map3d { position: relative; height: min(640px, 66dvh); border-radius: var(--radius-control); overflow: hidden; touch-action: none; }
+.map3d-labels { position: absolute; inset: 0; pointer-events: none; }
+.map3d-label { position: absolute; top: 0; left: 0; display: grid; justify-items: center; gap: 1px; white-space: nowrap; text-align: center; user-select: none; text-shadow: 0 1px 3px var(--color-well), 0 0 8px var(--color-well); }
+.map3d-label .state-name { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-sm); color: var(--color-ink); }
+.map3d-label .state-caption { font-size: var(--text-xs); color: var(--color-ink-2); }
+.map3d-label.selected .state-name, .map3d-label.hovered .state-name { color: var(--color-accent); }
