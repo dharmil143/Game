@@ -1,6 +1,6 @@
 # Republic of Veridia
 
-**[Play it in your browser →](https://dharmil143.github.io/Game/)**
+**[Play it in your browser →](https://dharmil143.github.io/RepublicOfVeridia/)**
 
 A turn-based political strategy game. You lead a party in a fictional federal parliamentary democracy: eight
 states, a 200-seat federal parliament, coalitions, budgets, crises and elections, over a 25-year campaign. You
@@ -150,7 +150,7 @@ npm run build && npm start                # the static site in out/, served at h
   server.
 - **Free hosting.** GitHub Pages serves the site. After CI (lint, typecheck, tests and build) passes on `main`,
   `.github/workflows/pages.yml` builds and publishes it. To try a Pages build locally:
-  `PAGES_BASE_PATH=/Game npm run build && PAGES_BASE_PATH=/Game npm start`.
+  `PAGES_BASE_PATH=/RepublicOfVeridia npm run build && PAGES_BASE_PATH=/RepublicOfVeridia npm start`.
 
 `docs/ARCHITECTURE.md` covers the turn pipeline, the parliamentary rules, the economic equations and the design
 decisions.

@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 /**
  * A static site: `next build` writes plain files to out/, which GitHub Pages serves (.github/workflows/pages.yml).
  * The game runs in the browser, so there is no server. On Pages the site lives under the repository's name
- * (user.github.io/Game), given at build time as PAGES_BASE_PATH; locally it is served from the root.
+ * (user.github.io/RepublicOfVeridia), given at build time as PAGES_BASE_PATH; locally it is served from the root.
  *
  * The engine imports its own modules ESM-style ("./format.js", as tsx and Node expect); webpack resolves those
  * to the .ts sources. Turbopack has no equivalent yet, so the scripts build and serve with --webpack.

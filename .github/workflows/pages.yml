@@ -40,7 +40,7 @@ jobs:
       - name: Build the static site
         run: npm run build
         env:
-          # The site lives under the repository's name (user.github.io/Game).
+          # The site lives under the repository's name (user.github.io/RepublicOfVeridia).
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
       - uses: actions/upload-pages-artifact@v4
         with:
